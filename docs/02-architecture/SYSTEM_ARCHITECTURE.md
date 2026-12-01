@@ -52,3 +52,9 @@ The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoC
 5. **PostgreSQL** — user/document/job/results/usage data, migrations and backup plan (Vongvechika).
 
 **Not Docker containers in this design:** Cloudflare R2, Vast.ai with vLLM/dots.mOCR, and an external OIDC provider (still TBD). They are external managed/inference/identity services and connect securely to the five containers. The queue/broker implementation is **TBD**; choose an approach that fits the five-container limit or explicitly approve a design change before introducing any sixth service. This is a design proposal, not evidence of deployed Compose services. Detailed functional diagrams remain available separately.
+
+## Editable Freeform deployment architecture (2026-12-01)
+
+[Open the **SmartOCR Freeform System Architecture** in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=EBiovuZ30Z97Dcwnm6M9w&layout=canvas).
+
+This is a visually arranged C4-style **container-level proposed architecture**, containing exactly five Docker container boundaries with internal module cards: Nginx, Next.js, FastAPI, Python OCR worker, PostgreSQL. Users, OIDC provider (undecided), private Cloudflare R2, and Vast.ai/vLLM/dots.mOCR are visually separated as external nodes, not extra containers. Includes short protocol/data-flow labels and owner names. The existing DSL architecture remains available as a reference. Seab Sokry is responsible for student-authored SDD and evidence. All architecture choices remain subject to implementation/security/supervisor review.
