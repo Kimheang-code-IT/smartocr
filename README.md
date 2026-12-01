@@ -5,11 +5,11 @@
 **University:** ACLEDA University of Business (AUB), Faculty of Science and Technology
 
 ## Team (3 students)
-- **Moeng Kimheang** — Project Lead / Architect, OCR research and DevOps — GitHub: @Kimheang-code-IT
-- **Un Vongvechika** — Frontend / UI/UX / QA — GitHub: @Ladychka (pending invitation; verify account identity)
-- **Seab Sokry** — Backend / Database / Public API — GitHub: @SOKRY2025 (pending invitation; verify account identity)
+- **Moeng Kimheang** — Frontend (Next.js, TypeScript, UI/UX) and DevOps (Docker, CI/CD, GPU/VPS deployment) — GitHub: @Kimheang-code-IT
+- **Un Vongvechika** — Backend (Python/FastAPI, PostgreSQL, API, security, OCR integration) — GitHub: @Ladychka (pending invitation; verify account identity)
+- **Seab Sokry** — Documentation (research coordination, SRS/SDD, thesis report, testing evidence, defense materials) — GitHub: @SOKRY2025 (pending invitation; verify account identity)
 
-These are **proposed technical assignments** based on the three-member thesis team and FST roles. All members contribute to research, evaluation, testing, thesis writing, and defense.
+These are **team-confirmed responsibilities** (updated 2026-12-01), replacing the earlier suggested FST role mapping. Responsibility for OCR experiments, testing and research is shared where appropriate. All members contribute to research, evaluation, testing, thesis writing, and defense.
 
 ## Academic schedule (20 weeks)
 1. Weeks 1–2 — Team formation and FST-01 topic proposal
