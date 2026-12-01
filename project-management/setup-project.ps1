@@ -58,7 +58,7 @@ foreach ($field in $fields) {
   $null = Run-Gh $args
   Write-Host "Created field: $($field.name)"
 }
-$issues = Run-Gh @("issue","list","--repo",$Repo,"--state","all","--limit","200","--json","number,title,url,body") | ConvertFrom-Json
+$issues = Run-Gh @("issue","list","--repo",$Repo,"--state","open","--limit","200","--json","number,title,url,body") | ConvertFrom-Json
 $issues = @($issues | Where-Object { $_.title -match '^\[(?:P[1-7]|BACKEND)\]' })
 $itemsJson = Run-Gh @("project","item-list","$number","--owner",$Owner,"--limit","300","--format","json") | ConvertFrom-Json
 $existingUrls = @{}
