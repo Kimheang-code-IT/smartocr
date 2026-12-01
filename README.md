@@ -5,11 +5,11 @@
 **University:** ACLEDA University of Business (AUB), Faculty of Science and Technology
 
 ## Team (3 students)
-- **Moeng Kimheang** — Project Lead / Architect, OCR research and DevOps — GitHub: @Kimheang-code-IT
-- **Un Vongvechika** — Frontend / UI/UX / QA — GitHub: @Ladychka (pending invitation; verify account identity)
-- **Seab Sokry** — Backend / Database / Public API — GitHub: @SOKRY2025 (pending invitation; verify account identity)
+- **Moeng Kimheang** — frontend, **all API routes and security**, OCR inference and DevOps — @Kimheang-code-IT
+- **Un Vongvechika** — PostgreSQL, migrations, backend services, repositories and workers — @Ladychka
+- **Seab Sokry** — SRS/SDD, thesis research documentation, testing evidence and academic deliverables — @SOKRY2025 (verify access)
 
-These are **proposed technical assignments** based on the three-member thesis team and FST roles. All members contribute to research, evaluation, testing, thesis writing, and defense.
+All members own their contributions and participate in research, testing and defense.
 
 ## Academic schedule (20 weeks)
 1. Weeks 1–2 — Team formation and FST-01 topic proposal
@@ -27,6 +27,16 @@ Next.js, TypeScript, Tailwind CSS, shadcn/ui, FastAPI, Python, PostgreSQL, dots.
 
 ## Git workflow
 `main` (release), `staging` (QA), `develop` (integration), `feature/*` (implementation). Use pull requests and peer review; avoid direct commits to `main` after bootstrap.
+
+## Documentation — start here
+- [Complete documentation index](docs/README.md) — eight organized sections
+- [AGENTS.md](AGENTS.md) — rules for MCP/coding agent sessions and academic restrictions
+- [Current verified status](docs/07-agent/CURRENT_STATE.md) — check what is actually implemented
+- [Requirements](docs/01-project/REQUIREMENTS.md) · [Architecture](docs/02-architecture/SYSTEM_ARCHITECTURE.md) · [API contracts](docs/02-architecture/API_DESIGN.md)
+- [Team roles](docs/01-project/TEAM_ROLES.md) · [Backend issues](docs/BACKEND_WORKSTREAMS.md) · [Thesis guide](docs/08-thesis/THESIS_GUIDELINES.md)
+- [Contributing](CONTRIBUTING.md) · [GitHub Projects setup](project-management/README.md)
+
+**Important:** Documentation contains proposed design specifications. The application, model performance, deployment, testing and GitHub Projects board must be verified separately; no implementation is claimed by these documents.
 
 ## Project management
 Use GitHub Issues for phase tasks and checklists. Tasks have an owner, week, deliverable and acceptance criteria. Supervisor review and weekly logbooks are mandatory. Invite supervisor once assigned. Create GitHub Projects table, board, and roadmap views via the Projects UI or GitHub CLI when available.
