@@ -40,10 +40,10 @@ No secrets in source control; TLS in transit, RBAC in API and data layers, bound
 [OCR pipeline](OCR_PIPELINE.md) · [Database](DATABASE_DESIGN.md) · [API](API_DESIGN.md) · [Security](../04-security/SECURITY_DESIGN.md)
 
 ## Eraser architecture and thesis SDD
-The **proposed** architecture is also maintained as an editable [Eraser diagram](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=HRfoDLrlzqLxz9Xiy3kf&layout=canvas), with the five consolidated project areas in the [current diagram registry](ERASER_DIAGRAMS.md). The approved engineering design stays in this repository; Google Docs contains the student-authored [SDD](https://docs.google.com/document/d/1Um01HfIaRB1uBNZ8CMVxq1q5etyvnVNSiqVYZJYnXvk/edit). Diagrams and prose are linked, **not automatically synchronized**.
+The **proposed** architecture is also maintained as an editable [Eraser diagram](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=m4UcbMRezslyrv3ajH68&layout=canvas), with five separate detailed system-design diagrams in the [current diagram registry](ERASER_DIAGRAMS.md). The approved engineering design stays in this repository; Google Docs contains the student-authored [SDD](https://docs.google.com/document/d/1Um01HfIaRB1uBNZ8CMVxq1q5etyvnVNSiqVYZJYnXvk/edit). Diagrams and prose are linked, **not automatically synchronized**.
 
 ## Simplified deployment — exactly five Docker containers (diagram ARC-01)
-The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=HRfoDLrlzqLxz9Xiy3kf&layout=canvas) now shows **exactly five visual blocks**, with Block 01 describing the five Docker containers on the proposed application VPS, ordered from edge to persistence:
+The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=m4UcbMRezslyrv3ajH68&layout=canvas) now shows **exactly five Docker container nodes** on the proposed application VPS, ordered from edge to persistence:
 
 1. **Nginx / Edge** — HTTPS, reverse proxy and security headers (Kimheang).
 2. **Next.js Frontend** — upload, review, dashboard, reports and developer portal (Kimheang).
