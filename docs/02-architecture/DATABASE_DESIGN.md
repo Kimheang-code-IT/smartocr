@@ -37,3 +37,24 @@ Never rely on API filter alone; repository/service queries must enforce account/
 Conceptual, logical and physical ERD; field/data dictionary; constraints; DB migration history; example queries and test results; normalization rationale; backup and restore evidence.
 
 [System architecture](SYSTEM_ARCHITECTURE.md) · [Backend workstreams #50](https://github.com/Kimheang-code-IT/smartocr/issues/50) · [Test plan](../06-testing/TEST_STRATEGY.md)
+
+
+## Updated detailed logical ERD (2026-12-01)
+
+[Open the SmartOCR 17-table candidate PostgreSQL ERD in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=e37WBvwFu7Jb_TZdMcGb&layout=canvas)
+
+The expanded diagram includes **12 existing candidate entities** from this register, plus five **new proposals** to assess:
+
+| Additional table | Why proposed | Approval status |
+|---|---|---|
+| `document_types` | Approved classification labels/field-schema versions | Proposed, not migrated |
+| `document_classifications` | Classification provenance/confidence/history | Proposed, not migrated |
+| `ocr_job_attempts` | Attempt timestamps/error codes for retries and recovery | Proposed, not migrated |
+| `quota_policies` | Account-specific API request allowances per period | Proposed, not migrated |
+| `export_jobs` | Optional asynchronous/report export audit | Proposed, not migrated |
+
+**Candidate field design:** UUID primary keys, explicit account ownership FKs, OIDC subject uniqueness, unique membership per account/user, unique page number per document, signed timestamps in UTC (`TIMESTAMPTZ`), job status and model revision, private R2 object keys, stored API-key verifiers only, human correction history, and request/usage/audit records.
+
+**Review gates before implementation:** Define exact 3NF logical/physical schema; tenant-safe composite FK constraints and transaction-level checks; account user/object ownership semantics; data type and NULL/CHECK/default rules; indexed access paths and pagination; job state and unique idempotency constraints; quota transaction semantics; object-deletion/retention behavior; export idempotency and R2 consistency; field value normalization versus JSONB; OCR result versioning; safe audit/PII retention; migration and restore tests. A link alone does **not** establish that these tables exist in the deployed database.
+
+**Ownership:** Vongvechika owns schema and migrations; Kimheang reviews API security and account isolation; Sokry documents the students' verified design and evidence in the SDD.
