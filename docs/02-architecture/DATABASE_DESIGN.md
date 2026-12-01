@@ -39,9 +39,11 @@ Conceptual, logical and physical ERD; field/data dictionary; constraints; DB mig
 [System architecture](SYSTEM_ARCHITECTURE.md) · [Backend workstreams #50](https://github.com/Kimheang-code-IT/smartocr/issues/50) · [Test plan](../06-testing/TEST_STRATEGY.md)
 
 
-## Updated detailed logical ERD (2026-12-01)
+## Dedicated standard logical ERD (2026-12-01)
 
-[Open the SmartOCR 17-table candidate PostgreSQL ERD in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=e37WBvwFu7Jb_TZdMcGb&layout=canvas)
+[Open the SmartOCR 17-table PostgreSQL Entity Relationship Diagram in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=nQ-sDpM_u9DzM4YWQHykf&layout=canvas)
+
+The dedicated ERD uses native entity/table blocks, typed columns, primary/foreign keys, and 25 FK relationship lines. The separate [Diagram 02](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=e37WBvwFu7Jb_TZdMcGb&layout=canvas) remains a high-level combined ERD/DFD/state overview; it is not the canonical field-level ERD. The Eraser workspace currently contains **six diagrams** because this dedicated ERD is separate from the five overview/architecture/workflow/security/testing diagrams.
 
 The expanded diagram includes **12 existing candidate entities** from this register, plus five **new proposals** to assess:
 
