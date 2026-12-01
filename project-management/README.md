@@ -1,6 +1,6 @@
 # SmartOCR — One-command GitHub Projects setup
 
-This repository already contains **47 issues**: 7 university phase trackers and 40 detailed tasks.
+This repository already contains **57 issues** created: 7 university phase trackers, 40 original detailed tasks (one duplicate is now closed), and 10 backend workstreams. The importer adds **56 open issues** by default.
 
 ## Before starting
 1. Install [GitHub CLI](https://cli.github.com/) on Windows.
@@ -29,14 +29,14 @@ Use the `-File` option with the **actual location** of your script if running fr
 ## What is automated
 - Find or create the **private** user-owned GitHub Project titled **SmartOCR — Group 11 Thesis Management**.
 - Link the existing **Kimheang-code-IT/smartocr** repository.
-- Create missing custom fields (Phase, Priority, Week, Suggested Owner, Risk, Supervisor Review, Start Date, Due Date and Estimated Hours).
-- Add the existing 47 issues and populate phase/week/owner suggestions.
+- Create missing custom fields (Phase, Priority, Week, Workstream, Suggested Owner, Risk, Supervisor Review, Start Date, Due Date and Estimated Hours).
+- Import the existing **open** academic and backend issues, preserving previous project field edits on reruns, and populate initial phase/week/owner/workstream suggestions.
 - Reuse existing project and project items on subsequent runs.
 
 ## Finish in the GitHub Projects interface
 1. Create or rename project views: **All Tasks** (table), **Sprint Board** (board grouped by Status), **20-Week Roadmap** (roadmap based on Start Date / Due Date), **Research**, **Frontend**, **Backend**, **OCR**, **Testing**, **Thesis**.
 2. Set and review status options: Backlog, Ready, In Progress, In Review, Testing, Done and Blocked (as supported by the project).
-3. Once invitation acceptance is confirmed, add **Ladychka** and **SOKRY2025** to the **project access settings** and assign appropriate tasks.
+3. **Ladychka** currently has repository write permission and can be added to project access; **SOKRY2025** still needs repository access. Grant project access separately and assign Sokry's tasks when eligible.
 4. Add the assigned university supervisor to both the private repository and project.
 5. Enter the real calendar dates (the AUB manual gives *relative weeks*, not exact dates).
 6. Review academic instructions: six chapters and IEEE references appear in the FST manual, while five chapters/APA appear in the general thesis orientation; obtain supervisor clarification.
@@ -50,5 +50,7 @@ gh project view PROJECT_NUMBER --owner Kimheang-code-IT --web
 ```
 
 Replace `PROJECT_NUMBER` with the number printed by the setup script.
+
+See `AGENTS.md`, `docs/SMARTOCR_REQUIREMENTS.md`, and `docs/BACKEND_WORKSTREAMS.md` on `develop` for an MCP coding-agent handoff. The script must be run on your PC with GitHub CLI and Projects permission; the connected GitHub app cannot directly create Projects boards. Verify behavior and command compatibility with your installed GitHub CLI.
 
 **No personal contact details or student IDs should be stored in the repository or project.** The script does not alter teammate invitation status and does not grant GitHub access automatically.
