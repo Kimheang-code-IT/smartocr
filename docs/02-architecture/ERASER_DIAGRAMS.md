@@ -1,6 +1,6 @@
 # SmartOCR — Eraser Diagram Registry
 
-**Status:** 17 proposed diagrams, created and indexed 2026-12-01. They are not proof of implementation, testing or supervisor approval.
+**Status:** 20 proposed diagrams, created and indexed 2026-12-01. They are not proof of implementation, testing or supervisor approval.
 **Eraser workspace:** https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4
 **Owner:** Moeng Kimheang (architecture/API/security), Un Vongvechika (data/worker), Seab Sokry (student-authored SDD and thesis).
 
@@ -26,6 +26,10 @@
 | ARC-16 | Accounts, roles and permission isolation | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=pUoxa46RCvn9md09ojnj&layout=canvas) | [Design source](../04-security/SECURITY_DESIGN.md) |
 | ARC-17 | Optional AI assistant retrieval | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=kLy2sX93No9vx6bL64Fr&layout=canvas) | [Design source](../03-development/MODULE_SPECIFICATIONS.md) |
 
+| ARC-18 | Context DFD — Level 0 | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=VOrYAfHfeTh85qS5TpKz&layout=canvas) | [Requirements](../01-project/REQUIREMENTS.md) |
+| ARC-19 | Processing/data stores DFD — Level 1 | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=jOIYP2W7FjlyEbrpbAcq&layout=canvas) | [System architecture](SYSTEM_ARCHITECTURE.md) |
+| ARC-20 | OCR job state transitions | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=MY_cPU0zQ_A5Dt8OZfuA&layout=canvas) | [OCR pipeline](OCR_PIPELINE.md) |
+
 ## Diagram coverage
 - **Architecture**: ARC-01, 06, 07.
 - **Workflow**: ARC-02, 04, 11, 12, 13, 14, 15.
@@ -33,6 +37,7 @@
 - **Security and external API**: ARC-08, 09, 10, 16.
 - **Actors and UX**: ARC-05.
 - **Optional future features**: ARC-17 (AI assistant).
+- **Data flow & state**: ARC-18/19 (DFD 0/1), ARC-20 (OCR job state machine).
 
 ## Instructions for GitHub MCP and Eraser agents
 1. Read `AGENTS.md` and the relevant [GitHub architecture](SYSTEM_ARCHITECTURE.md), [SRS](../01-project/REQUIREMENTS.md), [API design](API_DESIGN.md) or [ERD](DATABASE_DESIGN.md).
