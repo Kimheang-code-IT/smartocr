@@ -38,3 +38,6 @@ OIDC provider; worker/broker choice; OCR model support for Khmer; model serving 
 No secrets in source control; TLS in transit, RBAC in API and data layers, bounded retries, job idempotency, restricted document access and measured OCR outcomes. Maintain separate staging and production environments.
 
 [OCR pipeline](OCR_PIPELINE.md) · [Database](DATABASE_DESIGN.md) · [API](API_DESIGN.md) · [Security](../04-security/SECURITY_DESIGN.md)
+
+## Eraser architecture and thesis SDD
+The **proposed** architecture is also maintained as an editable [Eraser diagram](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=OBMFn_rYJRYjmVkq3V2N&layout=canvas), with [OCR workflow, database ERD and sequence views](ERASER_DIAGRAMS.md). The approved engineering design stays in this repository; Google Docs contains the student-authored [SDD](https://docs.google.com/document/d/1Um01HfIaRB1uBNZ8CMVxq1q5etyvnVNSiqVYZJYnXvk/edit). Diagrams and prose are linked, **not automatically synchronized**.
