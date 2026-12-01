@@ -34,3 +34,6 @@ Next student-owned steps:
 Approved requirements outrank informal ideas. Preserve original source content; label assumptions and proposals. Validate actual code rather than asserting architecture is implemented. Keep evidence links and never invent GitHub board creation, successful tests or collaborator invitations.
 
 [Agent handoff](AGENT_HANDOFF.md) · [MCP handoff baseline](../MCP_AGENT_HANDOFF.md) · [Academic requirements](../08-thesis/THESIS_GUIDELINES.md)
+
+## Cross-app verification (Google Docs, Eraser, GitHub)
+If the task concerns academic documents, read [Google Docs register](../08-thesis/GOOGLE_DOCS_REGISTER.md). If it concerns diagrams, read [Eraser register](../02-architecture/ERASER_DIAGRAMS.md). Check current GitHub code/PR and the live connected artifact before advising edits. Sync is **manual via reviewed documents and PRs**, not automatic.
