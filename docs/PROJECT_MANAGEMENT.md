@@ -32,11 +32,15 @@ All three also contribute to research, evaluation, technical reviews, documentat
 
 ## GitHub Issues / Projects
 - Phase tracking: #1–#7
-- Detailed backlog: #8–#47
+- Original detailed backlog: #8–#47 (issue #28 closed as duplicate of #27)
+- Backend workstreams: #49–#58 (85 checklisted technical tasks across ten module issues)
+- Current active planning issues: 56; there is an open documentation PR #48 (not an issue in active task tracking).
+- MCP agent handoff: `AGENTS.md` and `docs/SMARTOCR_REQUIREMENTS.md` and `docs/BACKEND_WORKSTREAMS.md` on `develop`
 - Suggested fields: Phase, Week, Priority, Status, Assignee, Start, Due, Risk, Supervisor Review.
 - Workflow: Backlog → Ready → In Progress → Review → Testing → Done (Blocked optional).
 - Views: Table, Kanban Board, Roadmap, Research, OCR, Backend, Frontend, Testing, Thesis, Supervisor Review.
-- GitHub Projects board and custom fields still need setup separately. Repository Issues are created, but they are **not yet linked to a Projects board**.
+- GitHub Projects board and custom fields still need setup separately. Repository issues and active GitHub assignments are created, but **a Projects board has not been verified as created**. Run `project-management/setup-project.ps1` using GitHub CLI with `project` scope.
+- @Ladychka has repository write access; @SOKRY2025 has no confirmed access, so documentation issues remain unassigned to that GitHub account. Project access is managed separately.
 
 ## Branch and review policy
 - `feature/*`: feature development, reviewed into `develop`.
