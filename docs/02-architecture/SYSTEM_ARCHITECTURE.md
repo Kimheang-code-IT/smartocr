@@ -1,0 +1,40 @@
+# SmartOCR — System Architecture
+
+**Status:** Proposed architecture; not evidence of implementation
+**Owner:** Moeng Kimheang; data design reviewed by Un Vongvechika
+
+## System context
+```mermaid
+flowchart LR
+  User[Authorized user] --> Web[Next.js UI]
+  Dev[Developer client] --> API[FastAPI REST API]
+  Web --> API
+  API --> Auth[OIDC provider]
+  API --> DB[(PostgreSQL)]
+  API --> Storage[(Private Cloudflare R2)]
+  API --> Q[Background job service]
+  Q --> OCR[vLLM dots.mOCR inference]
+  OCR --> GPU[Vast.ai GPU]
+  Q --> DB
+```
+
+This is a **conceptual diagram**. Final OIDC, queue/worker, networking and inference deployment must be chosen and measured during system design.
+
+## Responsibilities
+Kimheang: frontend, API endpoints/contracts, API security, inference gateway, TLS/CI/CD. Vongvechika: persistence and transactions, service functions, job state and workers, R2 storage service. Sokry: student-authored SDD and diagrams with engineer review.
+
+## Trust boundaries and data flows
+1. Browser/developer authenticates to FastAPI (session/OIDC access token or API key as appropriate).
+2. API validates identity, role, account ownership and upload constraints.
+3. Service records a document and stores private bytes in R2.
+4. Worker gets only authorized private object references and dispatches OCR to GPU endpoint.
+5. Job state/result saved transactionally, then retrieved by authenticated owner.
+6. Corrections, exports and developer usage remain tenant/account scoped.
+
+## Design decisions pending
+OIDC provider; worker/broker choice; OCR model support for Khmer; model serving auth; PDF rendering limits; data retention; multi-tenant/account schema; GPU outbound/inbound connectivity; backup RPO/RTO. Record decisions with evidence and responsible owner.
+
+## Quality
+No secrets in source control; TLS in transit, RBAC in API and data layers, bounded retries, job idempotency, restricted document access and measured OCR outcomes. Maintain separate staging and production environments.
+
+[OCR pipeline](OCR_PIPELINE.md) · [Database](DATABASE_DESIGN.md) · [API](API_DESIGN.md) · [Security](../04-security/SECURITY_DESIGN.md)
