@@ -9,14 +9,14 @@
 - Phase 6 (W17–19): Thesis chapters, both abstracts, references, <20% similarity
 - Phase 7 (W20): Final defense and deliverables
 
-## Roles (proposed; confirm with members)
-| Member | Proposed responsibility | GitHub account |
+## Team roles (confirmed 2026-12-01)
+| Member | Primary responsibility | GitHub account |
 |---|---|---|
-| Moeng Kimheang | Lead, architecture, OCR research/infrastructure | @Kimheang-code-IT |
-| Un Vongvechika | Frontend, UI/UX, QA | @Ladychka (identity/invitation pending) |
-| Seab Sokry | Backend, DB, public API | @SOKRY2025 (identity/invitation pending) |
+| Moeng Kimheang | Frontend (Next.js, UI/UX) and DevOps (Docker, CI/CD, hosting and deployment) | @Kimheang-code-IT |
+| Un Vongvechika | Backend (FastAPI, PostgreSQL, security, APIs, OCR service integration) | @Ladychka (identity/invitation pending) |
+| Seab Sokry | Documentation (proposal, SRS/SDD, thesis chapters, research logbook, QA records, final submission) | @SOKRY2025 (identity/invitation pending) |
 
-All three also contribute to thesis research, evaluation, documentation and final defense. Do not publish student phone numbers, private email addresses or student IDs.
+All three also contribute to research, evaluation, technical reviews, documentation and final defense. Seab Sokry is responsible for coordinating documents, not writing other members' contributions without review. Do not publish student phone numbers, private email addresses or student IDs.
 
 ## Weekly routine
 1. Monday: 20-minute sprint planning; select issues, record owners and acceptance tests.
