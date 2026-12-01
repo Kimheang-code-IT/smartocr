@@ -10,6 +10,7 @@
 | ARC-01 | System architecture / boundaries | https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=OBMFn_rYJRYjmVkq3V2N&layout=canvas | [System architecture](SYSTEM_ARCHITECTURE.md) |
 | ARC-02 | OCR upload → queue → inference workflow | https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=1RZHNSLjrz4ecctWeAfk&layout=canvas | [OCR pipeline](OCR_PIPELINE.md) |
 | ARC-03 | Proposed PostgreSQL relational ERD | https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=5ywo2KD0aUViotoxvrbJ&layout=canvas | [Database design](DATABASE_DESIGN.md) |
+| ARC-05 | Proposed actors and use cases | https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=bQ6PaGFWnt--r4tJ4NNp&layout=canvas | [Requirements](../01-project/REQUIREMENTS.md) |
 | ARC-04 | Secure OCR upload/submission sequence | https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=NpEhytPL6SM9wmtnspjk&layout=canvas | [API design](API_DESIGN.md) |
 
 ## Revision guidance for GitHub MCP agents
@@ -21,6 +22,6 @@
 6. ERD includes **candidate tables**, not verified migrations. The queue, identity provider and model accuracy are not approved.
 
 ## Unresolved diagram work
-- Use-case and complete activity/UML views, final conceptual/logical/physical DB ERDs and deployed architecture after implementation.
+- Detailed use-case narratives and complete activity/UML views, final conceptual/logical/physical DB ERDs and deployed architecture after implementation.
 - Export SVG/PNG diagrams suitable for the final thesis and validate rendered size and legibility before submitting.
 - Confirm scope against FST SDD guidelines and supervisor instruction.
