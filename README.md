@@ -5,11 +5,11 @@
 **University:** ACLEDA University of Business (AUB), Faculty of Science and Technology
 
 ## Team (3 students)
-- **Moeng Kimheang** — Frontend (Next.js, TypeScript, UI/UX) and DevOps (Docker, CI/CD, GPU/VPS deployment) — GitHub: @Kimheang-code-IT
-- **Un Vongvechika** — Backend (Python/FastAPI, PostgreSQL, API, security, OCR integration) — GitHub: @Ladychka (pending invitation; verify account identity)
+- **Moeng Kimheang** — Frontend (Next.js, TypeScript, UI/UX), all REST API endpoints and API security (OAuth/OIDC, RBAC enforcement, API keys, rate limiting), OCR inference and DevOps (Docker, CI/CD, GPU/VPS deployment) — GitHub: @Kimheang-code-IT
+- **Un Vongvechika** — Backend core services (Python, PostgreSQL, SQLAlchemy, Alembic, business logic, persistence, asynchronous workers, data processing) / supports API integration — GitHub: @Ladychka (pending invitation; verify account identity)
 - **Seab Sokry** — Documentation (research coordination, SRS/SDD, thesis report, testing evidence, defense materials) — GitHub: @SOKRY2025 (pending invitation; verify account identity)
 
-These are **team-confirmed responsibilities** (updated 2026-12-01), replacing the earlier suggested FST role mapping. Responsibility for OCR experiments, testing and research is shared where appropriate. All members contribute to research, evaluation, testing, thesis writing, and defense.
+These are **team-confirmed responsibilities** (updated 2026-12-01, with all API development and security owned by Kimheang), replacing the earlier suggested FST role mapping. Responsibility for OCR experiments, testing and research is shared where appropriate. All members contribute to research, evaluation, testing, thesis writing, and defense.
 
 ## Academic schedule (20 weeks)
 1. Weeks 1–2 — Team formation and FST-01 topic proposal
