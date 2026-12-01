@@ -43,7 +43,7 @@ Conceptual, logical and physical ERD; field/data dictionary; constraints; DB mig
 
 [Open the SmartOCR 17-table PostgreSQL Entity Relationship Diagram in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=nQ-sDpM_u9DzM4YWQHykf&layout=canvas)
 
-The dedicated ERD uses native entity/table blocks, typed columns, primary/foreign keys, and 25 FK relationship lines. The separate [Diagram 02](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=e37WBvwFu7Jb_TZdMcGb&layout=canvas) remains a high-level combined ERD/DFD/state overview; it is not the canonical field-level ERD. The Eraser workspace currently contains **six diagrams** because this dedicated ERD is separate from the five overview/architecture/workflow/security/testing diagrams.
+The dedicated ERD uses native entity/table blocks, typed columns, primary/foreign keys, and 25 FK relationship lines. The older combined Diagram 02 is no longer in the live Eraser workspace. The native logical ERD linked above is the current candidate data model; see the [18-diagram registry](ERASER_DIAGRAMS.md).
 
 The expanded diagram includes **12 existing candidate entities** from this register, plus five **new proposals** to assess:
 
@@ -60,3 +60,6 @@ The expanded diagram includes **12 existing candidate entities** from this regis
 **Review gates before implementation:** Define exact 3NF logical/physical schema; tenant-safe composite FK constraints and transaction-level checks; account user/object ownership semantics; data type and NULL/CHECK/default rules; indexed access paths and pagination; job state and unique idempotency constraints; quota transaction semantics; object-deletion/retention behavior; export idempotency and R2 consistency; field value normalization versus JSONB; OCR result versioning; safe audit/PII retention; migration and restore tests. A link alone does **not** establish that these tables exist in the deployed database.
 
 **Ownership:** Vongvechika owns schema and migrations; Kimheang reviews API security and account isolation; Sokry documents the students' verified design and evidence in the SDD.
+
+## Production design caveats (2026-12-01)
+The logical ERD now labels timestamp fields `timestamptz` and shows proposed retry-lease, next-retry, and R2-cleanup metadata. These are **candidate fields**, not verified database migrations. The diagram comments describe necessary uniqueness, tenant-safe FK/ownership checks, check constraints, transactional quota counting and indexing; they are NOT a substitute for real PostgreSQL DDL, Alembic migrations, tested backups, and isolated restore drills. Review actual schema with Vongvechika before implementation or production approval.
