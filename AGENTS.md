@@ -1,6 +1,12 @@
 # SmartOCR — Agent & Contributor Instructions
 
 ## Read first
+- [Documentation index](docs/README.md) for all 26 structured guides and original documents.
+- [Current State](docs/07-agent/CURRENT_STATE.md) for dated verified facts — inspect code/PRs to confirm before acting.
+- [Agent workflow](docs/07-agent/AGENT_WORKFLOW.md) and [Agent handoff](docs/07-agent/AGENT_HANDOFF.md) for session steps.
+- [Requirements](docs/01-project/REQUIREMENTS.md), [system architecture](docs/02-architecture/SYSTEM_ARCHITECTURE.md), [API design](docs/02-architecture/API_DESIGN.md), and [team roles](docs/01-project/TEAM_ROLES.md) for authoritative scope.
+- For technical tasks, read only relevant module design, source code and GitHub issue; don't load every document by default.
+
 This repository belongs to **AUB Faculty of Science and Technology, Group 11**, a 3-student academic thesis project.
 **Thesis:** Design and Development of an AI-Powered Multilingual Document Processing and Management System Using Optical Character Recognition (OCR).
 
@@ -43,6 +49,13 @@ Next.js, TypeScript, Tailwind, shadcn/ui, FastAPI, Python, PostgreSQL, dots.mOCR
 - Async job states: pending/queued/processing/completed/failed; retries bounded; idempotent processing and recovery; no unverifiable availability/accuracy claims.
 - Validate against held-out consented Khmer & English documents; report CER/WER and field extraction metrics with evaluation methodology.
 - Tests: pytest for backend; frontend lint/types/tests as added; PR checks, authorization and failure paths before release.
+
+## Documentation verification and academic safety
+- Distinguish **Proposed**, **Approved**, **Implemented**, and **Verified**; do not use these words interchangeably.
+- Do not make up file paths, model results, API response schemas, test results, supervisor decisions or current issue status.
+- Confirm ownership and access before GitHub mutations; @SOKRY2025 may lack repository permission.
+- Keep user data/IDs, API keys, secrets and protected OCR sample files out of Git.
+- If a document conflicts with confirmed code or supervisor instructions, report the conflict and obtain student decision before changing the source of truth.
 
 ## MCP/CLI handoff
 A connected GitHub MCP agent can read the repository and issues, work through student-owned tasks within university policy, open review PRs, and summarize blockers. It cannot assume it can create GitHub Projects boards unless its tool capabilities explicitly include that action.
