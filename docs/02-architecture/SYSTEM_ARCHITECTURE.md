@@ -41,3 +41,14 @@ No secrets in source control; TLS in transit, RBAC in API and data layers, bound
 
 ## Eraser architecture and thesis SDD
 The **proposed** architecture is also maintained as an editable [Eraser diagram](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=OBMFn_rYJRYjmVkq3V2N&layout=canvas), with [OCR workflow, database ERD and sequence views](ERASER_DIAGRAMS.md). The approved engineering design stays in this repository; Google Docs contains the student-authored [SDD](https://docs.google.com/document/d/1Um01HfIaRB1uBNZ8CMVxq1q5etyvnVNSiqVYZJYnXvk/edit). Diagrams and prose are linked, **not automatically synchronized**.
+
+## Simplified deployment — exactly five Docker containers (diagram ARC-01)
+The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=OBMFn_rYJRYjmVkq3V2N&layout=canvas) now shows **exactly five grouped Docker containers** on the proposed application VPS, ordered from edge to persistence:
+
+1. **Nginx / Edge** — HTTPS, reverse proxy and security headers (Kimheang).
+2. **Next.js Frontend** — upload, review, dashboard, reports and developer portal (Kimheang).
+3. **FastAPI Backend** — HTTP routes, authorization, OIDC/API keys/quotas (Kimheang); domain services and repository logic (Vongvechika).
+4. **OCR Worker** — job processing, PDF/image preparation, bounded retry, secure inference dispatch (worker/service: Vongvechika; GPU integration: Kimheang).
+5. **PostgreSQL** — user/document/job/results/usage data, migrations and backup plan (Vongvechika).
+
+**Not Docker containers in this design:** Cloudflare R2, Vast.ai with vLLM/dots.mOCR, and an external OIDC provider (still TBD). They are external managed/inference/identity services and connect securely to the five containers. The queue/broker implementation is **TBD**; choose an approach that fits the five-container limit or explicitly approve a design change before introducing any sixth service. This is a design proposal, not evidence of deployed Compose services. Detailed functional diagrams remain available separately.
