@@ -12,11 +12,17 @@
 ## Team roles (confirmed 2026-12-01)
 | Member | Primary responsibility | GitHub account |
 |---|---|---|
-| Moeng Kimheang | Frontend (Next.js, UI/UX) and DevOps (Docker, CI/CD, hosting and deployment) | @Kimheang-code-IT |
-| Un Vongvechika | Backend (FastAPI, PostgreSQL, security, APIs, OCR service integration) | @Ladychka (identity/invitation pending) |
+| Moeng Kimheang | Frontend, all API endpoints, API authentication/security, OCR inference and DevOps | @Kimheang-code-IT |
+| Un Vongvechika | PostgreSQL, ORM/migrations, backend service/repository logic, document processing workers and persistence; supports API integration | @Ladychka (identity/invitation pending) |
 | Seab Sokry | Documentation (proposal, SRS/SDD, thesis chapters, research logbook, QA records, final submission) | @SOKRY2025 (identity/invitation pending) |
 
 All three also contribute to research, evaluation, technical reviews, documentation and final defense. Seab Sokry is responsible for coordinating documents, not writing other members' contributions without review. Do not publish student phone numbers, private email addresses or student IDs.
+
+## Backend/API responsibility boundary
+- **Kimheang owns all HTTP API routes and contracts**, OpenAPI/Swagger, OAuth/OIDC session integration, RBAC checks, API keys, rate limits, account quotas, request validation, secure upload entry points, API integration/security tests and public developer API.
+- **Vongvechika owns database and service internals:** schema and migrations, repositories, transactions, business rules, background jobs, storage service and structured-field processing. Internal code must still follow secure programming and data-isolation requirements; Kimheang reviews cross-cutting security.
+- **Sokry owns documentation coordination**, including student-authored API guides, SRS/SDD, test evidence, research notes and thesis deliverables.
+- Joint or cross-layer tasks must split the API/security component (Kimheang) from the persistence/business logic component (Vongvechika).
 
 ## Weekly routine
 1. Monday: 20-minute sprint planning; select issues, record owners and acceptance tests.
