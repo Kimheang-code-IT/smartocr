@@ -8,7 +8,7 @@
 
 | ID | Diagram | Eraser diagram | GitHub source |
 |---|---|---|---|
-| ARC-01 | System architecture | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=OBMFn_rYJRYjmVkq3V2N&layout=canvas) | [Design source](SYSTEM_ARCHITECTURE.md) |
+| ARC-01 | **Five Docker container system architecture** | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=OBMFn_rYJRYjmVkq3V2N&layout=canvas) | [Design source](SYSTEM_ARCHITECTURE.md) |
 | ARC-02 | OCR job lifecycle | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=1RZHNSLjrz4ecctWeAfk&layout=canvas) | [Design source](OCR_PIPELINE.md) |
 | ARC-03 | PostgreSQL ERD - candidate schema | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=5ywo2KD0aUViotoxvrbJ&layout=canvas) | [Design source](DATABASE_DESIGN.md) |
 | ARC-04 | Secure OCR submission sequence | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=NpEhytPL6SM9wmtnspjk&layout=canvas) | [Design source](API_DESIGN.md) |
@@ -29,6 +29,9 @@
 | ARC-18 | Context DFD — Level 0 | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=VOrYAfHfeTh85qS5TpKz&layout=canvas) | [Requirements](../01-project/REQUIREMENTS.md) |
 | ARC-19 | Processing/data stores DFD — Level 1 | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=jOIYP2W7FjlyEbrpbAcq&layout=canvas) | [System architecture](SYSTEM_ARCHITECTURE.md) |
 | ARC-20 | OCR job state transitions | [Open in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=MY_cPU0zQ_A5Dt8OZfuA&layout=canvas) | [OCR pipeline](OCR_PIPELINE.md) |
+
+## Main deployment diagram: five containers only
+The main ARC-01 diagram was simplified to **exactly five Docker containers**: Nginx, Next.js, FastAPI, OCR worker and PostgreSQL. Cloudflare R2, Vast.ai GPU inference and the undecided OIDC provider are **external services, not Docker containers**. The queue choice is not finalized and must respect the five-container limit. The remaining diagrams describe separate functional views, **not additional deployed containers**.
 
 ## Diagram coverage
 - **Architecture**: ARC-01, 06, 07.
