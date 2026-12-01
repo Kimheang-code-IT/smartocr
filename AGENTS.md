@@ -50,6 +50,12 @@ Next.js, TypeScript, Tailwind, shadcn/ui, FastAPI, Python, PostgreSQL, dots.mOCR
 - Validate against held-out consented Khmer & English documents; report CER/WER and field extraction metrics with evaluation methodology.
 - Tests: pytest for backend; frontend lint/types/tests as added; PR checks, authorization and failure paths before release.
 
+## Cross-app academic documentation workflow
+- Google Docs thesis register: [docs/08-thesis/GOOGLE_DOCS_REGISTER.md](docs/08-thesis/GOOGLE_DOCS_REGISTER.md). Fetch live Google Docs before writing; never trust old copies.
+- Eraser diagram register: [docs/02-architecture/ERASER_DIAGRAMS.md](docs/02-architecture/ERASER_DIAGRAMS.md). Inspect the live diagram before proposing changes.
+- Canonical relationship: **GitHub** owns engineering requirements/code/issues; **Eraser** owns editable architecture diagrams; **Google Docs** owns students' draft submission documents. Links are maintained manually, not auto-synchronized.
+- Update cross-app diagrams and report references only after human/supervisor review. Never paste unverified research results or automatically write complete thesis chapters.
+
 ## Documentation verification and academic safety
 - Distinguish **Proposed**, **Approved**, **Implemented**, and **Verified**; do not use these words interchangeably.
 - Do not make up file paths, model results, API response schemas, test results, supervisor decisions or current issue status.
