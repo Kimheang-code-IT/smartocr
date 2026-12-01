@@ -40,10 +40,10 @@ No secrets in source control; TLS in transit, RBAC in API and data layers, bound
 [OCR pipeline](OCR_PIPELINE.md) · [Database](DATABASE_DESIGN.md) · [API](API_DESIGN.md) · [Security](../04-security/SECURITY_DESIGN.md)
 
 ## Eraser architecture and thesis SDD
-The **proposed** architecture is also maintained as an editable [Eraser diagram](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=m4UcbMRezslyrv3ajH68&layout=canvas), with five separate detailed system-design diagrams in the [current diagram registry](ERASER_DIAGRAMS.md). The approved engineering design stays in this repository; Google Docs contains the student-authored [SDD](https://docs.google.com/document/d/1Um01HfIaRB1uBNZ8CMVxq1q5etyvnVNSiqVYZJYnXvk/edit). Diagrams and prose are linked, **not automatically synchronized**.
+The **proposed** architecture is also maintained as an editable [Eraser diagram](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=EBiovuZ30Z97Dcwnm6M9w&layout=canvas), with the current live system-design diagrams in the [current diagram registry](ERASER_DIAGRAMS.md). The approved engineering design stays in this repository; Google Docs contains the student-authored [SDD](https://docs.google.com/document/d/1Um01HfIaRB1uBNZ8CMVxq1q5etyvnVNSiqVYZJYnXvk/edit). Diagrams and prose are linked, **not automatically synchronized**.
 
 ## Simplified deployment — exactly five Docker containers (diagram ARC-01)
-The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=m4UcbMRezslyrv3ajH68&layout=canvas) now shows **exactly five Docker container nodes** on the proposed application VPS, ordered from edge to persistence:
+The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=EBiovuZ30Z97Dcwnm6M9w&layout=canvas) now shows **exactly five Docker container nodes** on the proposed application VPS, ordered from edge to persistence:
 
 1. **Nginx / Edge** — HTTPS, reverse proxy and security headers (Kimheang).
 2. **Next.js Frontend** — upload, review, dashboard, reports and developer portal (Kimheang).
@@ -57,4 +57,7 @@ The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoC
 
 [Open the **SmartOCR Freeform System Architecture** in Eraser](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4?diagram=EBiovuZ30Z97Dcwnm6M9w&layout=canvas).
 
-This is a visually arranged C4-style **container-level proposed architecture**, containing exactly five Docker container boundaries with internal module cards: Nginx, Next.js, FastAPI, Python OCR worker, PostgreSQL. Users, OIDC provider (undecided), private Cloudflare R2, and Vast.ai/vLLM/dots.mOCR are visually separated as external nodes, not extra containers. Includes short protocol/data-flow labels and owner names. The existing DSL architecture remains available as a reference. Seab Sokry is responsible for student-authored SDD and evidence. All architecture choices remain subject to implementation/security/supervisor review.
+This is a visually arranged C4-style **container-level proposed architecture**, containing exactly five Docker container boundaries with internal module cards: Nginx, Next.js, FastAPI, Python OCR worker, PostgreSQL. Users, OIDC provider (undecided), private Cloudflare R2, and Vast.ai/vLLM/dots.mOCR are visually separated as external nodes, not extra containers. Includes short protocol/data-flow labels and owner names. The historical DSL diagram is no longer in the live Eraser workspace; use the current freeform diagram as the reference. Seab Sokry is responsible for student-authored SDD and evidence. All architecture choices remain subject to implementation/security/supervisor review.
+
+## Production-oriented diagram review (2026-12-01)
+The current [18-diagram registry](ERASER_DIAGRAMS.md) is the canonical list of saved designs. The five-container boundary remains a **proposal**, not a deployed Compose verification. Preserve least-privilege credentials and private network boundaries, restrict GPU inference endpoints, recover stranded idempotent OCR jobs, and reconcile private R2 objects with PostgreSQL metadata. Final queue, OIDC, monitoring and RPO/RTO decisions require recorded approval. Successful SVG rendering does **not** establish implementation readiness.
