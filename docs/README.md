@@ -4,6 +4,12 @@
 **Project:** AUB/FST Group 11 — SmartOCR multilingual document OCR
 **Start here:** [Repository README](../README.md) → [Agent rules](../AGENTS.md) → [Current State](07-agent/CURRENT_STATE.md)
 
+## Google Docs and Eraser submission package
+- [Thesis Google Docs register](08-thesis/GOOGLE_DOCS_REGISTER.md) — editable master thesis, proposal, SRS, SDD, test plan, manuals and submission logbook.
+- [Eraser diagram register](02-architecture/ERASER_DIAGRAMS.md) — architecture, OCR workflow, ERD and secure submission sequence.
+- [Google Drive thesis folder](https://drive.google.com/drive/folders/10yZrg5wVVEpaezD7Ux7J9rsjiB6iHkpX) — supporting working documents (master original doc may remain outside folder).
+- [Eraser thesis architecture workspace](https://app.eraser.io/workspace/h1FVCoCQXDctHBC8dYp4) — restricted link access; explicit workspace permission required.
+
 ## 01 — Project and requirements
 | File | Purpose | Owner |
 |---|---|---|
