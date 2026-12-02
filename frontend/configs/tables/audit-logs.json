@@ -1,0 +1,172 @@
+{
+  "id": "audit-logs",
+  "header": {
+    "title": "Audit Trail",
+    "description": "Who did what, when — server-side filtered and paginated.",
+    "actions": [
+      {
+        "id": "refresh",
+        "icon": "RefreshCw",
+        "variant": "secondary",
+        "handler": "refresh"
+      },
+      {
+        "id": "more",
+        "icon": "Ellipsis",
+        "type": "dropdown",
+        "items": [
+          { "id": "export-csv", "label": "Export CSV", "icon": "Download", "handler": "exportExcel" }
+        ]
+      }
+    ]
+  },
+  "dataSource": {
+    "mode": "server",
+    "adapter": "rest",
+    "endpoint": "/api/tables/audit-logs",
+    "rowId": "id"
+  },
+  "features": {
+    "rowSelection": true,
+    "columnVisibility": true,
+    "columnResizing": true,
+    "stickyHeader": true,
+    "stickyFooter": true,
+    "columnPinning": true
+  },
+  "search": {
+    "enabled": true,
+    "placeholder": "Search the trail...",
+    "debounceMs": 350,
+    "fields": ["userName", "action", "details", "doctype"]
+  },
+  "filters": [
+    {
+      "id": "severity",
+      "label": "Severity",
+      "type": "select",
+      "options": [
+        { "label": "Info", "value": "info" },
+        { "label": "Warning", "value": "warning" },
+        { "label": "Critical", "value": "critical" }
+      ]
+    },
+    {
+      "id": "doctype",
+      "label": "Doctype",
+      "type": "async-select",
+      "optionsSource": "auditDoctypes"
+    },
+    {
+      "id": "at",
+      "label": "Date",
+      "type": "date-range"
+    }
+  ],
+  "columns": [
+    {
+      "key": "id",
+      "label": "ID",
+      "type": "text",
+      "width": 90,
+      "pinned": "left"
+    },
+    {
+      "key": "at",
+      "label": "Time",
+      "type": "datetime",
+      "sortable": true,
+      "width": 160
+    },
+    {
+      "key": "userName",
+      "label": "User",
+      "type": "text",
+      "sortable": true,
+      "width": 150
+    },
+    {
+      "key": "action",
+      "label": "Action",
+      "type": "badge",
+      "tones": {
+        "Delete": "danger",
+        "Cancel": "warning",
+        "Fail": "danger"
+      },
+      "width": 110
+    },
+    {
+      "key": "doctype",
+      "label": "Doctype",
+      "type": "text",
+      "width": 120
+    },
+    {
+      "key": "details",
+      "label": "Details",
+      "type": "text",
+      "width": 320,
+      "maxWidth": 480
+    },
+    {
+      "key": "severity",
+      "label": "Severity",
+      "type": "status",
+      "tones": {
+        "info": "neutral",
+        "warning": "warning",
+        "critical": "danger"
+      },
+      "width": 120
+    }
+  ],
+  "rowActions": [
+    {
+      "id": "view",
+      "label": "View entry",
+      "icon": "Eye",
+      "handler": "view"
+    }
+  ],
+  "bulkActions": [
+    {
+      "id": "export-selected",
+      "label": "Export selected",
+      "icon": "Download",
+      "handler": "exportExcel"
+    }
+  ],
+  "summary": {
+    "enabled": true,
+    "showRecordCount": true,
+    "scope": "filtered",
+    "aggregates": [
+      {
+        "column": "at",
+        "operation": "count"
+      }
+    ]
+  },
+  "pagination": {
+    "enabled": true,
+    "defaultPageSize": 20,
+    "pageSizeOptions": [10, 20, 50, 100]
+  },
+  "sorting": {
+    "default": [
+      { "field": "at", "direction": "desc" }
+    ]
+  },
+  "layout": {
+    "density": "compact",
+    "maxHeight": 0,
+    "striped": false
+  },
+  "emptyState": {
+    "title": "No audit entries",
+    "description": "Workspace activity will appear here as it happens.",
+    "noResultsTitle": "No matching entries",
+    "noResultsDescription": "No audit entries match the current search or filters."
+  }
+}
