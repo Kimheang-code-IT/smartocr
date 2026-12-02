@@ -1,56 +1,88 @@
-# SmartOCR — One-command GitHub Projects setup
+# SmartOCR — GitHub Projects setup and maintenance
 
-This repository already contains **57 issues** created: 7 university phase trackers, 40 original detailed tasks (one duplicate is now closed), and 10 backend workstreams. The importer adds **56 open issues** by default.
+This project already contains the academic and backend issues; the importer adds **open** issues and open pull requests to a single GitHub Projects (V2) board.
 
-## Before starting
-1. Install [GitHub CLI](https://cli.github.com/) on Windows.
-2. Open **Windows PowerShell**.
-3. Run `gh auth login` and authenticate as **Kimheang-code-IT**.
-4. Run `gh auth refresh -s project` to grant GitHub Projects permission.
-5. Download `project-management/setup-project.ps1` from the `develop` branch or clone the repo.
+**Verified setup (2026-12-02):** project **#6 — SmartOCR — Group 11 Thesis Management** (private, `https://github.com/users/Kimheang-code-IT/projects/6`), linked to `Kimheang-code-IT/smartocr`, with all ten custom fields created and open issues imported by `project-management/setup-project.ps1`.
+
+## Prerequisites
+1. Windows PowerShell 5.1 or later (script is `#Requires -Version 5.1` compatible; tested with PowerShell 5.1 and gh 2.101.0).
+2. [GitHub CLI](https://cli.github.com/) on Windows: `winget install --id GitHub.cli -e`.
+3. Run once: `gh auth login` (authenticate as **Kimheang-code-IT** or another admin).
+4. Grant Projects access to the token: `gh auth refresh -s read:project,project -h github.com`.
+   - `read:project` is required to read the project; `project` is required to create fields and add items.
+   - The device-flow one-time code must be entered on <https://github.com/login/device> while the CLI keeps polling; if the CLI window is closed before redemption, restart the command and use the new code.
+5. Project admin rights on the owner account (`Kimheang-code-IT`).
 
 ## Run
-From the folder containing the downloaded script:
-
 ```powershell
 gh --version
 gh auth status
-powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-project.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-project.ps1 -DryRun   # preview only
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-project.ps1           # apply
 ```
+`-DryRun` and `-WhatIf` print the planned actions without changing anything.
 
-If using PowerShell 7 (pwsh), run:
+## What the script does (idempotent, safe to rerun)
+- Finds an existing project titled **SmartOCR — Group 11 Thesis Management** (exact match, then tolerant `SmartOCR` + `Group 11` fallback) and reuses it; creates it only when missing.
+- Updates the description/visibility **only when they differ** from the intended values.
+- Links `Kimheang-code-IT/smartocr` to the project.
+- Creates only **missing** fields (Phase, Priority, Workstream, Week, Suggested Owner, Risk, Supervisor Review, Start Date, Due Date, Estimated Hours). Existing fields, types and options are never overwritten.
+- Ensures the built-in **Status** field has the options `Backlog, Ready, In Progress, In Review, Testing, Done, Blocked` via GraphQL, preserving existing options and colors (the CLI alone cannot edit built-in fields).
+- Imports **open** issues whose titles start with `[P1]…[P7]` or `[BACKEND]`, and adds **open** pull requests with Status `In Review`. Items already in the project are skipped, so manually edited field values, comments and assignments are preserved.
+- On first import only, fills Phase, Week (`W01`…`W20`), Suggested Owner (from the issue's `Suggested role:`/`Lead:` metadata) and Workstream suggestions.
+- Merged pull requests are **not** added by the script and are never marked Done automatically.
 
-```powershell
-pwsh -NoProfile -File .\setup-project.ps1
-```
-
-Use the `-File` option with the **actual location** of your script if running from another directory.
-
-## What is automated
-- Find or create the **private** user-owned GitHub Project titled **SmartOCR — Group 11 Thesis Management**.
-- Link the existing **Kimheang-code-IT/smartocr** repository.
-- Create missing custom fields (Phase, Priority, Week, Workstream, Suggested Owner, Risk, Supervisor Review, Start Date, Due Date and Estimated Hours).
-- Import the existing **open** academic and backend issues, preserving previous project field edits on reruns, and populate initial phase/week/owner/workstream suggestions.
-- Reuse existing project and project items on subsequent runs.
+Exit codes: `0` success; `2` gh missing; `3` authentication/Projects scope missing; `4` GitHub API failure. Transient network/rate-limit errors are retried twice.
 
 ## Finish in the GitHub Projects interface
-1. Create or rename project views: **All Tasks** (table), **Sprint Board** (board grouped by Status), **20-Week Roadmap** (roadmap based on Start Date / Due Date), **Research**, **Frontend**, **Backend**, **OCR**, **Testing**, **Thesis**.
-2. Set and review status options: Backlog, Ready, In Progress, In Review, Testing, Done and Blocked (as supported by the project).
-3. **Ladychka** currently has repository write permission and can be added to project access; **SOKRY2025** still needs repository access. Grant project access separately and assign Sokry's tasks when eligible.
-4. Add the assigned university supervisor to both the private repository and project.
-5. Enter the real calendar dates (the AUB manual gives *relative weeks*, not exact dates).
-6. Review academic instructions: six chapters and IEEE references appear in the FST manual, while five chapters/APA appear in the general thesis orientation; obtain supervisor clarification.
+Views cannot be created or configured through the public GitHub API; create them once manually at <https://github.com/users/Kimheang-code-IT/projects/6>:
+
+| View | Layout | Configuration |
+|---|---|---|
+| All Tasks | Table | All items; columns: Status, Phase, Week, Priority, Assignees, Due Date |
+| Sprint Board | Board | Group by **Status** |
+| 20-Week Roadmap | Roadmap | Date fields: **Start Date** → **Due Date** (enter real calendar dates once known) |
+| Frontend | Table | Filter: `Workstream:Frontend` |
+| Backend | Table | Filter: `Workstream:Backend` |
+| Database | Table | Filter: `Workstream:Database` |
+| OCR & AI | Table | Filter: `Workstream:OCR & AI` |
+| Security | Table | Filter: `Workstream:Security` |
+| Testing & QA | Table | Filter: `Workstream:Testing & QA` |
+| Thesis | Table | Filter: `Workstream:Thesis & Documentation` |
+| Supervisor Review | Table | Filter: `Supervisor Review:Pending` or `Changes Requested` |
+
+Rename the default views instead of leaving `View 1`/`View 2`; each member can save personal filters.
+
+### Automation (native workflows, UI only)
+Projects workflows are configured in the UI (**⋯ → Workflows**), not via the API:
+- **Item added to project** → set Status `Backlog`.
+- **Pull request opened** → set Status `In Review`.
+- **Pull request merged** → set Status `Done` only if the whole feature is complete; otherwise `Testing`.
+- **Issue closed** → set Status `Done`; **issue reopened** → set Status `Ready`.
+
+A GitHub Actions workaround would need a stored PAT with `project` scope; it is intentionally avoided to keep the least-privilege token policy.
 
 ## Verify
 ```powershell
-gh project list --owner Kimheang-code-IT
-gh project field-list PROJECT_NUMBER --owner Kimheang-code-IT
-gh project item-list PROJECT_NUMBER --owner Kimheang-code-IT --limit 100
-gh project view PROJECT_NUMBER --owner Kimheang-code-IT --web
+gh project list --owner Kimheang-code-IT --format json
+gh project view 6 --owner Kimheang-code-IT --format json
+gh project field-list 6 --owner Kimheang-code-IT --format json
+gh project item-list 6 --owner Kimheang-code-IT --limit 300 --format json
 ```
+Check that: exactly one SmartOCR project exists, the repository is linked, item count matches the open eligible issues, and no item appears twice.
 
-Replace `PROJECT_NUMBER` with the number printed by the setup script.
+## Troubleshooting
+- `missing required scopes [read:project]` → run `gh auth refresh -s read:project,project -h github.com`, complete the browser step, rerun the script.
+- The CLI never finishes after browser authorization → another `gh auth refresh` may still be running; close all of them and restart one, then use its current code.
+- GraphQL single-select errors → the script edits items with field/option IDs; update GitHub CLI if older than 2.40.
+- A partially added item (script interrupted mid-import) can be completed by rerunning the script after fixing the failure, or by setting its fields manually; the script never re-edits existing items.
+- Do not delete the project to "reset" state; reruns are safe.
 
-See `AGENTS.md`, `docs/SMARTOCR_REQUIREMENTS.md`, and `docs/BACKEND_WORKSTREAMS.md` on `develop` for an MCP coding-agent handoff. The script must be run on your PC with GitHub CLI and Projects permission; the connected GitHub app cannot directly create Projects boards. Verify behavior and command compatibility with your installed GitHub CLI.
+## Remaining manual actions
+- Create the views above and configure the native workflows.
+- Grant **project access** (not just repository access) to `@Ladychka` and `@SOKRY2025`: project page → **⋯ → Settings → Access**.
+- Assign real GitHub issue assignees once each member confirms the work (the script only fills the `Suggested Owner` suggestion field).
+- Enter real calendar dates for Start/Due Date.
+- Invite the university supervisor to the private repository **and** the project.
 
-**No personal contact details or student IDs should be stored in the repository or project.** The script does not alter teammate invitation status and does not grant GitHub access automatically.
+**No personal contact details, student IDs, secrets or tokens are stored in this repository or the project.**
