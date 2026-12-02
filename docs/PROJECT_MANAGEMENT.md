@@ -34,13 +34,12 @@ All three also contribute to research, evaluation, technical reviews, documentat
 - Phase tracking: #1–#7
 - Original detailed backlog: #8–#47 (issue #28 closed as duplicate of #27)
 - Backend workstreams: #49–#58 (85 checklisted technical tasks across ten module issues)
-- Current active planning issues: 56; there is an open documentation PR #48 (not an issue in active task tracking).
-- MCP agent handoff: `AGENTS.md` and `docs/SMARTOCR_REQUIREMENTS.md` and `docs/BACKEND_WORKSTREAMS.md` on `develop`
-- Suggested fields: Phase, Week, Priority, Status, Assignee, Start, Due, Risk, Supervisor Review.
+- Issue #59 tracks the thesis Google Docs/Eraser review handoff; PR #48 (documentation framework, open) is not a task; PR #60 (thesis docs review gates) is **merged** into `develop` (2026-12-02) with a review request to @SOKRY2025 still pending.
+- GitHub Projects board **verified 2026-12-02**: project **#6 — SmartOCR — Group 11 Thesis Management**, private, `https://github.com/users/Kimheang-code-IT/projects/6`, linked to this repository. Run `project-management/setup-project.ps1` to import new open issues/PRs; reruns are safe and never duplicate items.
+- Project fields: Status (Backlog/Ready/In Progress/In Review/Testing/Done/Blocked), Phase (P1–P7), Priority, Workstream (Research, Frontend, Backend, Database, OCR & AI, Security, DevOps, Testing & QA, Thesis & Documentation), Week (W01–W20 text), Suggested Owner, Risk, Supervisor Review, Start Date, Due Date, Estimated Hours.
 - Workflow: Backlog → Ready → In Progress → Review → Testing → Done (Blocked optional).
-- Views: Table, Kanban Board, Roadmap, Research, OCR, Backend, Frontend, Testing, Thesis, Supervisor Review.
-- GitHub Projects board and custom fields still need setup separately. Repository issues and active GitHub assignments are created, but **a Projects board has not been verified as created**. Run `project-management/setup-project.ps1` using GitHub CLI with `project` scope.
-- @Ladychka has repository write access; @SOKRY2025 has no confirmed access, so documentation issues remain unassigned to that GitHub account. Project access is managed separately.
+- Views and native automation workflows must be configured once in the Projects UI (not supported by the API); see `project-management/README.md` for the exact view list and steps.
+- Repository collaborator access verified 2026-12-02: @Kimheang-code-IT (admin), @Ladychka (write), @SOKRY2025 (write). **Project access is separate** and must be granted in the project settings before members can edit fields.
 
 ## Branch and review policy
 - `feature/*`: feature development, reviewed into `develop`.
