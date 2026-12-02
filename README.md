@@ -25,6 +25,26 @@ All members own their contributions and participate in research, testing and def
 ## Planned stack
 Next.js, TypeScript, Tailwind CSS, shadcn/ui, FastAPI, Python, PostgreSQL, dots.mOCR, vLLM, Vast.ai, Cloudflare R2, OIDC/RBAC, API keys, Docker Compose, GitHub Actions, Nginx, Hostinger VPS.
 
+## Repository structure (created 2026-12-02, PR to develop pending)
+
+```text
+frontend/    # Next.js 16 app — implemented demo (mock adapter, no real secrets)
+backend/     # FastAPI Modular Monolith — directories + module plan only, NOT implemented
+infrastructure/  # Docker/Nginx/scripts — planned five-container layout, no configs yet
+docs/        # 26 structured guides (architecture, thesis, security, devops)
+project-management/  # GitHub Projects import script and guide
+```
+
+## Frontend quick start (implemented demo)
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Architecture and deferred backend contracts: [frontend/SMARTOCR_HANDOFF.md](frontend/SMARTOCR_HANDOFF.md). Demo login: `demo@smartocr.local` / any password with 8+ characters. The demo runs entirely on the typed mock adapter — no backend, OCR model or storage is connected yet; see [backend/README.md](backend/README.md) for the planned module boundaries and [docs/07-agent/CURRENT_STATE.md](docs/07-agent/CURRENT_STATE.md) for verified status.
+
 ## Git workflow
 `main` (release), `staging` (QA), `develop` (integration), `feature/*` (implementation). Use pull requests and peer review; avoid direct commits to `main` after bootstrap.
 
