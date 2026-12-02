@@ -38,9 +38,11 @@ At session start, read `AGENTS.md`, GitHub issue and this register, then fetch o
 
 **Live document:** https://docs.google.com/document/d/1U3DKvtNhdbq3ZpKXTxvtQv3sqXKWoLtmYOaVy0uUkV8/edit
 
-The student-authored master draft was **preserved** as its own tab. The same document now contains ten native Google Docs tabs: preserved original; cover and front matter; six provisional chapters (Introduction, Literature Review, Research Methodology, System Analysis/Design/Implementation, Testing/Results/Discussion, Conclusion/Recommendations); References; and Appendices/Submission.
+**Readback verification:** 2026-12-02 (live Google Docs); nine working tabs and the original draft were present. The document is a **structured outline with placeholders**, not completed student-authored thesis chapters.
 
-**Connector-verified working formatting:** A4 paper size; 1-inch margins; Times New Roman 12 pt body; 1.5 line spacing; justified body paragraphs; centered Heading 1 at 16 pt; Heading 2 at 13 pt; section headings in document outline. These are **interim academic formatting choices, not verified AUB/FST-mandated dimensions**. The original preserved tab was not rewritten by the formatting pass.
+The original master draft was **preserved** as its own tab. Its existence and formatting were checked; authorship and academic approval were not independently verified. The same document now contains ten native Google Docs tabs: preserved original; cover and front matter; six provisional chapters (Introduction, Literature Review, Research Methodology, System Analysis/Design/Implementation, Testing/Results/Discussion, Conclusion/Recommendations); References; and Appendices/Submission.
+
+**Connector-verified working formatting:** A4 paper size; 1-inch margins; Times New Roman 12 pt body; 1.5 line spacing; justified body paragraphs; centered Heading 1 at 16 pt; Heading 2 at 13 pt; section headings in document outline. These are **interim academic formatting choices, not verified AUB/FST-mandated dimensions**. The preserved source tab was kept as a distinct reference tab; the formatting pass targeted the working tabs.
 
 **Separate supplemental tabbed outline (not the submission master):** https://docs.google.com/document/d/1jpBssAnpMdz0cgqDVJoA6Iy3q1v3oXjuPtRCbPQI3oU/edit — 9 chapter-level tabs and 27 subtabs with outline guidance only. The original linked DOC-00 remains the primary master; do not mistake the supplemental outline for an approved submission or overwrite real thesis text with its placeholders.
 
