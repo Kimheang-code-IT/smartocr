@@ -1,9 +1,14 @@
-# SmartOCR Backend — Modular Monolith (structure prepared, NOT implemented)
+# SmartOCR Backend — Modular Monolith (foundation only, NOT a working API)
 
 **Status: Proposed.** This tree documents the planned module boundaries for the
-team. **No backend code exists yet** — directories contain only this planning
-documentation. Do not describe any module as implemented until real, tested
-code lands in it.
+team. **No API route, repository, worker, storage adapter or export feed exists
+yet.** An unapproved provisional database draft exists (2026-12-07): settings,
+engine/session, 11 core ORM models across three modules, three reversible
+Alembic revisions and 25 tests. It is **not** an approved schema and must not be
+merged or applied to a shared database without review. See
+`docs/09-implementation/backend/B02-db-session-2026-12-07.md` and
+`docs/09-implementation/backend/B03-migration-plan-2026-12-07.md` §10. Do not
+describe any module as implemented until real, reviewed code lands in it.
 
 One FastAPI application owns the HTTP API. Business logic is organized into
 modules inside the same process and the same PostgreSQL database. No
