@@ -11,8 +11,8 @@
 | Issue / requirement | #50 database, #49 foundation — issue text **UNVERIFIED** (`B-01`) |
 | Phase / week | P4 Week 9 |
 | Status (design) | **Proposed** — the B04 matrix in `B03 §7` is still a proposal |
-| Status (implementation) | **In progress** — 18 tests committed at `4f5ac7a` |
-| Status (verification) | **Passed for the stated tests only** — 25 passed in total on 2026-12-07 against a disposable PostgreSQL 16.13 that was then deleted; **not re-run since** |
+| Status (implementation) | **Implemented** — 18 schema/migration tests (committed `4f5ac7a`) plus the B04-R01 guard (`tests/db_guard.py`), its 33 unit tests (`tests/test_db_guard.py`) and the guard-wired `tests/conftest.py`; guard slice **AI-assisted under `DEC-12`** |
+| Status (verification) | **Passed for the stated tests** — 58 passed on 2026-12-08 against a marked disposable PostgreSQL 16.13 (`evidence-index/2026-12-08-B04-R01-pytest.md`: refusal runs A/B + happy run); earlier 25-test run was 2026-12-07 |
 | Branch / commit / PR | `feature/49-backend-foundation`; `4f5ac7a` (tests), `df6a29d` (schema under test); local only |
 | Reviewer | **Pending:** Kimheang (queue/schema semantics); student self-review required |
 
@@ -78,9 +78,9 @@
 | Impact | `tests/conftest.py:88-95` runs `command.downgrade(alembic_config, "base")` before *and* after every database test. Whatever database `SMARTOCR_TEST_DATABASE_URL` points at loses its schema. A mistyped variable, a copied `.env`, or a teammate pointing it at staging destroys data. Nothing checks that the target is disposable. |
 | Priority | P2 (safety; policy `C6` forbids destructive operations outside local/test) |
 | Affected files | `backend/tests/conftest.py:88-95`; `backend/tests/test_migrations.py:52-56` |
-| Proposed resolution (not implemented) | **Specification recorded 2026-12-08, revised the same day after the owner's safety review:** `backend/B04-R01-fixture-safety-spec-2026-12-08.md` — a **four-layer** guard: an independently provisioned database marker (`smartocr.test_disposable=yes`, set by the operator, never by the suite), the explicit `SMARTOCR_TEST_ALLOW_DESTRUCTIVE=yes` opt-in, name pattern **plus** protected denylist, and server-side identity/topology checks (`current_database()`, recovery, loopback listener, schemas, unexpected objects, extensions). Fail-closed via `pytest.fail`, masked targets, guarded setup/teardown, target binding, isolated-instance and restricted-credential rules. **Implementation is student-authored pending `B-09`; this finding stays Open until the specification's §8 evidence exists.** |
+| Proposed resolution (not implemented) | **Implemented and verified 2026-12-08 (AI-assisted under `DEC-12`; `B-09` open, student line-by-line review outstanding).** Four-layer guard per `backend/B04-R01-fixture-safety-spec-2026-12-08.md`: operator-provisioned database marker (`smartocr.test_disposable=yes`, never suite-set; `provisioned_at` recorded), explicit `SMARTOCR_TEST_ALLOW_DESTRUCTIVE=yes` opt-in, disposable-name pattern plus protected deny-list, server-side identity/topology/catalog checks (redirect, recovery, loopback listener, schemas, unexpected objects, extensions), fail-closed `pytest.fail`, masked targets (including sensitive query parameters), guarded setup/teardown teardowns, `alembic_config` target binding, restricted-credential and dedicated-role rules. Files: `tests/db_guard.py`, `tests/test_db_guard.py` (33 unit tests), guard-wired `tests/conftest.py`. **`§8` evidence exists** (`evidence-index/2026-12-08-B04-R01-pytest.md`): refusal run A `authorization_missing`, refusal run B `provisioning_marker_missing` (both with the target verified untouched), happy run 58 passed on a marked disposable PostgreSQL 16.13, cluster deleted. Limitations: single PG/Python version, remote branch unit-tested only, no CI (`B-08`) |
 | Required review | Student (safety) + Kimheang (CI integration, `B-08`) |
-| Planned regression test | `T-B04-26` — fixture aborts on a non-test-looking database URL. **Not written, not run.** |
+| Planned regression test | `T-B04-26` — **written and run as `T-B04-26a…r`** (`tests/test_db_guard.py`, 33 tests; a–e authorize/refusal, k–r marker/identity/catalog/role, i skip path, r binding). All pass without a database; integration behaviour demonstrated in the 2026-12-08 evidence file |
 | Roadmap task | B04; H01; feeds CI (`B-08`) |
 
 ### DEF-B04-02 — `alembic check` cannot detect `CHECK`-constraint drift
@@ -183,7 +183,7 @@
 
 | Action | Owner | Gate |
 |---|---|---|
-| Guard the destructive fixture (`DEF-B04-01`) | student | before the next test run |
+| Guard the destructive fixture (`DEF-B04-01`) | student | **done 2026-12-08** — guard implemented + verified (`evidence-index/2026-12-08-B04-R01-pytest.md`); Kimheang CI wiring still pending (`B-08`) |
 | Decide what "verified" means for `CHECK` constraints (`DEF-B04-02`) | student + Kimheang | before claiming schema verification |
 | Add the table-driven negative matrix (`DEF-B04-05`) | student | after the schema review |
 | Add the DB marker and a CI job (`DEF-B04-06`, `DEF-B04-07`) | Kimheang | `B-08` |
