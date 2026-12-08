@@ -58,7 +58,7 @@ Legend — **D** design, **I** implementation, **V** verification, **Doc** docum
 
 | Slice | Content | Design | Implementation | Verification | Record |
 |---|---|---|---|---|---|
-| **B04-R01** | Destructive-fixture safety (`DEF-B04-01`) | **Specified** | **Not started — student-authored** (agent guidance only, `B-09` open) | Not run | `backend/B04-R01-fixture-safety-spec-2026-12-08.md` |
+| **B04-R01** | Destructive-fixture safety (`DEF-B04-01`) | **Specified (rev. 2, 2026-12-08)** | **Not started — student-authored** (agent guidance only, `B-09` open) | Not run | `backend/B04-R01-fixture-safety-spec-2026-12-08.md` |
 | B04-R02 | Constraint-name verification (`DEF-B04-04`, test half of `AC-08`) | Queued | Not started | Not run | to be specified after R01 |
 | B04-R03 | `CHECK` drift verification (`DEF-B04-02`) | Queued | Not started | Not run | to be specified after R02 |
 | B04-R04 | Explicit unit/DB test classification (`DEF-B04-06`) | Queued | Not started | Not run | to be specified after R03 |
@@ -147,7 +147,7 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/development-logs/2026-12-08-backend-foundation-review.md` | Three-module review session log and finding counts | 2026-12-08 |
 | `docs/09-implementation/development-logs/2026-12-08-B04-R01-spec.md` | B04-R01 specification session log, `B-09` authorization check and inspection results | 2026-12-08 |
 | `docs/09-implementation/backend/FOUNDATION_REVIEW-2026-12-08.md` | Consolidated foundation review: findings, decisions, remediation order, next task | 2026-12-08 |
-| `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md` | B04-R01 specification: disposable-database guard for the test fixture; implementation is student-authored behind `B-09` | 2026-12-08 |
+| `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md` | B04-R01 specification (rev. 2: provisioning marker, isolated instance, schema/object rejection, target binding, restricted credentials, student walkthrough); implementation is student-authored behind `B-09` | 2026-12-08 |
 
 `evidence-index/` now holds two **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
 
