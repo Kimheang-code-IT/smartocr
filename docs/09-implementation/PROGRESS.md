@@ -22,10 +22,10 @@
 | Backend code | **Foundation + provisional schema draft**: `pyproject.toml`, `app/core/config.py`, `app/db/*`, `app/modules/{users,documents,ocr}/models.py`, `alembic/` (3 revisions), `tests/` (25 tests). No API route, repository, worker or storage adapter |
 | CI | **None** (`.github/` has templates only) |
 | PostgreSQL instance | No project instance. Disposable 16.13 clusters verified B02 and B03/B04, then deleted |
-| Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07) |
+| Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07); **three-module technical review** (2026-12-08, findings only) |
 | Phase A (A01–A05) | Complete as drafts; all five await teammate review |
 | Phase B | **B01 Proposed**; **B02 implemented + tested**; **B03 implemented as unapproved provisional draft + tested**; **B04 test matrix implemented (18 tests)**; **B05 plan only** |
-| Next startable | Send `handoffs/2026-12-07-Kimheang-schema-review-request.md`; student review of B03; only then commit/merge |
+| Next startable | **B04 hardening slice 1** — guard the destructive test fixture and add constraint-name assertions; no schema change needed. Then the Kimheang review request (needs separate authorisation) and student line-by-line review. Merge still requires review |
 | Release blockers | `B-02` branch base divergence; `B-04` unapproved schema; `B-05` A02 unreviewed; `B-06` conventions; `B-09` supervisor sign-off (student go-aheads recorded only) |
 
 ---
@@ -132,6 +132,8 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/development-logs/2026-12-07-B03-B04-draft.md` | Third-session log (provisional schema draft) | 2026-12-07 |
 | `docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md` | Paste-ready review request: A02 contracts, 11-table schema, `R-08` and 10 open questions | 2026-12-07 (still unsent) |
 | `docs/09-implementation/development-logs/2026-12-08-initial-preservation-checkpoint.md` | C9.15 reconciliation, C9.16 checkpoint, commit hashes and exclusions | 2026-12-08 |
+| `docs/09-implementation/development-logs/2026-12-08-backend-foundation-review.md` | Three-module review session log and finding counts | 2026-12-08 |
+| `docs/09-implementation/backend/FOUNDATION_REVIEW-2026-12-08.md` | Consolidated foundation review: findings, decisions, remediation order, next task | 2026-12-08 |
 
 `evidence-index/` now holds two **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
 
@@ -164,3 +166,18 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 
 **Not done, by rule.** No push, no PR, no merge, no branch switch/rewrite, no migration applied to any shared database, no shared-document edit, no handoff sent. `smartocr/AGENTS.md` was read only.
 
+---
+
+## 6. Review records — 2026-12-08
+
+| Record | Content |
+|---|---|
+| `backend/B02-db-session-2026-12-07.md` §10 | Module 1: `DEF-B02-01…08`, `Q-B02-01…03`; `AC-08` correction in §2 |
+| `backend/B03-migration-plan-2026-12-07.md` §11 | Module 2: 11 new findings, `F-B03-01…12` re-confirmed without renumbering, 6 open questions |
+| `backend/B04-verification-review-2026-12-08.md` | Module 3: 18-test inventory, per-table coverage, 7 findings, planned tests `T-B04-26…31` |
+| `backend/FOUNDATION_REVIEW-2026-12-08.md` | Consolidated findings, required decisions, remediation order, approvals, next eligible task |
+| `development-logs/2026-12-08-backend-foundation-review.md` | Session log for the review |
+
+**Counts:** 31 confirmed findings, 3 potential/conditional, 4 finding-level verification gaps, 10 open questions. These are review entries, not a quality score, and none of them is closed.
+
+**Academic readiness:** **not demonstrated.** The defense questions are listed at the end of each module record and remain unanswered; answering them is a separate requirement from completing the technical review.
