@@ -25,7 +25,7 @@
 | Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07); **three-module technical review** (2026-12-08, findings only) |
 | Phase A (A01–A05) | Complete as drafts; all five await teammate review |
 | Phase B | **B01 Proposed**; **B02 implemented + tested**; **B03 implemented as unapproved provisional draft + tested**; **B04 test matrix implemented (18 tests)**; **B05 plan only** |
-| Next startable | **B04-R02** (constraint-name verification, `DEF-B04-04`) — R01 is implemented and verified (`DEC-12`, evidence `evidence-index/2026-12-08-B04-R01-pytest.md`); then R03–R05; then the Kimheang review request (needs separate authorisation). Merge still requires review |
+| Next startable | The **Kimheang review request** (A02 contracts + 11-table schema — handoff drafted, unsent; needs separate authorisation) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review |
 | Release blockers | `B-02` branch base divergence; `B-04` unapproved schema; `B-05` A02 unreviewed; `B-06` conventions; `B-09` supervisor sign-off (student go-aheads recorded only) |
 
 ---
@@ -59,12 +59,12 @@ Legend — **D** design, **I** implementation, **V** verification, **Doc** docum
 | Slice | Content | Design | Implementation | Verification | Record |
 |---|---|---|---|---|---|
 | **B04-R01** | Destructive-fixture safety (`DEF-B04-01`) | **Specified (rev. 2, 2026-12-08)** | **Implemented 2026-12-08 — AI-assisted under `DEC-12`** (agent implementation, owner instruction; `B-09` open, student line-by-line review outstanding) | **Executed** — refusal A `authorization_missing`, refusal B `provisioning_marker_missing`, happy run 58 passed; unit tests 33/33 without a database | `backend/B04-R01-fixture-safety-spec-2026-12-08.md`; `evidence-index/2026-12-08-B04-R01-pytest.md`; guard-wired `tests/conftest.py` |
-| B04-R02 | Constraint-name verification (`DEF-B04-04`, test half of `AC-08`) | Queued | Not started | Not run | to be specified after R01 |
-| B04-R03 | `CHECK` drift verification (`DEF-B04-02`) | Queued | Not started | Not run | to be specified after R02 |
-| B04-R04 | Explicit unit/DB test classification (`DEF-B04-06`) | Queued | Not started | Not run | to be specified after R03 |
-| B04-R05 | Fresh verification on a disposable PostgreSQL + new evidence file | Queued | Not started | Not run | evidence file to be created then |
+| B04-R02 | Constraint-name verification (`DEF-B04-04`, test half of `AC-08`) | **Specified 2026-12-08** (R02–R05 spec §2) | **Implemented** (AI-assisted, `DEC-12` continuation) | **Executed** (catalog tests green on PG 16.13) | `backend/B04-R02-R05-test-hardening-spec-2026-12-08.md`; `evidence-index/2026-12-08-B04-R05-pytest.md` §2 |
+| B04-R03 | `CHECK` drift verification (`DEF-B04-02`) | **Specified 2026-12-08** (spec §3) | **Implemented** (inventory equality + normalized definitions, 23 checks) | **Executed** (limitation recorded: grouping-only rewrites undetectable) | same spec §3; same evidence §2 |
+| B04-R04 | Explicit unit/DB test classification (`DEF-B04-06`) | **Specified 2026-12-08** (spec §4) | **Implemented** (`db` marker in `pyproject.toml` — provisional, `B-06` open; 4 modules marked; `T-B04-31`) | **Executed** (`-m db` 29 selected; `-m "not db"` 35 in ~1s) | same spec §4; same evidence §3 |
+| B04-R05 | Fresh verification on a disposable PostgreSQL + new evidence file | **Specified 2026-12-08** (spec §5) | Done by execution | **Executed** — 64 passed, exit 0; cluster deleted | `evidence-index/2026-12-08-B04-R05-pytest.md` |
 
-No slice may change revisions `0001`–`0003`, the ORM models, public contracts or worker architecture. `DEF-B04-01` stays Open until R01's evidence exists.
+No slice may change revisions `0001`–`0003`, the ORM models, public contracts or worker architecture. `DEF-B04-01`'s remediation is implemented and evidenced (`evidence-index/2026-12-08-B04-R01-pytest.md`; an index-classification defect found during the R02 session was fixed and recorded in `2026-12-08-B04-R05-pytest.md` §1). Remaining B04 findings: `DEF-B04-03` (intermediate downgrade — pending design), `DEF-B04-05` (negative matrix — behind the schema review), `DEF-B04-07` (CI — Kimheang, `B-08`).
 
 ### C/D/E — schema inputs feeding B03 (design only)
 
@@ -150,6 +150,9 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md` | B04-R01 specification (rev. 2: provisioning marker, isolated instance, schema/object rejection, target binding, restricted credentials, student walkthrough); implementation executed 2026-12-08 AI-assisted under `DEC-12` | 2026-12-08 |
 | `docs/09-implementation/evidence-index/2026-12-08-B04-R01-pytest.md` | B04-R01 verification: refusal run A (authorization missing), refusal run B (marker missing), happy run 58 passed on a marked disposable PostgreSQL 16.13; cluster deleted | 2026-12-08 |
 | `docs/09-implementation/development-logs/2026-12-08-B04-R01-implementation.md` | Eighth-session log: B04-R01 implementation under `DEC-12`, deviations from the spec sketches, test runs, commits | 2026-12-08 |
+| `docs/09-implementation/backend/B04-R02-R05-test-hardening-spec-2026-12-08.md` | B04-R02…R05 specification: constraint names, CHECK drift (23 checks, documented normalization + limitation), `db` marker, fresh verification | 2026-12-08 |
+| `docs/09-implementation/evidence-index/2026-12-08-B04-R05-pytest.md` | B04-R02…R05 verification: guard index-defect found/fixed (populated-schema validation), catalog tests, marker selections, 64-passed fresh run, no-DB runs, cleanup | 2026-12-08 |
+| `docs/09-implementation/development-logs/2026-12-08-B04-R02-R05-implementation.md` | Ninth-session log: R02–R05 implementation, defects found/fixed, executed runs, corrections to earlier records | 2026-12-08 |
 
 `evidence-index/` now holds three **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`, `2026-12-08-B04-R01-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
 

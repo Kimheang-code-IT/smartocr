@@ -88,7 +88,7 @@ Ordered by risk, not by effort. Nothing here may be started before its gate.
 | 2 | Make `processing` require a lease; add status/timestamp coherence | `DEF-B03-01` | Vongvechika | `D3`/`D04` review |
 | 3 | Decide and, if adopted, enforce one in-flight job per document | `DEF-B03-06` | Kimheang | `Q-B03-01` |
 | 4 | Anchor `page_results` to `document_pages` (FK or service check) | `DEF-B03-07`, `F-B03-08` | Vongvechika | `D5` review |
-| 5 | Add `CHECK`-drift detection and constraint-name assertions | `DEF-B04-02`, `DEF-B04-04`, `DEF-B02-08` | Vongvechika | none for the tests; schema review for changes |
+| 5 | Add `CHECK`-drift detection and constraint-name assertions | `DEF-B04-02`, `DEF-B04-04`, `DEF-B02-08` | Vongvechika | **implemented + verified 2026-12-08** (B04-R02/R03; `evidence-index/2026-12-08-B04-R05-pytest.md`) |
 | 6 | Single URL guard that rejects async drivers | `DEF-B02-01` | Vongvechika | `B-06` |
 | 7 | Wire a startup readiness probe / health check | `DEF-B02-05` | Kimheang | `#56`/`#57` — **UNVERIFIED** |
 | 8 | Add a connect timeout for requests and worker connections | `DEF-B02-06` | Vongvechika | `D04` review |
@@ -124,8 +124,8 @@ These depend on nothing above:
 **B04 hardening, slice 1** — inside Vongvechika's ownership, no schema or contract change, no unresolved decision required:
 
 1. `DEF-B04-01`: make `tests/conftest.py` refuse to downgrade a database that is not explicitly declared disposable. **Implemented and verified 2026-12-08** per `backend/B04-R01-fixture-safety-spec-2026-12-08.md` — AI-assisted under `DEC-12` (`B-09` open): four-layer guard in `tests/db_guard.py`, 33 unit tests in `tests/test_db_guard.py`, guarded fixtures in `tests/conftest.py`, refusal runs A/B + happy run in `evidence-index/2026-12-08-B04-R01-pytest.md`.
-2. `DEF-B04-04`: add constraint-name assertions (`T-B04-29`) so the corrected `AC-08` becomes testable.
-3. Re-run the suite, record a new evidence file with date, command, environment and result.
+2. `DEF-B04-04`: add constraint-name assertions (`T-B04-29`) so the corrected `AC-08` becomes testable. **Implemented and verified 2026-12-08** (B04-R02) — stable-name set plus full naming-convention conformance in `tests/test_constraint_catalog.py`.
+3. Re-run the suite, record a new evidence file with date, command, environment and result. **Done 2026-12-08** (B04-R05) — `evidence-index/2026-12-08-B04-R05-pytest.md`: 64 passed, marker selections, no-DB runs; a guard index-classification defect found during the run was fixed and recorded there.
 
 **Not eligible yet:** B05 implementation (`B-05`), any change to `0001`–`0003` (`B-04`/`R-08`), C02–C06 (`B-11`, `C01`/`B05`), D02–D07 (`D3`/`D5`), F-tasks (`D6`/`D7`), G/H staging work (`B-08`).
 

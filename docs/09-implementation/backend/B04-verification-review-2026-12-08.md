@@ -11,8 +11,8 @@
 | Issue / requirement | #50 database, #49 foundation — issue text **UNVERIFIED** (`B-01`) |
 | Phase / week | P4 Week 9 |
 | Status (design) | **Proposed** — the B04 matrix in `B03 §7` is still a proposal |
-| Status (implementation) | **Implemented** — 18 schema/migration tests (committed `4f5ac7a`) plus the B04-R01 guard (`tests/db_guard.py`), its 33 unit tests (`tests/test_db_guard.py`) and the guard-wired `tests/conftest.py`; guard slice **AI-assisted under `DEC-12`** |
-| Status (verification) | **Passed for the stated tests** — 58 passed on 2026-12-08 against a marked disposable PostgreSQL 16.13 (`evidence-index/2026-12-08-B04-R01-pytest.md`: refusal runs A/B + happy run); earlier 25-test run was 2026-12-07 |
+| Status (implementation) | **Implemented** — 18 schema/migration tests (`4f5ac7a`), the B04-R01 guard + 33 unit tests + guard-wired `conftest.py`, the R02–R05 hardening (`test_constraint_catalog.py`, `db` marker classification); all guard/test slices **AI-assisted under `DEC-12`** |
+| Status (verification) | **Passed for the stated tests** — 64 passed on 2026-12-08 against a marked disposable PostgreSQL 16.13 (`evidence-index/2026-12-08-B04-R01-pytest.md`: refusal runs A/B + happy run; `evidence-index/2026-12-08-B04-R05-pytest.md`: populated-schema guard validation, catalog tests, marker selections, no-DB runs) |
 | Branch / commit / PR | `feature/49-backend-foundation`; `4f5ac7a` (tests), `df6a29d` (schema under test); local only |
 | Reviewer | **Pending:** Kimheang (queue/schema semantics); student self-review required |
 
@@ -88,12 +88,12 @@
 | Field | Value |
 |---|---|
 | Classification | **Confirmed tool limitation** (Alembic's autogenerate has no built-in `CHECK` comparison); the practical consequence is reasoned, not demonstrated by an experiment here |
-| Impact | `test_no_autogenerate_drift` passes even if a `CHECK` in the models differs from the one in the migration. All 15 `CHECK` constraints are therefore "hand-synchronised by review only". A green drift test creates false confidence. |
+| Impact | `test_no_autogenerate_drift` passes even if a `CHECK` in the models differs from the one in the migration. All the `CHECK` constraints are therefore "hand-synchronised by review only" — **23 of them, not 15** (count corrected by metadata/migration inspection 2026-12-08). A green drift test creates false confidence. |
 | Priority | P2 (verification quality) |
 | Affected files | `backend/tests/test_migrations.py:41-47`; every `CheckConstraint` in `0001`–`0003` and the model modules |
-| Proposed resolution (not implemented) | Add a catalog test that reads `pg_constraint` (`contype='c'`) and compares the normalised `pg_get_constraintdef` text with the metadata definitions, or accept manual review and say so in the record. |
-| Required review | Student; Kimheang on whether CI should enforce it |
-| Planned regression test | `T-B04-27` — `CHECK` definition comparison. **Not written, not run.** |
+| Proposed resolution (not implemented) | **Implemented and verified 2026-12-08** (B04-R03, spec `B04-R02-R05-test-hardening-spec-2026-12-08.md` §3, AI-assisted under the owner's V2.0 continuation; `B-09` open): `T-B04-27` in `tests/test_constraint_catalog.py` — inventory equality (metadata `(table, name)` set == `pg_constraint` set) plus normalized definition equality (documented conservative normalization; literal-verbatim, cast-stripping, `=ANY(ARRAY[...])`→`IN` folding, `~~`→`LIKE`, paren removal). **Recorded limitation:** grouping-only rewrites are indistinguishable; manual review still required for token-order-preserving rewrites. Evidence: `evidence-index/2026-12-08-B04-R05-pytest.md` §2 |
+| Required review | Student (normalization rules); Kimheang on whether CI should enforce it |
+| Planned regression test | `T-B04-27` — **written and run**; 4 catalog tests pass on PostgreSQL 16.13 |
 | Roadmap task | B04; H01 |
 
 ### DEF-B04-03 — only full downgrade is exercised
@@ -117,9 +117,9 @@
 | Impact | The naming convention (`base.py:14-20`) is the reason migrations are stable, but no test reads a constraint name. The 2026-12-07 defect "names doubled" was found by a human reading `pg_constraint`, not by a test. `AC-08` is corrected to "design-defined, not verified" in `B02 §2` under `DEC-11`; this finding is the missing test behind that correction. |
 | Priority | P3 |
 | Affected files | `backend/tests/test_core_schema.py`; `backend/app/db/base.py:14-20` |
-| Proposed resolution (not implemented) | Assert a small, stable set of names (`pk_documents`, `fk_documents_folder_id_account_id_folders`, `ck_documents_review_state`, an index name) from `pg_constraint`/`pg_indexes`. |
+| Proposed resolution (not implemented) | **Implemented and verified 2026-12-08** (B04-R02, spec §2, AI-assisted under the owner's V2.0 continuation; `B-09` open): `T-B04-29` in `tests/test_constraint_catalog.py` asserts the stable set (`pk_documents`, `fk_documents_folder_id_account_id_folders`, `ck_documents_review_state`, plus indexes `ix_folders_account_id_parent_id`, `uq_documents_root_name`, `uq_users_email_lower`) and full naming-convention conformance from the catalog (every PK `pk_<table>`, FK `fk_<table>_<cols>_<reftable>`, UQ `uq_<table>_<cols>`; standalone indexes prefixed `ix_`/`uq_`, non-partial non-expression indexes exactly `ix_<table>_<cols>`; `alembic_version` excluded as suite infrastructure). Evidence: `evidence-index/2026-12-08-B04-R05-pytest.md` §2 |
 | Required review | Student |
-| Planned regression test | `T-B04-29` — constraint-name assertions. **Not written, not run.** |
+| Planned regression test | `T-B04-29` — **written and run**; closes this finding and the test half of the corrected `AC-08` (`DEC-11`/`DEF-B02-08`) |
 | Roadmap task | B04; closes the test half of `DEF-B02-08` |
 
 ### DEF-B04-05 — the untested `CHECK`/uniqueness surface is the larger half
@@ -143,9 +143,9 @@
 | Impact | There is no pytest marker separating DB tests from pure unit tests, so a CI job cannot select "the fast tests" or "the PostgreSQL tests" without path filtering. The no-database run reports `2 passed, 23 skipped` with exit 0; a reader skimming CI output can mistake that for a passing suite. |
 | Priority | P3 |
 | Affected files | `backend/pyproject.toml:26-30`; `backend/tests/conftest.py:28-36` |
-| Proposed resolution (not implemented) | Add a `db` marker and register it in `pyproject.toml`; make CI run the DB job explicitly and fail if it collects zero database tests. |
+| Proposed resolution (not implemented) | **Test half implemented 2026-12-08** (B04-R04, spec §4, AI-assisted; `B-09` open): `db` marker registered in `backend/pyproject.toml` (provisional B01-proposal change, `B-06` open — Kimheang review required); `pytestmark = pytest.mark.db` on `test_db_session.py`, `test_migrations.py`, `test_core_schema.py`, `test_constraint_catalog.py`; `T-B04-31` verifies registration and classification without a database. Selection evidenced: `-m db` → 29 selected, `-m "not db"` → 35 in ~1s (`evidence-index/2026-12-08-B04-R05-pytest.md` §3). **CI half remains open** (Kimheang, `B-08`): the DB job must run `pytest -m db` explicitly and fail on zero collected DB tests |
 | Required review | Kimheang (CI) + student |
-| Planned regression test | `T-B04-31` — collection/selection check (chore-level, not a behavioural test). **Not written, not run.** |
+| Planned regression test | `T-B04-31` — **written and run** (registration + classification) |
 | Roadmap task | B01/B04; `B-08` |
 
 ### DEF-B04-07 — the executed evidence is not reproducible by a teammate
@@ -184,10 +184,10 @@
 | Action | Owner | Gate |
 |---|---|---|
 | Guard the destructive fixture (`DEF-B04-01`) | student | **done 2026-12-08** — guard implemented + verified (`evidence-index/2026-12-08-B04-R01-pytest.md`); Kimheang CI wiring still pending (`B-08`) |
-| Decide what "verified" means for `CHECK` constraints (`DEF-B04-02`) | student + Kimheang | before claiming schema verification |
+| Decide what "verified" means for `CHECK` constraints (`DEF-B04-02`) | student + Kimheang | **test half done 2026-12-08** — `T-B04-27` compares inventory + normalized definitions with a recorded limitation; Kimheang's CI decision pending |
 | Add the table-driven negative matrix (`DEF-B04-05`) | student | after the schema review |
-| Add the DB marker and a CI job (`DEF-B04-06`, `DEF-B04-07`) | Kimheang | `B-08` |
-| Re-run the suite and record a fresh evidence file | student | after `DEF-B04-01` is fixed |
+| Add the DB marker and a CI job (`DEF-B04-06`, `DEF-B04-07`) | Kimheang | marker + selection evidence done 2026-12-08; CI job itself pending (`B-08`) |
+| Re-run the suite and record a fresh evidence file | student | **done 2026-12-08** — `evidence-index/2026-12-08-B04-R05-pytest.md` (64 passed) |
 
 ---
 
