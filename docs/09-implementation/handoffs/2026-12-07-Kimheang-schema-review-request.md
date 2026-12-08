@@ -2,7 +2,7 @@
 
 **From:** Un Vongvechika (@Ladychka)
 **To:** Moeng Kimheang (@Kimheang-code-IT)
-**Status:** Request for review. Nothing is approved by this document.
+**Status:** Request for review — **sent by the owner 2026-12-08 16:02; awaiting Kimheang's reply.** Nothing is approved by this document.
 **Branch:** `feature/49-backend-foundation` (local only; not pushed, no PR). Schema/tests as of `18acbec`.
 
 ## 0. Communication status and final message
@@ -15,9 +15,9 @@
 | 2026-12-08 | Owner **authorized sending** (`DEC-13`) | owner instruction, tenth session |
 | 2026-12-08 | Final message (§0.2) prepared against the live branch state at `18acbec` | this section |
 | 2026-12-08 | **Not sent by the agent — no verified channel available.** `gh` CLI absent (`B-01`); the Gmail connector required re-authentication when queried, so no prior thread with Kimheang and no recipient address could be verified. The agent did not guess an address | session tool output |
-| — | **Pending:** the owner sends §0.2 manually via the team's usual channel and records date/channel here; Kimheang's reply is recorded against `B-04`/`B-05`/`R-08`/`B-02`/`B-06` | — |
-
-**Delivery is unconfirmed. Do not record this request as sent until the owner confirms it.**
+| 2026-12-08 15:57 | **Handoff file shared by the owner**: a file named `2026-12-07-Kimheang-schema-review-request.md` appears in the owner's chat transcript. Which revision of the file was shared is not recorded (the committed revision at that time was `68b6592`, which still read "22 questions" in §0.2 while containing 25) | owner-pasted transcript, eleventh session |
+| 2026-12-08 16:02 | **Request sent by the owner** to Kimheang (owner's own reworded version of §0.2; text in §0.4). Times as shown in the transcript, local time zone not stated. **Channel not stated** by the owner (chat transcript; the platform is not named). The sent text itself says "25 review questions" | owner-pasted transcript, eleventh session |
+| — | **Pending:** Kimheang's reply. Record it here and against `R-08`/`B-05`/`B-04` (blocking B05) and `B-02`/`B-06`. **No decision is approved until he responds**; a read receipt or silence is not approval | — |
 
 ### 0.2 Final message (paste-ready; plain text)
 
@@ -66,7 +66,7 @@ Repository / tooling:
 Can wait (not blocking B05): D3 queue/lease design, D5 OCR output shape, max_attempts,
 upload MIME/size limits, retention, and the remaining schema questions in the handoff.
 
-Full detail (22 questions, findings, file references):
+Full detail (25 questions, findings, file references):
 docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md
 
 Thanks,
@@ -75,10 +75,64 @@ Vongvechika
 
 ### 0.3 What changed from the 2026-12-07 draft
 
+- 2026-12-08 (eleventh session): §0.2 corrected from "22 questions" to "25 questions" after sending; the message actually sent (§0.4) already said 25.
+
 - Removed the obsolete verification statements (18/25 tests; "25 passed / 2 passed, 23 skipped"; checkpoint commits `df6a29d`/`4f5ac7a` as the only references; inspection commands without the B04-R01 guard variables). §5 now reflects the live suite.
 - Added the 2026-12-08 review findings Kimheang must decide (`DEF-B03-01`, `DEF-B03-06`, `DEF-B03-07`) to §3 as questions 23–25.
 - Added `B-02` (branch base) and `B-06` (pytest `db` marker / B01 conventions) as explicit requests.
 - No question 1–22 is obsolete: no schema, model or migration changed since the draft, so every `F-B03-*` finding is still open as written.
+
+### 0.4 Message as actually sent (2026-12-08 16:02, copied from the owner's transcript)
+
+The owner reworded §0.2 before sending. Recorded verbatim so replies can be matched to what Kimheang received.
+
+```text
+I've completed the initial backend database foundation for SmartOCR on my local branch feature/49-backend-foundation.
+Currently, we have:
+SQLAlchemy database engine, session management and unit of work.
+11 core database tables.
+3 reversible Alembic migrations.
+67 passing tests on PostgreSQL 16.13.
+Database testing safety guards and migration verification.
+The implementation is provisional and AI-assisted, pending supervisor confirmation. Nothing has been pushed or merged yet.
+Before I continue implementing the repository layer (B05), I'd like us to agree on the following:
+1. Identity models
+Should you implement the accounts, users, roles and memberships models, or should we continue using my existing draft after your review?
+2. Service contracts
+Please review the A02 service contracts, particularly:
+ActorContext and tenant context
+Authentication identity payload
+Error codes
+Pagination
+Idempotency
+OCR job states
+User role definitions
+3. Database schema
+Please review the existing 11-table schema and confirm whether we can use it as our baseline.
+There are also two important issues to discuss:
+Preventing memberships from referencing custom roles belonging to another account.
+Ensuring OCR page results reference the correct document and an existing document page.
+4. Git branch strategy
+The develop branch is currently five commits behind main and does not contain the frontend directory.
+My backend branch was created from main. Should we update develop from main, or use main as the base for my future pull request?
+5. Backend development conventions
+Please confirm whether you agree with:
+Python 3.11 or newer
+Synchronous SQLAlchemy and psycopg2
+PostgreSQL 16
+Separate database and non-database pytest execution using the db marker
+The first three decisions are the main blockers for my repository implementation.
+Other decisions, including the OCR job queue, worker leases, OCR output format, retry limits and document storage policies, can be discussed afterward.
+I've also prepared a detailed technical handoff containing 25 review questions, findings and implementation references. I'll share that file separately for your review.
+Please let me know your thoughts so I can continue with the repository layer and subsequent document storage and OCR worker implementation.
+```
+
+Differences from §0.2 that matter for tracking replies:
+
+- Item 3 names the two cross-tenant issues in plain words (`F-B03-01`; `F-B03-08`/`DEF-B03-07`) but not the composite tenant FKs or the five-state job model with derived `needs_review`; those reach Kimheang only through the handoff file (questions 4 and 7).
+- Item 2 lists the A02 topics (Q1, Q2, Q6, Q7, Q10, Q14 plus ActorContext) without the "Q1–Q20" reference.
+- Item 5 adds **PostgreSQL 16** as a convention to confirm (not in §0.2; consistent with the only verified environment, 16.13).
+- "Can wait" adds document storage policies; same blocking split as §0.2 (items 1–3 block B05).
 
 ## 1. Why this request exists
 

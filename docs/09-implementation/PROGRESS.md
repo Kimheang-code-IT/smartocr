@@ -25,7 +25,7 @@
 | Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07); **three-module technical review** (2026-12-08, findings only) |
 | Phase A (A01–A05) | Complete as drafts; all five await teammate review |
 | Phase B | **B01 Proposed**; **B02 implemented + tested**; **B03 implemented as unapproved provisional draft + tested**; **B04 test matrix implemented (18 tests)**; **B05 plan only** |
-| Next startable | **2026-12-08 update:** the Kimheang review request is finalized and authorized (`DEC-13`) but **not sent** — no verified channel; the owner must send handoff §0.2 manually. Previously: the **Kimheang review request** (A02 contracts + 11-table schema) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review |
+| Next startable | **2026-12-08 update:** the Kimheang review request was **sent by the owner 2026-12-08 16:02** (handoff §0.1/§0.4) — **awaiting his reply**; B05 stays blocked on `R-08`/`B-05`/`B-04`. Previously: the **Kimheang review request** (A02 contracts + 11-table schema) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review |
 | Release blockers | `B-02` branch base divergence; `B-04` unapproved schema; `B-05` A02 unreviewed; `B-06` conventions; `B-09` supervisor sign-off (student go-aheads recorded only) |
 
 ---
