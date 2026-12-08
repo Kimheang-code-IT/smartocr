@@ -104,9 +104,9 @@
 | Impact | The suite always goes `head → base → head`. It never downgrades one step (`0003 → 0002`) and never upgrades a database that already contains data. A broken intermediate `downgrade()` (for example a wrong drop order or a forgotten index) would not be caught; `test_downgrade_base_then_upgrade` passes because it drops everything at once. |
 | Priority | P3 |
 | Affected files | `backend/tests/test_migrations.py:52-56`; `backend/tests/conftest.py:88-95` |
-| Proposed resolution (not implemented) | Add a stepped downgrade/upgrade test and one test that inserts a row before upgrading the next revision. |
+| Resolution | **Implemented 2026-12-08** (scope added by the owner, `DEC-13`; AI-assisted, `B-09` open): `backend/tests/test_migration_steps.py` — linear-chain precondition, per-revision catalog fingerprint re-asserted on every arrival of a one-step walk down and back up, and a non-empty `0002 → head → 0002` round trip. Tests only; no revision, model or `env.py` changed. Commit `18acbec`. |
 | Required review | Student |
-| Planned regression test | `T-B04-28` — `head → 0002 → head` and non-empty upgrade. **Not written, not run.** |
+| Regression test | `T-B04-28` — **executed 2026-12-08**: 3 passed; full suite 67 passed; sensitivity probe detected 5/5 injected drifts (`evidence-index/2026-12-08-B04-T28-pytest.md`). Status: Implemented; Passed for stated tests. Limitations: synthetic single-tenant rows, `public` schema only, no data-transforming revision exists yet, single PG 16.13 environment |
 | Roadmap task | B04; G01 |
 
 ### DEF-B04-04 — no test asserts a constraint name (ties to `AC-08`)
@@ -169,7 +169,7 @@
 |---|---|---|
 | No tenant-isolation test above the FK layer | Repository scoping is unverified because no repository exists (`B05` plan only) | student + Kimheang |
 | No concurrency/claim test (`FOR UPDATE SKIP LOCKED`, stale lease) | Queue design (`D3`) unproven; `DEF-B03-01` untested | student + Kimheang |
-| No migration on non-empty data, no intermediate downgrade | Upgrade-path risk at deployment | student |
+| ~~No migration on non-empty data, no intermediate downgrade~~ — **addressed 2026-12-08** by `T-B04-28` for the current revisions (`evidence-index/2026-12-08-B04-T28-pytest.md`) | Residual: data-transforming revisions untested (none exist) | student |
 | No CHECK-drift detection | Model/DDL divergence possible while all tests pass | student |
 | No CI, no clean environment | Evidence not reproducible | Kimheang |
 | Only PostgreSQL 16.13; Python 3.13.5 | Version support unproven | student |

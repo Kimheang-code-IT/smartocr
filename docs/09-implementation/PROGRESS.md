@@ -25,7 +25,7 @@
 | Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07); **three-module technical review** (2026-12-08, findings only) |
 | Phase A (A01–A05) | Complete as drafts; all five await teammate review |
 | Phase B | **B01 Proposed**; **B02 implemented + tested**; **B03 implemented as unapproved provisional draft + tested**; **B04 test matrix implemented (18 tests)**; **B05 plan only** |
-| Next startable | The **Kimheang review request** (A02 contracts + 11-table schema — handoff drafted, unsent; needs separate authorisation) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review |
+| Next startable | **2026-12-08 update:** the Kimheang review request is finalized and authorized (`DEC-13`) but **not sent** — no verified channel; the owner must send handoff §0.2 manually. Previously: the **Kimheang review request** (A02 contracts + 11-table schema) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review |
 | Release blockers | `B-02` branch base divergence; `B-04` unapproved schema; `B-05` A02 unreviewed; `B-06` conventions; `B-09` supervisor sign-off (student go-aheads recorded only) |
 
 ---
@@ -63,8 +63,9 @@ Legend — **D** design, **I** implementation, **V** verification, **Doc** docum
 | B04-R03 | `CHECK` drift verification (`DEF-B04-02`) | **Specified 2026-12-08** (spec §3) | **Implemented** (inventory equality + normalized definitions, 23 checks) | **Executed** (limitation recorded: grouping-only rewrites undetectable) | same spec §3; same evidence §2 |
 | B04-R04 | Explicit unit/DB test classification (`DEF-B04-06`) | **Specified 2026-12-08** (spec §4) | **Implemented** (`db` marker in `pyproject.toml` — provisional, `B-06` open; 4 modules marked; `T-B04-31`) | **Executed** (`-m db` 29 selected; `-m "not db"` 35 in ~1s) | same spec §4; same evidence §3 |
 | B04-R05 | Fresh verification on a disposable PostgreSQL + new evidence file | **Specified 2026-12-08** (spec §5) | Done by execution | **Executed** — 64 passed, exit 0; cluster deleted | `evidence-index/2026-12-08-B04-R05-pytest.md` |
+| B04 / `T-B04-28` | Stepped downgrade + non-empty upgrade (`DEF-B04-03`); scope added by the owner (`DEC-13`) | Resolution in `B04-verification-review` §DEF-B04-03 | **Implemented 2026-12-08** (AI-assisted; tests only) — `18acbec` | **Executed** — 3 passed; full suite 67 passed; 5/5 injected drifts detected | `evidence-index/2026-12-08-B04-T28-pytest.md` |
 
-No slice may change revisions `0001`–`0003`, the ORM models, public contracts or worker architecture. `DEF-B04-01`'s remediation is implemented and evidenced (`evidence-index/2026-12-08-B04-R01-pytest.md`; an index-classification defect found during the R02 session was fixed and recorded in `2026-12-08-B04-R05-pytest.md` §1). Remaining B04 findings: `DEF-B04-03` (intermediate downgrade — pending design), `DEF-B04-05` (negative matrix — behind the schema review), `DEF-B04-07` (CI — Kimheang, `B-08`).
+No slice may change revisions `0001`–`0003`, the ORM models, public contracts or worker architecture. `DEF-B04-01`'s remediation is implemented and evidenced (`evidence-index/2026-12-08-B04-R01-pytest.md`; an index-classification defect found during the R02 session was fixed and recorded in `2026-12-08-B04-R05-pytest.md` §1). `DEF-B04-03` is implemented and evidenced (`T-B04-28`). Remaining B04 findings: `DEF-B04-05` (negative matrix — behind the schema review), `DEF-B04-07` (CI — Kimheang, `B-08`).
 
 ### C/D/E — schema inputs feeding B03 (design only)
 
@@ -152,6 +153,9 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/development-logs/2026-12-08-B04-R01-implementation.md` | Eighth-session log: B04-R01 implementation under `DEC-12`, deviations from the spec sketches, test runs, commits | 2026-12-08 |
 | `docs/09-implementation/backend/B04-R02-R05-test-hardening-spec-2026-12-08.md` | B04-R02…R05 specification: constraint names, CHECK drift (23 checks, documented normalization + limitation), `db` marker, fresh verification | 2026-12-08 |
 | `docs/09-implementation/evidence-index/2026-12-08-B04-R05-pytest.md` | B04-R02…R05 verification: guard index-defect found/fixed (populated-schema validation), catalog tests, marker selections, 64-passed fresh run, no-DB runs, cleanup | 2026-12-08 |
+| `docs/09-implementation/evidence-index/2026-12-08-B04-T28-pytest.md` | `T-B04-28` / `DEF-B04-03` runs, sensitivity probe, cleanup, limitations | 2026-12-08 |
+| `docs/09-implementation/development-logs/2026-12-08-B04-T28-and-review-request.md` | Tenth-session log: T-B04-28, review-request finalization and channel status, Phase 3 eligibility check | 2026-12-08 |
+| `docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md` | Finalized 2026-12-08: §0 status log + paste-ready message; questions 23–25; §5 refreshed | 2026-12-08 |
 | `docs/09-implementation/development-logs/2026-12-08-B04-R02-R05-implementation.md` | Ninth-session log: R02–R05 implementation, defects found/fixed, executed runs, corrections to earlier records | 2026-12-08 |
 
 `evidence-index/` now holds three **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`, `2026-12-08-B04-R01-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
@@ -216,7 +220,9 @@ Verification at each commit (C9.3/C9.5/C9.10): root `E:/Thesis/SmartOCR/smartocr
 | 5 | `db0cf1c` | `fix(test): [B04-R01] skip index relations in the guard's unexpected-object check` | `tests/db_guard.py` — defect found during the R02 session; populated-schema path re-verified |
 | 6 | `e93767f` | `test(database): [B04-R02/R03] add constraint-name and CHECK-drift catalog tests` | `tests/test_constraint_catalog.py` (`T-B04-29`, `T-B04-27`) |
 | 7 | `0be76ff` | `test(database): [B04-R04] register the db marker and classify the suites` | `pyproject.toml` marker (provisional, `B-06`), module `pytestmark`s, `T-B04-31`, `tests/README.md` |
-| 8 | preceding commit | `docs(implementation): [B04-R02-R05] record hardening spec, fresh evidence and register updates` | R02–R05 spec, evidence file, ninth-session log, register updates |
-| 9 | this commit | `docs(registers): [B04-R02-R05] record commit references` | this section (R02–R05 rows) |
+| 8 | `fdb9bff` | `docs(implementation): [B04-R02-R05] record hardening spec, fresh evidence and register updates` | R02–R05 spec, evidence file, ninth-session log, register updates |
+| 9 | `7f167c7` | `docs(registers): [B04-R02-R05] record commit references` | this section (R02–R05 rows) |
+| 10 | `18acbec` | `test(database): [B04] add stepped downgrade and non-empty upgrade tests (T-B04-28)` | `tests/test_migration_steps.py`, `T-B04-31` tuple in `tests/test_db_guard.py` |
+| 11 | this commit | `docs(implementation): [B04] record T-B04-28 evidence and finalize Kimheang review request` | evidence file, tenth-session log, handoff, review records, `PROGRESS.md`, `BLOCKERS_AND_DECISIONS.md` (DEC-13), `tests/README.md` |
 
 No push, PR or merge. Statuses preserved: `B-09` open; schema unapproved (`B-04`); guard verification limited to the recorded evidence (single PG 16.13 / Python 3.13.5, no CI); student line-by-line review outstanding.

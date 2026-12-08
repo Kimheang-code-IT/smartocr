@@ -52,7 +52,7 @@ Plausible consequences that the code suggests but that were **not** executed or 
 |---|---|
 | No test above the FK layer for tenant isolation | Repository scoping unverified — no repository exists (`B05` plan only) |
 | No concurrency, claim or stale-lease test | The queue design (`D3`) is unproven; `DEF-B03-01` untested |
-| No non-empty migration or intermediate downgrade | Deployment upgrade path unproven (`G01`) |
+| ~~No non-empty migration or intermediate downgrade~~ — addressed 2026-12-08 (`T-B04-28`, `evidence-index/2026-12-08-B04-T28-pytest.md`) | Residual: no data-transforming revision exists to test; `G01` still needs a real deployment path |
 | No `CHECK`-constraint drift detection | Models and DDL can diverge while every test passes |
 | No CI, no clean-venv run | Evidence is genuine but not reproducible |
 | Only PostgreSQL 16.13 / Python 3.13.5 | Version support unproven |

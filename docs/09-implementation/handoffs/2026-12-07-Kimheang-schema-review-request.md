@@ -1,9 +1,84 @@
-# Handoff — Kimheang review request: A02 contracts + B03 core schema (2026-12-07)
+# Handoff — Kimheang review request: A02 contracts + B03 core schema (2026-12-07, finalized 2026-12-08)
 
 **From:** Un Vongvechika (@Ladychka)
 **To:** Moeng Kimheang (@Kimheang-code-IT)
-**Status:** Request for review. Nothing is approved by this document. **This draft has not been sent** (2026-12-08).
-**Branch:** `feature/49-backend-foundation` (local; checkpoint commits `df6a29d`/`4f5ac7a`; no PR, not pushed)
+**Status:** Request for review. Nothing is approved by this document.
+**Branch:** `feature/49-backend-foundation` (local only; not pushed, no PR). Schema/tests as of `18acbec`.
+
+## 0. Communication status and final message
+
+### 0.1 Status log
+
+| Date | Event | Evidence |
+|---|---|---|
+| 2026-12-07 | Draft written | this file, commit `e1e1d44` |
+| 2026-12-08 | Owner **authorized sending** (`DEC-13`) | owner instruction, tenth session |
+| 2026-12-08 | Final message (§0.2) prepared against the live branch state at `18acbec` | this section |
+| 2026-12-08 | **Not sent by the agent — no verified channel available.** `gh` CLI absent (`B-01`); the Gmail connector required re-authentication when queried, so no prior thread with Kimheang and no recipient address could be verified. The agent did not guess an address | session tool output |
+| — | **Pending:** the owner sends §0.2 manually via the team's usual channel and records date/channel here; Kimheang's reply is recorded against `B-04`/`B-05`/`R-08`/`B-02`/`B-06` | — |
+
+**Delivery is unconfirmed. Do not record this request as sent until the owner confirms it.**
+
+### 0.2 Final message (paste-ready; plain text)
+
+```text
+Subject: SmartOCR backend — review needed to unblock repository layer (B05)
+
+Hi Kimheang,
+
+The backend data-layer foundation on my local branch feature/49-backend-foundation is
+ready for your review. Nothing is merged or pushed. I can't start the repository layer
+(B05) until the items below are decided, so I'd appreciate your answers when you can.
+
+What exists (all provisional, AI-assisted, pending my supervisor's confirmation):
+- Sync SQLAlchemy engine/session + unit of work (B02).
+- 11-table core schema (accounts, users, roles, role_permissions, memberships, folders,
+  documents, document_pages, ocr_jobs, ocr_job_attempts, page_results) in 3 reversible
+  Alembic revisions (0001-0003).
+- 67 tests, all passing on a disposable PostgreSQL 16.13 (2026-12-08): constraints,
+  migrations incl. step-by-step downgrade/re-upgrade and upgrades with existing data,
+  constraint-name and CHECK-drift checks, and a guard that refuses to run destructive
+  tests against any database not explicitly marked disposable.
+
+Decisions needed to unblock B05 (repository layer):
+1. R-08 identity models: do you author accounts/users/roles/memberships, or accept my
+   draft (backend/app/modules/users/models.py, revision 0001) with your review?
+2. A02 service contracts (B-05): please approve or amend the ActorContext/tenant
+   context and typed-error registry (A02 sections 4-5, 11) and answer A02 Q1-Q20 -
+   at minimum Q1 identity payload, Q2 error codes, Q6 pagination, Q7 idempotency
+   header, Q10 exposed job states, Q14 role vocabulary.
+3. Schema (B-04): accept the 11-table slice as the baseline, or list required changes.
+   Key points: composite tenant FKs (document_id, account_id); 5 internal job states
+   with needs_review derived from review_state; memberships can currently reference
+   another account's custom role (F-B03-01) - service check, trigger or restructure?;
+   page_results is not tied to its job's document or to a real page row (F-B03-08,
+   DEF-B03-07) - composite FK or service check?
+
+Repository / tooling:
+4. B-02 branch base: origin/develop is 5 commits behind main and lacks frontend/. My
+   branch is cut from main. Please merge main into develop, or approve main as the PR
+   base, so I can push the branch and open a PR for review.
+5. B-06 pytest config: backend/pyproject.toml registers a "db" marker so CI can run
+   "pytest -m db" (needs PostgreSQL) and "pytest -m 'not db'" (no DB, ~1 s). Do you
+   agree with this convention and the rest of the B01 proposal (Python >= 3.11,
+   sync psycopg2, version ranges)?
+
+Can wait (not blocking B05): D3 queue/lease design, D5 OCR output shape, max_attempts,
+upload MIME/size limits, retention, and the remaining schema questions in the handoff.
+
+Full detail (22 questions, findings, file references):
+docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md
+
+Thanks,
+Vongvechika
+```
+
+### 0.3 What changed from the 2026-12-07 draft
+
+- Removed the obsolete verification statements (18/25 tests; "25 passed / 2 passed, 23 skipped"; checkpoint commits `df6a29d`/`4f5ac7a` as the only references; inspection commands without the B04-R01 guard variables). §5 now reflects the live suite.
+- Added the 2026-12-08 review findings Kimheang must decide (`DEF-B03-01`, `DEF-B03-06`, `DEF-B03-07`) to §3 as questions 23–25.
+- Added `B-02` (branch base) and `B-06` (pytest `db` marker / B01 conventions) as explicit requests.
+- No question 1–22 is obsolete: no schema, model or migration changed since the draft, so every `F-B03-*` finding is still open as written.
 
 ## 1. Why this request exists
 
@@ -12,7 +87,7 @@ Phase A (A01–A05) and the B01/B02 foundation are drafted, but two design appro
 - `B-05` — the service-interface sheet (A02 §4–§11) is not agreed.
 - `B-04` — the physical schema has not been reviewed; `R-08` (who authors the identity models) is also open.
 
-To make the review concrete, B03/B04 were implemented as an **unapproved provisional draft** (11 tables, 3 reversible migrations, 18 tests) under `DEC-09`. The draft is preserved only as local checkpoint commits and must not be merged or applied to a shared database until this review happens.
+To make the review concrete, B03/B04 were implemented as an **unapproved provisional draft** (11 tables, 3 reversible migrations; originally 18 schema tests, now 67 tests in the suite after the 2026-12-08 B04 hardening) under `DEC-09`. The draft is preserved only as local checkpoint commits and must not be merged or applied to a shared database until this review happens.
 
 ## 2. What to review (in order)
 
@@ -22,7 +97,7 @@ To make the review concrete, B03/B04 were implemented as an **unapproved provisi
 | 2 | Job state machine + UI mapping | `docs/09-implementation/backend/C01-D01-E01-schema-inputs-2026-12-07.md` §3 |
 | 3 | Core-slice tables, keys, tenant FKs, indexes | `docs/09-implementation/backend/B03-migration-plan-2026-12-07.md` §2, §4, §6 |
 | 4 | Actual DDL | `backend/alembic/versions/0001_core_identity.py`, `0002_documents_pages.py`, `0003_ocr_jobs_results.py` |
-| 5 | What was tested, and what was not | `docs/09-implementation/evidence-index/2026-12-07-B03-B04-pytest.md` |
+| 5 | What was tested, and what was not | `docs/09-implementation/evidence-index/2026-12-08-B04-T28-pytest.md` (latest, 67 passed), `2026-12-08-B04-R05-pytest.md`, `2026-12-08-B04-R01-pytest.md`; gaps in `backend/B04-verification-review-2026-12-08.md` |
 
 ## 3. Specific questions needing a decision (not assumptions)
 
@@ -48,6 +123,9 @@ To make the review concrete, B03/B04 were implemented as an **unapproved provisi
 20. **Retry bounds (F-B03-10).** `max_attempts` has no positivity CHECK and `attempt_count <= max_attempts` is not enforced. Add the checks, or leave them to the worker service?
 21. **Phantom attempts (F-B03-11).** `page_results.attempt_number` is not tied to an `ocr_job_attempts` row. Add the composite FK, or keep it service-enforced?
 22. **`0003` test coverage (F-B03-12).** Lease fencing, stale-lease recovery, `max_attempts`, job↔document mismatch and CASCADE-on-delete are untested. Add them now or after `D3`?
+23. **`processing` without a lease (DEF-B03-01, added 2026-12-08).** The schema allows `status = 'processing'` with no lease columns set, so such a job is invisible to stale-lease recovery. Add a CHECK tying `processing` to a lease, or leave it to `D3`?
+24. **One in-flight job per document (DEF-B03-06 / Q-B03-01, added 2026-12-08).** The schema permits N concurrent jobs for one document. Is "at most one pending/queued/processing job per document" a product rule (partial unique index), or are concurrent jobs allowed?
+25. **Page result without a page row (DEF-B03-07, added 2026-12-08).** `page_results` need not match a real `document_pages` row. Composite FK `(document_id, page_number) → document_pages`, or service check (depends on `D5`)?
 
 ### 3.1 Findings from the student's own review of revisions `0001`–`0003` (recorded, not fixed)
 
@@ -73,20 +151,25 @@ These are **not fixed** in the draft: `R-08` may move the identity tables to Kim
 - No HTTP route, auth policy, rate limit or API contract is in this draft.
 - No D1–D9 decision is resolved by the draft; D5/D7-dependent columns are nullable/unchecked.
 - No approval of the 22-entity model beyond the 11-table core slice.
-- No request to merge; the draft exists only as local checkpoint commits (`df6a29d`, `4f5ac7a`) on an unpushed feature branch.
+- No request to merge; the draft exists only as local checkpoint commits on an unpushed feature branch (schema `df6a29d`; tests through `18acbec`). Pushing for review waits on `B-02`.
 
 ## 5. How to inspect locally
 
+The branch is not pushed, so this works only after `B-02` is settled and the branch is shared. Destructive tests are guarded (B04-R01): the database must be a freshly created, operator-marked disposable database on a loopback server.
+
 ```powershell
+# 1. Operator, once per run (never a shared database):
+#    CREATE DATABASE smartocr_review_test;
+#    ALTER DATABASE smartocr_review_test SET smartocr.test_disposable = 'yes';
+#    ALTER DATABASE smartocr_review_test SET smartocr.test_provisioned_at = '<ISO-8601>';
 cd E:\Thesis\SmartOCR\smartocr\backend
-# requires a disposable PostgreSQL; do not use a shared database
-$env:SMARTOCR_TEST_DATABASE_URL='postgresql+psycopg2://<user>@<host>:<port>/<db>'
-python -m pytest -q
-python -m alembic upgrade head
-python -m alembic check
+$env:SMARTOCR_TEST_DATABASE_URL='postgresql+psycopg2://<user>@127.0.0.1:<port>/smartocr_review_test'
+$env:SMARTOCR_TEST_ALLOW_DESTRUCTIVE='yes'
+python -m pytest -q            # recorded 2026-12-08: 67 passed
+python -m pytest -q -m "not db"  # no database needed: 35 passed
 ```
 
-Expected from the recorded run: 25 passed (7 B02 + 4 migration + 14 schema), `alembic check` reports no drift. A run without the variable reports `2 passed, 23 skipped` — not a pass.
+Recorded results (2026-12-08, PostgreSQL 16.13, Python 3.13.5): 67 passed; `-m db` 32; `-m "not db"` 35. Without the variables: 37 passed, 30 skipped — a skip is not a pass. Evidence: `evidence-index/2026-12-08-B04-T28-pytest.md`.
 
 ## 6. After the review
 

@@ -8,6 +8,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_migrations.py` | B03/B04 upgrade/downgrade/revision-consistency against the real migrations (**db**) |
 | `test_core_schema.py` | B03/B04 constraints (uniqueness, composite FKs, CHECK rejections) (**db**) |
 | `test_constraint_catalog.py` | B04-R02/R03: constraint names + naming convention; CHECK inventory + drift (**db**) |
+| `test_migration_steps.py` | B04 `T-B04-28` (`DEF-B04-03`): one-step downgrade/re-upgrade with catalog fingerprint per revision; non-empty upgrade/downgrade (**db**) |
 | `test_db_guard.py` | B04-R01 disposable-database guard — runs **without any database** (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
@@ -62,4 +63,4 @@ never echoed). If a check fails for your environment, do not widen a pattern
 or "repair" a marker — the refusal is the guard working as specified.
 
 Evidence of executed runs: `docs/09-implementation/evidence-index/` (latest:
-`2026-12-08-B04-R01-pytest.md`).
+`2026-12-08-B04-T28-pytest.md`: 67 passed).
