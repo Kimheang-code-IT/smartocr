@@ -393,6 +393,7 @@ def test_tb04_31_db_modules_carry_the_marker() -> None:
         "test_migrations",
         "test_core_schema",
         "test_constraint_catalog",
+        "test_migration_steps",  # T-B04-28 (DEF-B04-03)
     ):
         assert "db" in _module_marks(name), f"{name} must be marked db"
     # This module is pure unit: no db marker, runs without a database.
