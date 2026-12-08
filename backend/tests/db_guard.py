@@ -353,6 +353,10 @@ def _read_catalog(connection: Connection) -> CatalogSnapshot:
             views.add(object_name)
         elif relkind == "S":
             sequences.add(object_name)
+        elif relkind in ("i", "I"):
+            # Indexes are the expected infrastructure of every PK/UNIQUE/INDEX
+            # definition; the spec's L3 vocabulary is views/matviews/sequences.
+            continue
         else:
             views.add(object_name)  # any other relation kind is an unexpected object
     extensions = frozenset(
