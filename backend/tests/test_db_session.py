@@ -20,6 +20,8 @@ from app.db.session import (
     session_scope,
 )
 
+pytestmark = pytest.mark.db
+
 
 def test_engine_rejects_non_postgresql_url() -> None:
     with pytest.raises(ValueError, match="requires PostgreSQL"):

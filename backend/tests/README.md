@@ -4,12 +4,17 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 
 | File | Covers |
 |---|---|
-| `test_db_session.py` | B02 engine/session lifecycle, unit of work, rollback behaviour |
-| `test_migrations.py` | B03/B04 upgrade/downgrade/revision-consistency against the real migrations |
-| `test_core_schema.py` | B03/B04 constraints (uniqueness, composite FKs, CHECK rejections) |
-| `test_db_guard.py` | B04-R01 disposable-database guard — runs **without any database** |
+| `test_db_session.py` | B02 engine/session lifecycle, unit of work, rollback behaviour (**db**) |
+| `test_migrations.py` | B03/B04 upgrade/downgrade/revision-consistency against the real migrations (**db**) |
+| `test_core_schema.py` | B03/B04 constraints (uniqueness, composite FKs, CHECK rejections) (**db**) |
+| `test_constraint_catalog.py` | B04-R02/R03: constraint names + naming convention; CHECK inventory + drift (**db**) |
+| `test_db_guard.py` | B04-R01 disposable-database guard — runs **without any database** (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
+
+Database-dependent modules are marked `db` (B04-R04), so the two suites can be selected
+explicitly: `python -m pytest -m db` (PostgreSQL suite) and `python -m pytest -m "not db"`
+(unit suite, ~1s, no database).
 
 ## The two required variables
 

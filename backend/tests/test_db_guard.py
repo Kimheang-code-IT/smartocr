@@ -362,3 +362,38 @@ def test_tb04_26r_alembic_config_escapes_percent() -> None:
         config.config_ini_section, "sqlalchemy.url", raw=True
     )
     assert "%%" in stored  # escaped in ConfigParser storage
+
+
+# --- T-B04-31: unit/database classification (B04-R04, DEF-B04-06) -------------
+
+
+def _module_marks(name: str) -> list[str]:
+    import importlib
+
+    module = importlib.import_module(name)
+    pytestmark = getattr(module, "pytestmark", [])
+    marks = pytestmark if isinstance(pytestmark, list) else [pytestmark]
+    return [getattr(mark, "name", "") for mark in marks]
+
+
+def test_tb04_31_db_marker_registered_in_pyproject() -> None:
+    import tomllib
+    from pathlib import Path
+
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    with pyproject.open("rb") as handle:
+        config = tomllib.load(handle)
+    markers = config["tool"]["pytest"]["ini_options"]["markers"]
+    assert any(str(marker).startswith("db:") for marker in markers)
+
+
+def test_tb04_31_db_modules_carry_the_marker() -> None:
+    for name in (
+        "test_db_session",
+        "test_migrations",
+        "test_core_schema",
+        "test_constraint_catalog",
+    ):
+        assert "db" in _module_marks(name), f"{name} must be marked db"
+    # This module is pure unit: no db marker, runs without a database.
+    assert "db" not in _module_marks("test_db_guard")

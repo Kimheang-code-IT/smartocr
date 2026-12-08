@@ -32,3 +32,9 @@ dev = [
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra"
+# B04-R04 (DEF-B04-06): explicit unit/database test classification so a job can
+# run `pytest -m db` for the PostgreSQL suite and `-m "not db"` for pure units.
+# Provisional B01 proposal (B-06 open, Kimheang agreement pending).
+markers = [
+    "db: requires a disposable PostgreSQL via SMARTOCR_TEST_DATABASE_URL",
+]

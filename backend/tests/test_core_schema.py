@@ -20,6 +20,8 @@ from app.modules.documents.models import Document, DocumentPage, Folder
 from app.modules.ocr.models import OcrJob, PageResult
 from app.modules.users.models import Account, Membership, Role, User
 
+pytestmark = pytest.mark.db
+
 
 def _make_account(session: Session, tag: str) -> tuple[Account, User, Role]:
     account = Account(name=f"Account {tag}")

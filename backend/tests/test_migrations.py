@@ -6,12 +6,15 @@ database is configured; a skip is not a pass.
 
 from __future__ import annotations
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 from sqlalchemy.engine import Engine
+
+pytestmark = pytest.mark.db
 
 CORE_TABLES = {
     "accounts",
