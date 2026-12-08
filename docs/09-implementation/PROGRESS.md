@@ -212,6 +212,11 @@ Verification at each commit (C9.3/C9.5/C9.10): root `E:/Thesis/SmartOCR/smartocr
 | 1 | `ee574de` | `test(database): [B04-R01] add disposable-database guard module and unit tests` | `tests/db_guard.py`, `tests/test_db_guard.py` (33 unit tests) |
 | 2 | `7884385` | `test(database): [B04-R01] wire guard into fixtures and document test entry points` | guard-wired `tests/conftest.py`, rewritten `tests/README.md` |
 | 3 | `eec9a7d` | `docs(implementation): [B04-R01] record guard verification evidence and update registers` | evidence file, session log, `PROGRESS.md`, `BLOCKERS_AND_DECISIONS.md` (DEC-12 + Part 3), `B04-verification-review`, `FOUNDATION_REVIEW` |
-| 4 | this commit | `docs(registers): [B04-R01] record commit references` | this section |
+| 4 | `20ea07f` | `docs(registers): [B04-R01] record commit references` | this section (R01 rows) |
+| 5 | `db0cf1c` | `fix(test): [B04-R01] skip index relations in the guard's unexpected-object check` | `tests/db_guard.py` — defect found during the R02 session; populated-schema path re-verified |
+| 6 | `e93767f` | `test(database): [B04-R02/R03] add constraint-name and CHECK-drift catalog tests` | `tests/test_constraint_catalog.py` (`T-B04-29`, `T-B04-27`) |
+| 7 | `0be76ff` | `test(database): [B04-R04] register the db marker and classify the suites` | `pyproject.toml` marker (provisional, `B-06`), module `pytestmark`s, `T-B04-31`, `tests/README.md` |
+| 8 | preceding commit | `docs(implementation): [B04-R02-R05] record hardening spec, fresh evidence and register updates` | R02–R05 spec, evidence file, ninth-session log, register updates |
+| 9 | this commit | `docs(registers): [B04-R02-R05] record commit references` | this section (R02–R05 rows) |
 
 No push, PR or merge. Statuses preserved: `B-09` open; schema unapproved (`B-04`); guard verification limited to the recorded evidence (single PG 16.13 / Python 3.13.5, no CI); student line-by-line review outstanding.
