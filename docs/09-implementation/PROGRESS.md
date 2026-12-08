@@ -1,0 +1,165 @@
+# Personal Implementation Progress Register
+
+**Owner:** Un Vongvechika (@Ladychka)
+**Started:** 2026-12-03 (A01)
+**Purpose:** Resume each session from the last *verified* state instead of conversation memory. Complements the team's own boards; it does not replace them.
+
+**Rules**
+
+- A checkbox in the outer roadmap is **not** evidence. Only entries here with a record and an observed result count.
+- Three status axes are kept separate: design / implementation / verification. Documentation+review is a fourth column.
+- `UNVERIFIED` means not read directly this session — never "probably done".
+- Task IDs come from `SmartOCR_Vongvechika_Implementation_Checklist.md` and are not renumbered.
+
+---
+
+## 1. Current position
+
+| Item | State on 2026-12-07 |
+|---|---|
+| Repository | `E:/Thesis/SmartOCR/smartocr`, remote `Kimheang-code-IT/smartocr` (private) |
+| Current branch | `feature/49-backend-foundation`, cut from `main@c8487f5`; **locally committed** 2026-12-08 in task-scoped C9 checkpoints `c1d778c`…`e1e1d44` (register update = the commit that follows); no PR, not pushed |
+| Backend code | **Foundation + provisional schema draft**: `pyproject.toml`, `app/core/config.py`, `app/db/*`, `app/modules/{users,documents,ocr}/models.py`, `alembic/` (3 revisions), `tests/` (25 tests). No API route, repository, worker or storage adapter |
+| CI | **None** (`.github/` has templates only) |
+| PostgreSQL instance | No project instance. Disposable 16.13 clusters verified B02 and B03/B04, then deleted |
+| Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07) |
+| Phase A (A01–A05) | Complete as drafts; all five await teammate review |
+| Phase B | **B01 Proposed**; **B02 implemented + tested**; **B03 implemented as unapproved provisional draft + tested**; **B04 test matrix implemented (18 tests)**; **B05 plan only** |
+| Next startable | Send `handoffs/2026-12-07-Kimheang-schema-review-request.md`; student review of B03; only then commit/merge |
+| Release blockers | `B-02` branch base divergence; `B-04` unapproved schema; `B-05` A02 unreviewed; `B-06` conventions; `B-09` supervisor sign-off (student go-aheads recorded only) |
+
+---
+
+## 2. Task register
+
+Legend — **D** design, **I** implementation, **V** verification, **Doc** documentation/review.
+
+### A — Planning (P3)
+
+| ID | Task | D | I | V | Doc | Evidence | Next action |
+|---|---|---|---|---|---|---|---|
+| A01 | Backend audit, doc gaps, schema reconciliation | Proposed | Completed (docs only) | Not run (no code) | Pending teammate review | `backend/A01-backend-audit-2026-12-03.md`; log `2026-12-03-A01.md` | Kimheang/Sokry review |
+| A02 | Service input/interface confirmation | Proposed | Completed (docs only) | Not run | **Pending Kimheang** | `backend/A02-service-interface-sheet-2026-12-03.md`; log `2026-12-03-A02.md` | Send §14 review request |
+| A03 | 3NF logical model + data dictionary draft | Proposed | Completed (docs only, entity level) | Not run (no schema) | **Pending review** | `backend/A03-logical-model-2026-12-04.md` | Kimheang review of §13 + F-A03-01…05 |
+| A04 | Per-table constraint/index/retention checklist | Proposed | Completed (docs only) | Not run (no DB) | **Pending review** | `backend/A04-schema-review-checklist-2026-12-04.md` | Kimheang review of §3–§4, F-A04-01…05 |
+| A05 | ADR register for D1–D9 | Proposed | Completed (docs only) | Not applicable | **Pending team/supervisor** | `traceability/D1-D9_ADR_REGISTER.md` | Decisions by team/supervisor; write ADRs only when decided |
+
+### B — Foundation (started 2026-12-07)
+
+| ID | Task | D | I | V | Doc | Evidence | Next action |
+|---|---|---|---|---|---|---|---|
+| B01 | Python/runtime/dependency/test conventions | Proposed | In progress (proposal file) | Not applicable | Pending Kimheang | `backend/B01-runtime-conventions-2026-12-07.md` | Kimheang confirms §4.1 + §4.2 |
+| B02 | Engine + scoped session lifecycle | Proposed (sync) | Implemented (stated files) | **Passed for stated tests** (7/7, PostgreSQL 16.13) | In progress | `backend/B02-db-session-2026-12-07.md`; `evidence-index/2026-12-07-B02-pytest.md` | Student line-by-line review; Kimheang session review |
+| B03 | Baseline migration + core ORM mapping | Proposed (plan) | **In progress — provisional draft** (11 tables, 3 revisions) | **Passed for stated tests** | Pending Kimheang + `R-08` | `backend/B03-migration-plan-2026-12-07.md` §10 | Student review; rewrite `0001` if identity models change |
+| B04 | Migration/rollback tests | Proposed (matrix) | **In progress — 18 tests** | **Passed for stated tests** | Pending | `evidence-index/2026-12-07-B03-B04-pytest.md` | Extend for non-empty upgrade + concurrency later |
+| B05 | Repository contracts, domain errors, UoW | Proposed (plan) | Not started | Not run | Plan written | `backend/B05-repository-contracts-2026-12-07.md` | Kimheang review of A02 §4–§11 |
+
+### C/D/E — schema inputs feeding B03 (design only)
+
+| ID | Task | D | I | V | Doc | Next action |
+|---|---|---|---|---|---|---|
+| C01 | Document-metadata invariants | Proposed | Not applicable | Not run | `backend/C01-D01-E01-schema-inputs-2026-12-07.md` §2 | Kimheang review |
+| D01 | Job-state contract + UI mapping | Proposed | Not applicable | Not run | same §3 | Kimheang confirm mapping + D3 |
+| E01 | Page indexing / raw vs normalized / schema version | Proposed | Not applicable | Not run | same §4 | D5 discussion; Unicode policy needs real samples |
+
+Every task from **B05** through **I04** remains **not started** (B05 has a plan only). No API route, repository, worker, storage adapter or export feed exists. B03/B04 code is a provisional draft, preserved in local checkpoint commits but not an approved schema. Do not infer progress from the roadmap's unchecked boxes: they are unchecked because nothing was built.
+
+| Gate | Blocking dependencies |
+|---|---|
+| B01 runtime/dependency conventions | `B-06` (Kimheang agreement) — proposal drafted |
+| B02 session strategy | B01 (proposal accepted for this slice), `B-09` supervisor sign-off still pending |
+| B03 baseline migration | `B-04` (schema not approved), `R-08` (identity model authorship), `B-02` — **provisional draft exists, must not be merged** |
+| B04 migration/rollback tests | B03 (provisional), project PostgreSQL (`B-08`) |
+| B05 persistence contracts | `B-05` (A02 review), B02 (met) — **plan written** |
+| C01–C06 documents/storage | B03, `Q4`, R2 credentials (not provisioned) |
+| D01–D07 OCR worker | B03, `D3`, `D5`, inference adapter (`B-08`) |
+| E–F corrections/search/reporting | C/D, `D6`, `D7`, A02 answers |
+| G–I hardening/verification/handoff | all of the above + staging |
+
+---
+
+## 3. Verified facts (2026-12-07)
+
+| Fact | How verified |
+|---|---|
+| Repo root/remote/branch | `git rev-parse --show-toplevel` → `E:/Thesis/SmartOCR/smartocr`; `git remote -v` → `Kimheang-code-IT/smartocr`; `git branch --show-current` → `feature/49-backend-foundation` |
+| `origin/develop...main` = `0  5`; `develop` lacks `frontend/` | `git fetch --prune`; `git rev-list --left-right --count`; `B-02` unchanged |
+| `backend/` had only `README.md` files before this session | recursive file listing |
+| B02 tests pass on PostgreSQL 16.13 | `python -m pytest -v` → 7 passed; `evidence-index/2026-12-07-B02-pytest.md` |
+| B03/B04 migrations and 18 schema tests pass | `python -m alembic upgrade head` + `alembic check` (no drift) + `python -m pytest -q` → 25 passed; `evidence-index/2026-12-07-B03-B04-pytest.md` |
+| No database configured → explicit skips | `python -m pytest -q` → 2 passed, 23 skipped |
+| No project PostgreSQL credentials available | service exists but password auth refused; no `.env`; did not guess |
+| Shared `smartocr/AGENTS.md` untouched | only read |
+
+Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Python 3.11/3.12, CI, concurrency, claim locking, non-empty-database upgrades or restore.
+
+**Session sequence (2026-12-07):** (1) B01/B02 code + 7 tests; (2) V2 plan read, C01/D01/E01 design inputs and B03/B05 plans, no code; (3) B03/B04 provisional draft + 18 tests (25 total with B02). The B03/B04 run is the latest executed evidence.
+
+**Session-start re-check (2026-12-08, read-only, nothing executed):** branch, remote, tree and blocker state are unchanged from 2026-12-07 — `gh` still absent (`B-01`), `origin/develop...main` still `0  5` (`B-02`), `feature/49-backend-foundation` still uncommitted with no PR. The 25-test result above is 2026-12-07 evidence and was **not** re-run today. One untracked leftover was noticed: `frontend/.smoke.log` (from the 2026-12-04 runtime verification) — it is not git-ignored and must not be committed.
+
+---
+
+## 4. Documentation ledger
+
+| Record | Purpose | Last updated |
+|---|---|---|
+| `docs/09-implementation/README.md` | Area purpose, layout, status vocabulary | 2026-12-03 (A02) |
+| `docs/09-implementation/TEMPLATE.md` | Implementation/ADR/bug templates | 2026-12-03 (A01) |
+| `docs/09-implementation/backend/A01-…` | Audit and reconciliation | 2026-12-03 |
+| `docs/09-implementation/backend/A02-…` | Service interface sheet + questions | 2026-12-03 |
+| `docs/09-implementation/traceability/BLOCKERS_AND_DECISIONS.md` | Decisions, blockers, review items | 2026-12-08 (`DEC-10` amendment, checkpoint log) |
+| `docs/09-implementation/development-logs/2026-12-03-A01.md` | Session log | 2026-12-03 |
+| `docs/09-implementation/development-logs/2026-12-03-A02.md` | Session log | 2026-12-03 |
+| `docs/09-implementation/PROGRESS.md` | This register | 2026-12-08 (checkpoint section added) |
+| `docs/09-implementation/evidence-index/2026-12-03-A01-state-verification.md` | A01 state re-verification commands and outputs | 2026-12-03 |
+| `docs/09-implementation/evidence-index/2026-12-04-runtime-verification.md` | Executed frontend build/serve checks and local PostgreSQL probe | 2026-12-04 |
+| `docs/09-implementation/backend/A03-logical-model-2026-12-04.md` | Candidate 22-entity 3NF model, keys, constraints, dictionary draft, gap resolution | 2026-12-04 |
+| `docs/09-implementation/development-logs/2026-12-04-A03.md` | Session log | 2026-12-04 |
+| `docs/09-implementation/backend/A04-schema-review-checklist-2026-12-04.md` | 22-table constraint/default/cascade checklist + 21 planned tests | 2026-12-04 |
+| `docs/09-implementation/development-logs/2026-12-04-A04.md` | Session log | 2026-12-04 |
+| `docs/09-implementation/traceability/D1-D9_ADR_REGISTER.md` | One entry per open decision: affected tables/services, owner, evidence to close | 2026-12-04 |
+| `docs/09-implementation/development-logs/2026-12-04-A05.md` | Session log | 2026-12-04 |
+| `docs/09-implementation/backend/B01-runtime-conventions-2026-12-07.md` | Python/dependency/test conventions proposal + open decisions for Kimheang | 2026-12-07 |
+| `docs/09-implementation/backend/B02-db-session-2026-12-07.md` | Engine factory, unit-of-work session, naming convention, test matrix | 2026-12-07 |
+| `docs/09-implementation/development-logs/2026-12-07-B01-B02.md` | Session log | 2026-12-07 |
+| `docs/09-implementation/evidence-index/2026-12-07-B02-pytest.md` | First executed backend test run (7 passed on PostgreSQL 16.13) | 2026-12-07 |
+| `docs/09-implementation/backend/C01-D01-E01-schema-inputs-2026-12-07.md` | Document invariants, job-state contract, page-result/normalization proposals feeding B03 | 2026-12-07 |
+| `docs/09-implementation/backend/B03-migration-plan-2026-12-07.md` | Core-slice revision map, Alembic conventions, B04 test matrix, execution gate | 2026-12-07 |
+| `docs/09-implementation/backend/B05-repository-contracts-2026-12-07.md` | ActorContext/Scope, typed domain errors, repository protocols, Unit of Work | 2026-12-07 |
+| `docs/09-implementation/development-logs/2026-12-07-C01-D01-E01-B03-B05-plans.md` | Second-session log (design inputs and plans; no code) | 2026-12-07 |
+| `docs/09-implementation/evidence-index/2026-12-07-B03-B04-pytest.md` | Migrations, drift check, 18 schema tests, defects found and fixed | 2026-12-07 |
+| `docs/09-implementation/development-logs/2026-12-07-B03-B04-draft.md` | Third-session log (provisional schema draft) | 2026-12-07 |
+| `docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md` | Paste-ready review request: A02 contracts, 11-table schema, `R-08` and 10 open questions | 2026-12-07 (still unsent) |
+| `docs/09-implementation/development-logs/2026-12-08-initial-preservation-checkpoint.md` | C9.15 reconciliation, C9.16 checkpoint, commit hashes and exclusions | 2026-12-08 |
+
+`evidence-index/` now holds two **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
+
+**Ledger reconciliation (2026-12-07, fourth session, read-only orientation):** "Last updated" dates above were checked against file modification dates; the blocker register and this register were corrected from 2026-12-03 to 2026-12-07. The personal workspace `AGENTS.md` §11 location table was corrected to point at the live register `traceability/BLOCKERS_AND_DECISIONS.md` (it previously named a non-existent `docs/09-implementation/DECISIONS_AND_BLOCKERS.md`). No code, schema, test or task status changed; no tests were run.
+
+---
+
+## 5. Local Git checkpoints — 2026-12-08 (C9.15 / C9.16 initial preservation)
+
+**Trigger:** the workspace owner replaced the outer `AGENTS.md` with the 2026-12-08 revision, activating the C9 automatic task-based local commit policy, requiring the DEC-09 reconciliation (C9.15) and a one-time initial preservation checkpoint (C9.16). Live shared `smartocr/AGENTS.md` was re-read and hash-checked first (unchanged: 7,969 bytes, SHA-256 `1EF5268B…CBCDA1B2`, mtime 2026-12-03 13:07).
+
+| Order | Commit | Message | Scope preserved |
+|---|---|---|---|
+| 1 | `c1d778c` | `docs(implementation): [A01-A05] preserve Phase A audit and design records` | `README.md`, `TEMPLATE.md`, A01–A04 records, D1–D9 ADR register, five A-phase logs, two observation evidence records |
+| 2 | `e63113d` | `feat(database): [B01] add proposed Python runtime and dependency conventions` | `pyproject.toml` proposal, package markers, B01 record |
+| 3 | `8d8a41f` | `feat(database): [B02] establish engine and scoped session lifecycle` | settings, engine/session/UoW, naming-convention base, `conftest.py`, 7 tests, B02 record + evidence |
+| 4 | `9918e36` | `docs(implementation): [C01/D01/E01] record schema design inputs feeding B03` | C01/D01/E01 record + 2026-12-07 plan log |
+| 5 | `df6a29d` | `feat(database): [B03] preserve provisional ORM models and reversible migrations` | 11 models, 3 reversible revisions, Alembic scaffolding, B03 record, `backend/README.md` status correction |
+| 6 | `4f5ac7a` | `test(database): [B04] add migration and constraint test matrix for the provisional schema` | 18 tests, B03/B04 evidence, draft session log |
+| 7 | `e1e1d44` | `docs(contracts): [B05] record proposed repository, error and unit-of-work contracts` | B05 plan + unsent Kimheang handoff draft |
+| 8 | this commit | `docs(registers): [C9.16] reconcile DEC-09 and record initial preservation checkpoints` | `PROGRESS.md`, `BLOCKERS_AND_DECISIONS.md`, this session log, commit references added to B01–B05/C01 records, both evidence files and the handoff |
+
+**Separation rationale.** One commit per roadmap task, except: `conftest.py` (B02 and B03/B04 fixtures in one module) is committed with B02 and flagged in its commit body; the 2026-12-07 `C01-D01-E01-B03-B05-plans` log covers three planning tasks and is committed with the C01/D01/E01 design-input record, which is its primary subject; `backend/README.md`'s status correction is committed with B03 because it describes the provisional draft that commit introduces.
+
+**Verification at each commit (C9.3/C9.5/C9.10).** Root `E:/Thesis/SmartOCR/smartocr`; remote `Kimheang-code-IT/smartocr`; branch `feature/49-backend-foundation` (no upstream); index empty before staging; explicit pathspecs only (no `git add -A`); `git diff --cached --name-status` inspected before every commit; no unrelated, temporary or teammate-owned file staged; secret scan over all staged files found only the documented `CHANGE_ME` placeholder.
+
+**Excluded on purpose.** `frontend/.smoke.log` (untracked, not git-ignored; output of the 2026-12-04 runtime verification — must not be committed and is left untouched); `backend/.pytest_cache/` (already git-ignored); `Appendix/` (outside this repository).
+
+**Statuses preserved, not promoted (C9.9).** A01–A05 design = Proposed, review pending; B01 Proposed (`B-06` open); B02 Implemented + *Passed for stated tests* from the 2026-12-07 run; B03 implementation = In progress (provisional, `B-04`/`R-08` open); B04 Passed for stated tests only; B05 plan only (`B-05` open). **No test was executed on 2026-12-08**; the 25-test result remains 2026-12-07 evidence. The commits do not constitute design approval, verification or merge authorization.
+
+**Not done, by rule.** No push, no PR, no merge, no branch switch/rewrite, no migration applied to any shared database, no shared-document edit, no handoff sent. `smartocr/AGENTS.md` was read only.
+

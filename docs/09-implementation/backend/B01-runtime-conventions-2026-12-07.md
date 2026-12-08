@@ -13,7 +13,7 @@
 | Status (design) | **Proposed** — awaiting Kimheang (B-06) |
 | Status (implementation) | **In progress** — `backend/pyproject.toml` created as a proposal |
 | Status (verification) | **Not applicable** — a conventions file is not executable behaviour; the dependent code is tested under B02 |
-| Branch / commit / PR | `feature/49-backend-foundation` (created from `main@c8487f5`), uncommitted, no PR |
+| Branch / commit / PR | `feature/49-backend-foundation` (created from `main@c8487f5`); locally committed 2026-12-08 as `e63113d` (C9 checkpoint, unapproved); no PR, not pushed |
 | Reviewer | **Pending:** Kimheang (runtime, API integration, CI) |
 
 **Scope:** Python language version, dependency declaration, test discovery and root directory conventions for `backend/`.

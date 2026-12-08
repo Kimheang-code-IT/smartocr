@@ -13,7 +13,7 @@
 | Status (design) | **Proposed** |
 | Status (implementation) | **Not started** |
 | Status (verification) | **Not run** |
-| Branch / commit / PR | `feature/49-backend-foundation`, uncommitted |
+| Branch / commit / PR | `feature/49-backend-foundation`; locally committed 2026-12-08 as `e1e1d44` (C9 checkpoint, plan only); no PR, not pushed |
 | Reviewer | **Pending:** Kimheang (A02 Q1–Q20, `B-05`) |
 
 **Scope:** the Python-level contracts that services and repositories will obey, the internal error taxonomy, and the one transaction boundary. They are designed now so that B03 models land against a stable interface instead of being retrofitted.

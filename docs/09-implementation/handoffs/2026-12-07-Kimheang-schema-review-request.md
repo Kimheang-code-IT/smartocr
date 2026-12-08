@@ -2,8 +2,8 @@
 
 **From:** Un Vongvechika (@Ladychka)
 **To:** Moeng Kimheang (@Kimheang-code-IT)
-**Status:** Request for review. Nothing is approved by this document.
-**Branch:** `feature/49-backend-foundation` (local, uncommitted; no PR)
+**Status:** Request for review. Nothing is approved by this document. **This draft has not been sent** (2026-12-08).
+**Branch:** `feature/49-backend-foundation` (local; checkpoint commits `df6a29d`/`4f5ac7a`; no PR, not pushed)
 
 ## 1. Why this request exists
 
@@ -12,7 +12,7 @@ Phase A (A01–A05) and the B01/B02 foundation are drafted, but two design appro
 - `B-05` — the service-interface sheet (A02 §4–§11) is not agreed.
 - `B-04` — the physical schema has not been reviewed; `R-08` (who authors the identity models) is also open.
 
-To make the review concrete, B03/B04 were implemented as an **unapproved provisional draft** (11 tables, 3 reversible migrations, 18 tests) under `DEC-09`. The draft is uncommitted and must not be merged or applied to a shared database until this review happens.
+To make the review concrete, B03/B04 were implemented as an **unapproved provisional draft** (11 tables, 3 reversible migrations, 18 tests) under `DEC-09`. The draft is preserved only as local checkpoint commits and must not be merged or applied to a shared database until this review happens.
 
 ## 2. What to review (in order)
 
@@ -73,7 +73,7 @@ These are **not fixed** in the draft: `R-08` may move the identity tables to Kim
 - No HTTP route, auth policy, rate limit or API contract is in this draft.
 - No D1–D9 decision is resolved by the draft; D5/D7-dependent columns are nullable/unchecked.
 - No approval of the 22-entity model beyond the 11-table core slice.
-- No request to merge; the draft is uncommitted.
+- No request to merge; the draft exists only as local checkpoint commits (`df6a29d`, `4f5ac7a`) on an unpushed feature branch.
 
 ## 5. How to inspect locally
 

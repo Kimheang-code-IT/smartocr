@@ -13,7 +13,7 @@
 | Status (design) | **Proposed** — core slice definition for review |
 | Status (implementation) | **In progress — provisional draft implemented** (2026-12-07, `DEC-09`); not approved, not merged |
 | Status (verification) | **Passed for stated tests** — 18 migration/schema tests on PostgreSQL 16.13; not CI, not staging |
-| Branch / commit / PR | `feature/49-backend-foundation`, **uncommitted**; no PR |
+| Branch / commit / PR | `feature/49-backend-foundation`; locally committed 2026-12-08 as `df6a29d` (C9 checkpoint; still an **unapproved provisional draft**); no PR, not pushed |
 | Reviewers | **Required before execution:** Kimheang (schema/identity), Sokry (SDD consistency) |
 
 **Why this started as a plan and not code:** V2 §Dependency map says B03/B04 may continue only as *migration planning* while the affected schema is unreviewed, and "do not freeze unresolved schema". `B-04` (approved physical schema) and `R-08` (who authors identity models) are still open. On 2026-12-07 the student owner directed implementation of this plan as a **provisional, uncommitted draft** (`DEC-09`) so the review has concrete DDL to inspect. The draft is not approval and may be rewritten before merge; see §10.

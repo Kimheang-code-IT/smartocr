@@ -13,7 +13,7 @@
 | Status (design) | **Proposed** |
 | Status (implementation) | **Not applicable** — no source or DDL in this record |
 | Status (verification) | **Not run** — no executable artefact |
-| Branch / commit / PR | `feature/49-backend-foundation`, uncommitted |
+| Branch / commit / PR | `feature/49-backend-foundation`; locally committed 2026-12-08 as `9918e36` (C9 checkpoint, design only); no PR, not pushed |
 | Reviewers | **Pending:** Kimheang (contracts/state), team/supervisor for D5/D8 |
 
 **Why one record:** A03 §6.1/§7 already specify these entities and A04 §3 specifies their constraints. V2 asks C01/D01/E01 to be design inputs to A03/A04 before B03. Repeating A03/A04 in three new files would duplicate the source of truth; this record only records the task-level decisions, the gaps A03/A04 left open, and what must **not** be frozen.
