@@ -14,7 +14,7 @@
 | Status (implementation) | **In progress — provisional draft implemented** (2026-12-07, `DEC-09`); not approved, not merged |
 | Status (verification) | **Passed for stated tests** — 18 migration/schema tests on PostgreSQL 16.13; not CI, not staging |
 | Branch / commit / PR | `feature/49-backend-foundation`; locally committed 2026-12-08 as `df6a29d` (C9 checkpoint; still an **unapproved provisional draft**); no PR, not pushed |
-| Reviewers | **Required before execution:** Kimheang (schema/identity), Sokry (SDD consistency) |
+| Reviewers | **Required before execution:** Kimheang (schema/identity), Sokry (SDD consistency). Student Module 2 review recorded 2026-12-08 (§11); no status change, and student understanding is **not yet demonstrated** |
 
 **Why this started as a plan and not code:** V2 §Dependency map says B03/B04 may continue only as *migration planning* while the affected schema is unreviewed, and "do not freeze unresolved schema". `B-04` (approved physical schema) and `R-08` (who authors identity models) are still open. On 2026-12-07 the student owner directed implementation of this plan as a **provisional, uncommitted draft** (`DEC-09`) so the review has concrete DDL to inspect. The draft is not approval and may be rewritten before merge; see §10.
 
@@ -264,4 +264,188 @@ Added to the Kimheang handoff as questions 11–22 (`handoffs/2026-12-07-Kimhean
 - `B-04` unresolved: every table/constraint is still a proposal.
 - `max_attempts=3`, lease semantics and `outcome` values remain illustrative/unchecked.
 - `documents.category` has no CHECK (D7), `page_results.confidence` is nullable (D5).
-- The migration was never committed or pushed; it exists only as untracked files on the local branch.
+- The migration was uncommitted when it was written; it was preserved on 2026-12-08 in the local checkpoint `df6a29d` (no push, no PR).
+
+---
+
+## 11. Module 2 technical review — models, relationships, tenant constraints, migrations (2026-12-08)
+
+**Scope.** Review of the committed DDL and mappings at `df6a29d`: `app/db/mixins.py`, `app/db/models.py`, `app/modules/{users,documents,ocr}/models.py`, `alembic/{env.py,versions/0001,0002,0003}`. Read from Git. **No code, test or migration was changed; no test was executed.** Design remains **Proposed**, implementation **In progress (provisional draft)**, verification **Passed for the stated 2026-12-07 tests only**.
+
+### 11.1 What the eleven tables actually implement
+
+| Table | PK | Tenant key | Parents (FK) | Notable constraints |
+|---|---|---|---|---|
+| `accounts` | `id` | — | — | `name_not_blank` |
+| `users` | `id` | — (global) | — | `uq_users_oidc_subject`; unique expression index `lower(email)`; `email_shape` |
+| `roles` | `id` | `account_id` nullable | `accounts` RESTRICT | `uq_roles_account_id_key` (case-sensitive); partial unique `lower(key)` for system roles |
+| `role_permissions` | `(role_id, resource_type, action)` | via role | `roles` CASCADE | `action` CHECK; `resource_type_not_blank` |
+| `memberships` | `(user_id, account_id)` | `account_id` | `users`, `accounts`, `roles` all RESTRICT | `status` CHECK |
+| `folders` | `id` | `account_id` | `accounts`; self `(parent_id, account_id)` RESTRICT; `users` RESTRICT | `no_self_parent`; two partial unique name indexes |
+| `documents` | `id` | `account_id` | `accounts`; `(folder_id, account_id)` RESTRICT; `users` RESTRICT | `size_positive`, `version_positive`, `review_state`, `source`, `storage_key_prefix`; global `uq_documents_storage_key`; two partial unique name indexes |
+| `document_pages` | `(document_id, page_number)` | `account_id` (composite FK) | `documents` CASCADE | `number_positive` |
+| `ocr_jobs` | `id` | `account_id` | `accounts` RESTRICT; `(document_id, account_id)` CASCADE | `status`, `attempt_range`, `lease_all_or_none`; unique `(account_id, idempotency_key)`; partial claim/lease indexes |
+| `ocr_job_attempts` | `id` | `account_id` (composite FK) | `(job_id, account_id)` CASCADE | unique `(job_id, attempt_number)`; `number_positive` |
+| `page_results` | `id` | `account_id` (two composite FKs) | `(job_id, account_id)` and `(document_id, account_id)` both CASCADE | unique `(job_id, page_number, attempt_number)`; `page_positive`, `attempt_positive`, `confidence_range`, `duration_non_negative` |
+
+The recurring pattern — **denormalised `account_id` plus composite foreign keys** — is the schema's tenant mechanism (`A03 §10.3`, `B03 §5`): a child row cannot reference a parent in another account, because the FK matches the *pair*, not just the id.
+
+### 11.2 Design rationale and business rules encoded in the DDL
+
+1. **Text + CHECK instead of PostgreSQL ENUM** (`B03 §5`): values stay alterable without `ALTER TYPE`, and Alembic can diff them. Cost: no DB-level vocabulary object; every new value is a migration.
+2. **Two partial unique indexes per name scope** (`F-A04-01`): PostgreSQL treats NULLs as distinct, so one `UNIQUE (account_id, folder_id, name)` would allow unlimited root duplicates. The `WHERE ... trashed_at IS NULL` predicate also makes trash-and-recreate legal.
+3. **`RESTRICT` on account/owner/folder edges, `CASCADE` on content owned by a document/job**: deletion is deliberately *not* a single `DELETE`; it is a service saga. This encodes "never silently destroy a tenant or another user's content".
+4. **`lease_all_or_none`** (`models.py:75-79`): a claim must carry owner, token and expiry together; partial leases are rejected.
+5. **`storage_key LIKE account_id::text || '/%'`** (`models.py:134-137`): the object key is bound to the account at the DB level — a cheap defence against cross-account object addressing, not a substitute for R2 policy.
+6. **No `relationship()` objects** (`B03 §10.2`): module boundaries stay intact and joins stay explicit in repositories, at the cost of no ORM graph navigation.
+7. **`max_attempts` default 3** (`0003:35`) is illustrative (`models.py:44`, module docstring). Note it diverges from `B03 §6.7`, which said no retry constant may be hard-coded; it is *disclosed*, not hidden, and must be decided in `D04`.
+
+### 11.3 Previously recorded findings, confirmed on re-reading
+
+`F-B03-01` … `F-B03-12` (§10.5) are re-confirmed by reading the committed files; **no new IDs are issued for them**. In particular: `memberships.role_id` does not bind the role to the membership's account (`F-B03-01`); role-key case rules disagree (`F-B03-02`); `owner_user_id` is a global FK (`F-B03-04`); folder cycles beyond self-parent are unconstrained (`F-B03-05`); `page_results` job↔document mismatch is possible (`F-B03-08`); raw text is not immutable at the DB (`F-B03-09`); retry bounds are unchecked (`F-B03-10`); `attempt_number` is not tied to a real attempt (`F-B03-11`).
+
+### 11.4 New findings from this review
+
+#### DEF-B03-01 — `processing` is a legal status with no lease, and status/timestamp coherence is unconstrained
+
+- **Class:** confirmed code reading. **Priority:** P2. **Files:** `models.py:70-79`; `0003:60-69`.
+- **Impact:** `lease_all_or_none` accepts *all three columns NULL*, and `status` is checked independently, so a row may be `processing` with no lease. A recovery query of the form `WHERE status='processing' AND lease_expires_at < now()` will never match it: the job is stuck and invisible. Likewise `completed` with `finished_at IS NULL` is accepted, which breaks job-duration reporting.
+- **Proposed resolution (not implemented):** add a coherence CHECK such as `(status = 'processing') = (lease_token IS NOT NULL)`, plus `finished_at` rules, once `D03`/`D04` fix the state machine.
+- **Review:** Kimheang (`D01`/`D03`), student. **Test:** `T-B04-15`. **Task:** D03/D04.
+
+#### DEF-B03-02 — `updated_at` is only maintained by ORM updates
+
+- **Class:** confirmed code reading. **Priority:** P3 (P2 if `R-07` uses it as a version token). **Files:** `app/db/mixins.py:14-22`.
+- **Impact:** `onupdate=func.now()` is emitted by SQLAlchemy on ORM `UPDATE` statements only. A worker or migration updating via Core/raw SQL does not bump the column, so `ix_documents_account_id_updated_at` ordering and any `If-Match`/ETag derived from it go stale.
+- **Proposed resolution (not implemented):** either a DB trigger, or an explicit `updated_at=func.now()` in every Core update, recorded as a B05 rule.
+- **Review:** student + Kimheang (`R-07`). **Test:** `T-B04-16`. **Task:** B05/G04.
+
+#### DEF-B03-03 — `roles.is_system` and `roles.account_id` can disagree
+
+- **Class:** confirmed code reading. **Priority:** P3. **Files:** `models.py:72-90`; `0001:56-68`.
+- **Impact:** a system role may be stored with `is_system = false`, and an account role with `is_system = true`. Code that filters by either column then disagrees with code that filters by the other.
+- **Proposed resolution (not implemented):** `CHECK ((account_id IS NULL) = is_system)` once system-role semantics (`F-A04-02`, `R-08`) are agreed.
+- **Review:** Kimheang (`R-08`), student. **Test:** `T-B04-17`. **Task:** B03/identity review.
+
+#### DEF-B03-04 — name uniqueness ignores surrounding whitespace
+
+- **Class:** confirmed code reading. **Priority:** P3. **Files:** `models.py:73-85,141-154`; `0002:54-67,116-129`.
+- **Impact:** `name_not_blank` only rejects an all-blank name; uniqueness is on `lower(name)`, not `lower(btrim(name))`, so `"Invoice"` and `"Invoice "` coexist. Users see two identical names and "create duplicate" succeeds.
+- **Proposed resolution (not implemented):** either index `lower(btrim(name))` or normalise/validate names in the service; decide with the UI owner because display trimming is a product rule.
+- **Review:** Kimheang (API/UI contract), student. **Test:** `T-B04-18`. **Task:** B03/A04 review.
+
+#### DEF-B03-05 — `content_sha256` has no format CHECK
+
+- **Class:** confirmed code reading. **Priority:** P3. **Files:** `models.py:99`; `0002:78`.
+- **Impact:** `varchar(64)` bounds the length but accepts any 64 characters, including uppercase or non-hex, so hash-based dedupe and `ix_documents_account_id_content_sha256` lookups can silently diverge.
+- **Proposed resolution (not implemented):** `CHECK (content_sha256 ~ '^[0-9a-f]{64}$')` once the hashing rule (lowercase hex, SHA-256) is confirmed with `C01`.
+- **Review:** student + Kimheang (`C01`). **Test:** `T-B04-19`. **Task:** B03/C01.
+
+#### DEF-B03-06 — nothing limits a document to one in-flight OCR job
+
+- **Class:** confirmed code reading; **depends on an open business rule.** **Priority:** P2 *if* the rule is adopted. **Files:** `models.py:55-92`; `0003:46-83`.
+- **Impact:** each job needs a distinct `idempotency_key`, so a client can enqueue N concurrent jobs for one document: duplicate GPU spend and racing writers to the same `page_results` rows (mitigated only by the unique key, which turns the race into a failure).
+- **Proposed resolution (not implemented):** decide `Q-B03-01`; if one in-flight job per document is required, add a partial unique index on `(document_id) WHERE status IN ('pending','queued','processing')`.
+- **Review:** Kimheang (`D01`/`D03`), student. **Test:** `T-B04-20` after the decision. **Task:** D01/D02.
+
+#### DEF-B03-07 — a page result need not correspond to a real page row
+
+- **Class:** confirmed code reading. **Priority:** P2. **Files:** `models.py:139-163`; `0003:126-154`.
+- **Impact:** `page_results.page_number >= 1` is the only rule; nothing ties `(document_id, page_number)` to `document_pages`. A result for page 99 of a three-page document is valid, so a UI page list built from results shows phantom pages, and `E02`'s aggregation has no anchor.
+- **Proposed resolution (not implemented):** composite FK `(document_id, page_number) → document_pages(document_id, page_number)` — but that forces the worker to create page rows before results, which is a real ordering decision for `D05`; alternatively a service check.
+- **Review:** Kimheang (`D05`), student. **Test:** `T-B04-21`. **Task:** D05/E02.
+
+#### DEF-B03-08 — several foreign-key columns have no supporting index
+
+- **Class:** confirmed code reading (DDL inventory). **Priority:** P3. **Files:** `0001:97-118`; `0002:25-148`; `0003:26-154`.
+- **Impact:** PostgreSQL does not index FK columns automatically. Uncovered: `memberships.account_id`, `memberships.role_id`, `folders.owner_user_id`, `documents.owner_user_id`, `document_pages.account_id`, `ocr_job_attempts.account_id`, `page_results.account_id`, `page_results.document_id`. `RESTRICT`/`CASCADE` checks and owner-scoped listings will seq-scan these. Harmless at MVP size, visible under `H01` volume, and it also means the composite tenant FK on `(document_id, account_id)` is indexed only by its leading column in some cases.
+- **Proposed resolution (not implemented):** add indexes against the actual queries, not blindly — coordinate with `A03 §8`/`F04`.
+- **Review:** student + Kimheang (query shapes). **Test:** `T-B04-22` (catalog assertion of expected indexes). **Task:** F04/G02.
+
+#### DEF-B03-09 — `idempotency_key` may be blank and unbounded
+
+- **Class:** confirmed code reading. **Priority:** P3. **Files:** `models.py:42`; `0003:33`.
+- **Impact:** `''` is accepted; because of `uq_ocr_jobs_account_id_idempotency_key`, the first blank-key job blocks every later blank-key job in that account, producing a confusing 409 instead of a validation error. An arbitrarily long key bloats the unique index.
+- **Proposed resolution (not implemented):** `CHECK (length(btrim(idempotency_key)) > 0)` plus a length bound agreed with Kimheang (`A02` Q7, header contract).
+- **Review:** Kimheang (`B-05`). **Test:** `T-B04-23`. **Task:** B05.
+
+#### DEF-B03-10 — the status vocabularies exist twice (Python and SQL) and are unlinked
+
+- **Class:** confirmed code reading. **Priority:** P3. **Files:** `users/models.py:33-34`; `documents/models.py:31-32`; `ocr/models.py:32`; all three revisions.
+- **Impact:** `JOB_STATUSES`, `DOCUMENT_SOURCES`, `REVIEW_STATES`, `PERMISSION_ACTIONS`, `MEMBERSHIP_STATUSES` are defined but **never referenced** — the CHECK constraints use literal strings. Changing a value means editing both, and nothing detects the drift (see `DEF-B04-04`).
+- **Proposed resolution (not implemented):** build the CHECK text from the tuples, or add a static test asserting the literals match the constants.
+- **Review:** student. **Test:** `T-B04-24` (static, no DB). **Task:** B03/B04.
+
+#### DEF-B03-11 — `documents.page_count` is unconstrained and never reconciled
+
+- **Class:** confirmed code reading. **Priority:** P3. **Files:** `models.py:103`; `0002:82`.
+- **Impact:** `0`, negative or a stale count are all valid; nothing compares it with `COUNT(document_pages)`. Progress indicators and pagination that trust `page_count` are wrong after a partial OCR or a re-upload.
+- **Proposed resolution (not implemented):** decide whether the count is authoritative (update it in the same transaction as page rows) or derived (drop it); if kept, add `CHECK (page_count IS NULL OR page_count >= 0)`.
+- **Review:** Kimheang (`C01`/`D01`), student. **Test:** `T-B04-25`. **Task:** C01/D05.
+
+### 11.5 Tenant isolation — what is enforced where
+
+| Edge / rule | Enforced by | Status |
+|---|---|---|
+| Child row must belong to the same account as its parent (documents↔folders, pages↔documents, jobs↔documents, attempts↔jobs, results↔jobs/documents) | Composite FKs in `0002`/`0003` | **DB-enforced, partially tested** (folder and job edges tested; parent-folder and page edges not) |
+| Object key belongs to the account | `storage_key_prefix` CHECK | DB-enforced, tested |
+| Document owner is a member of the account | nothing | **Not enforced** (`F-B03-04`) |
+| Membership role belongs to the membership's account | nothing | **Not enforced** (`F-B03-01`) |
+| Query-level row filtering per request | repository/service (`B05`, not built) | **Not implemented** |
+| Route authentication / role checks | Kimheang's layer (not built) | **Not implemented** |
+
+No row-level-security policy is proposed; that would be a new architecture decision, not an assumption to make.
+
+### 11.6 Transaction and delete-order behaviour implied by the DDL
+
+1. `documents` deletion cascades to `document_pages`, `ocr_jobs`, `page_results` and (via jobs) `ocr_job_attempts`; the ORM does not do this — PostgreSQL does, so it happens even for Core/SQL callers.
+2. `folders` deletion is `RESTRICT`ed while documents or child folders exist; a folder purge must move or delete children first, in one unit of work.
+3. `accounts` deletion is `RESTRICT`ed by every tenant table; deleting a tenant is a multi-step purge, not a statement.
+4. Deleting a document therefore destroys its OCR history. Whether that is acceptable is `Q-B03-03` (retention/audit, `G04`), not a decision to take here.
+5. Migrations are reversible only for empty/test databases (`B03 §4.1`): `downgrade base` drops tables and their data.
+
+### 11.7 Security implications
+
+- Positive: no credentials in `alembic.ini`; the URL comes from settings or the caller; object keys are account-bound; tenant edges use composite FKs; `RESTRICT` prevents accidental tenant wipe.
+- Negative: the DB will accept any `account_id` supplied by a trusted process — isolation above the FK layer is a service/repository responsibility that **does not exist yet**. A repository bug is a cross-tenant data leak, not a constraint violation.
+- Unchanged: raw OCR text is mutable by any process with table privileges (`F-B03-09`); there is no audit table or append-only trail.
+
+### 11.8 Required reviews
+
+| Reviewer | What must be reviewed | Blocking |
+|---|---|---|
+| Kimheang | `R-08` identity authorship; `D01`/`D03` job states and queue; `D05` result shape; idempotency header (`A02` Q7); query shapes for indexes | Yes, before merge |
+| Sokry | SDD/data-dictionary consistency once the schema is reviewed | No |
+| Supervisor | Academic authorization for AI-assisted implementation (`B-09`) | Yes, before claiming completion |
+| Student | Line-by-line ability to explain every table/constraint (not yet demonstrated) | Yes, academic readiness |
+
+### 11.9 Planned regression tests (B04 owns execution; all **not written, not run**)
+
+`T-B04-15` processing-without-lease rejected · `T-B04-16` `updated_at` behaviour on ORM vs raw update · `T-B04-17` `is_system`/`account_id` coherence · `T-B04-18` whitespace-insensitive name uniqueness · `T-B04-19` hash format rejected · `T-B04-20` second in-flight job rejected (after `Q-B03-01`) · `T-B04-21` result without page row rejected · `T-B04-22` expected FK indexes exist · `T-B04-23` blank idempotency key rejected · `T-B04-24` Python/SQL vocabulary equality (static) · `T-B04-25` `page_count` rule.
+
+### 11.10 Open questions (not defects, not decided here)
+
+| ID | Question | Owner |
+|---|---|---|
+| Q-B03-01 | Is one in-flight OCR job per document a required rule? | Kimheang (`D01`/`D03`) |
+| Q-B03-02 | Are `users` global (unique email and `oidc_subject`) across accounts, and is a single-issuer assumption acceptable with no `issuer` column? | Kimheang (`D4`/`R-08`) |
+| Q-B03-03 | Must OCR results/attempts survive document deletion (audit/retention), or is `CASCADE` correct? | Team + supervisor (`G04`/`D9`) |
+| Q-B03-04 | Is one role per membership (`PK(user_id, account_id)`) intended, or do users need multiple roles? | Kimheang (RBAC design) |
+| Q-B03-05 | Is `role_permissions.resource_type` a free vocabulary or an enumerated one? | Kimheang (`D1`/`Q14`) |
+| Q-B03-06 | Is account deletion a purge saga by design (every tenant edge is `RESTRICT`)? | Team (`G04`/`D9`) |
+
+### 11.11 Learning notes and defense questions (for later study — **not yet answered**)
+
+Learning points to be able to explain unaided: why composite FKs beat a single-column FK plus a trigger; why NULLs defeat a plain unique index and how partial indexes fix it; why `CHECK` cannot replace a service rule across tables; why `RESTRICT` is a business decision, not a default; why Alembic cannot diff `CHECK` constraints.
+
+Questions for defense preparation:
+
+1. Trace the two paths by which a `documents` row is deleted, and list every table row that disappears with it.
+2. Why is `document_pages.account_id` present when `document_id` already implies the account? What exactly does it buy?
+3. A user with no membership in account A uploads into A. Which constraint stops it today? (Answer: none — `F-B03-04`.)
+4. Why can two documents named "Contract" exist at the account root and also in one folder, but not two in the same folder?
+5. What does `lease_all_or_none` actually guarantee, and what does it *not* guarantee?
+6. Explain the difference between a partial unique index `WHERE ... trashed_at IS NULL` and a soft-delete flag without one.
+7. Which revision would be rewritten, not amended, if `R-08` moves identity models to Kimheang, and why?
+8. Where would you add a constraint to prevent a page result claiming an attempt that never ran, and what would break first?
+
