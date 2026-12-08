@@ -1,5 +1,60 @@
-# Backend tests (structure prepared, NOT implemented)
+# Backend tests — how to run, and the destructive-fixture safety policy
 
-pytest suites for services, repositories, authorization and failure paths.
-Owner: Ladychka (database/service tests), Kimheang (API/security tests).
-Tracked in issues **#37** and **#50–#52**. No tests exist yet.
+Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladychka for database/service tests, Kimheang for API/security tests):
+
+| File | Covers |
+|---|---|
+| `test_db_session.py` | B02 engine/session lifecycle, unit of work, rollback behaviour |
+| `test_migrations.py` | B03/B04 upgrade/downgrade/revision-consistency against the real migrations |
+| `test_core_schema.py` | B03/B04 constraints (uniqueness, composite FKs, CHECK rejections) |
+| `test_db_guard.py` | B04-R01 disposable-database guard — runs **without any database** |
+| `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
+| `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
+
+## The two required variables
+
+Database tests execute `alembic downgrade base` before and after every test —
+this **drops every table in the target database**. The guard therefore refuses
+to run (a failure, never a silent pass) unless all of the following hold:
+
+1. `SMARTOCR_TEST_DATABASE_URL` is a PostgreSQL URL (`postgresql`,
+   `postgresql+psycopg2` or `postgresql+psycopg` only) whose database name
+   matches `^[a-z0-9_]+_test(?:_[a-z0-9_]+)?$` and is not on the protected
+   deny-list (`postgres`, `template0/1`, `smartocr`, `smartocr_dev/_staging/_prod/_production`).
+2. `SMARTOCR_TEST_ALLOW_DESTRUCTIVE=yes` is set **only in your shell for this
+   run** — never in any committed file. Unset URL → the database tests skip
+   explicitly (a skip is not a pass); set URL without the flag → the run fails
+   with `authorization_missing`.
+3. The database carries the operator-provisioned marker (set once by the
+   operator, never by the suite):
+
+   ```sql
+   CREATE DATABASE smartocr_<slice>_test;
+   ALTER DATABASE smartocr_<slice>_test SET smartocr.test_disposable = 'yes';
+   ALTER DATABASE smartocr_<slice>_test SET smartocr.test_provisioned_at = '<ISO-8601>';
+   ```
+
+4. Server-side checks pass on one read-only connection: `current_database()`
+   matches, the server is not in recovery, the listener is loopback (or a
+   unix socket), only `public` with the known draft tables exists, and no
+   extension beyond `plpgsql`. A non-loopback server additionally requires
+   `SMARTOCR_TEST_ALLOW_REMOTE_SERVER=yes` **and** a connection role whose
+   name begins with `smartocr_test`.
+
+## Commands
+
+```powershell
+cd backend
+python -m pytest -q                       # without env vars: DB tests skip, guard unit tests run
+# disposable run (create + mark the database first; delete the cluster afterwards):
+$env:SMARTOCR_TEST_DATABASE_URL='postgresql+psycopg2://postgres@127.0.0.1:<port>/smartocr_<slice>_test'
+$env:SMARTOCR_TEST_ALLOW_DESTRUCTIVE='yes'
+python -m pytest -q
+```
+
+Refusals fail closed with a reason code and a masked target (credentials are
+never echoed). If a check fails for your environment, do not widen a pattern
+or "repair" a marker — the refusal is the guard working as specified.
+
+Evidence of executed runs: `docs/09-implementation/evidence-index/` (latest:
+`2026-12-08-B04-R01-pytest.md`).
