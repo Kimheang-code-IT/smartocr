@@ -197,3 +197,18 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 **Counts:** 31 confirmed findings, 3 potential/conditional, 4 finding-level verification gaps, 10 open questions. These are review entries, not a quality score, and none of them is closed.
 
 **Academic readiness:** **not demonstrated.** The defense questions are listed at the end of each module record and remain unanswered; answering them is a separate requirement from completing the technical review.
+
+---
+
+## 7. Local Git checkpoints — 2026-12-08 (B04-R01 implementation session, `DEC-12`/C9)
+
+Verification at each commit (C9.3/C9.5/C9.10): root `E:/Thesis/SmartOCR/smartocr`; branch `feature/49-backend-foundation`; explicit pathspecs only; `git diff --cached --name-status` inspected before every commit; shared `smartocr/AGENTS.md` untouched (hash `ebe9e5a…`); `frontend/.smoke.log` left untracked; no secrets staged (trust auth — no password exists; test literals `s3cret`/`qpass` are the spec's own §7 redaction fixtures).
+
+| Order | Commit | Message | Scope |
+|---|---|---|---|
+| 1 | `ee574de` | `test(database): [B04-R01] add disposable-database guard module and unit tests` | `tests/db_guard.py`, `tests/test_db_guard.py` (33 unit tests) |
+| 2 | `7884385` | `test(database): [B04-R01] wire guard into fixtures and document test entry points` | guard-wired `tests/conftest.py`, rewritten `tests/README.md` |
+| 3 | `eec9a7d` | `docs(implementation): [B04-R01] record guard verification evidence and update registers` | evidence file, session log, `PROGRESS.md`, `BLOCKERS_AND_DECISIONS.md` (DEC-12 + Part 3), `B04-verification-review`, `FOUNDATION_REVIEW` |
+| 4 | this commit | `docs(registers): [B04-R01] record commit references` | this section |
+
+No push, PR or merge. Statuses preserved: `B-09` open; schema unapproved (`B-04`); guard verification limited to the recorded evidence (single PG 16.13 / Python 3.13.5, no CI); student line-by-line review outstanding.
