@@ -51,7 +51,7 @@ Legend — **D** design, **I** implementation, **V** verification, **Doc** docum
 | B01 | Python/runtime/dependency/test conventions | Proposed | In progress (proposal file) | Not applicable | Pending Kimheang | `backend/B01-runtime-conventions-2026-12-07.md` | Kimheang confirms §4.1 + §4.2 |
 | B02 | Engine + scoped session lifecycle | Proposed (sync) | Implemented (stated files) | **Passed for stated tests** (7/7, PostgreSQL 16.13) | In progress | `backend/B02-db-session-2026-12-07.md`; `evidence-index/2026-12-07-B02-pytest.md` | Module 1 findings `DEF-B02-01…08` recorded 2026-12-08 (§10); `AC-08` claim corrected under `DEC-11`; Kimheang review and student understanding still pending |
 | B03 | Baseline migration + core ORM mapping | Proposed (plan) | **In progress — provisional draft** (11 tables, 3 revisions) | **Passed for stated tests** | Pending Kimheang + `R-08` | `backend/B03-migration-plan-2026-12-07.md` §10 | Module 2 findings `DEF-B03-01…11` and `Q-B03-01…06` recorded 2026-12-08 (§11); Kimheang/`R-08` review pending; rewrite `0001` if identity models move |
-| B04 | Migration/rollback tests | Proposed (matrix) | **In progress — 18 tests** | **Passed for stated tests** | Pending | `evidence-index/2026-12-07-B03-B04-pytest.md` | Extend for non-empty upgrade + concurrency later |
+| B04 | Migration/rollback tests | Proposed (matrix) | **In progress — 18 tests** | **Passed for stated tests** | Pending | `evidence-index/2026-12-07-B03-B04-pytest.md`; `backend/B04-verification-review-2026-12-08.md` | Module 3 findings `DEF-B04-01…07` recorded; guard the destructive fixture before any re-run; coverage extension depends on the schema review |
 | B05 | Repository contracts, domain errors, UoW | Proposed (plan) | Not started | Not run | Plan written | `backend/B05-repository-contracts-2026-12-07.md` | Kimheang review of A02 §4–§11 |
 
 ### C/D/E — schema inputs feeding B03 (design only)
@@ -128,6 +128,7 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/backend/B05-repository-contracts-2026-12-07.md` | ActorContext/Scope, typed domain errors, repository protocols, Unit of Work | 2026-12-07 |
 | `docs/09-implementation/development-logs/2026-12-07-C01-D01-E01-B03-B05-plans.md` | Second-session log (design inputs and plans; no code) | 2026-12-07 |
 | `docs/09-implementation/evidence-index/2026-12-07-B03-B04-pytest.md` | Migrations, drift check, 18 schema tests, defects found and fixed | 2026-12-07 |
+| `docs/09-implementation/backend/B04-verification-review-2026-12-08.md` | Test inventory, per-table coverage, seven verification findings, gaps, planned tests | 2026-12-08 |
 | `docs/09-implementation/development-logs/2026-12-07-B03-B04-draft.md` | Third-session log (provisional schema draft) | 2026-12-07 |
 | `docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md` | Paste-ready review request: A02 contracts, 11-table schema, `R-08` and 10 open questions | 2026-12-07 (still unsent) |
 | `docs/09-implementation/development-logs/2026-12-08-initial-preservation-checkpoint.md` | C9.15 reconciliation, C9.16 checkpoint, commit hashes and exclusions | 2026-12-08 |

@@ -1,0 +1,201 @@
+# B04 — Verification review: migration and constraint test matrix
+
+## 1. Identification
+
+| Field | Value |
+|---|---|
+| Record ID | B04 (verification review) |
+| Title | Review of the executed migration/constraint suite and its coverage |
+| Owner | Un Vongvechika (@Ladychka) |
+| Date | 2026-12-08 (review); suite written 2026-12-07 |
+| Issue / requirement | #50 database, #49 foundation — issue text **UNVERIFIED** (`B-01`) |
+| Phase / week | P4 Week 9 |
+| Status (design) | **Proposed** — the B04 matrix in `B03 §7` is still a proposal |
+| Status (implementation) | **In progress** — 18 tests committed at `4f5ac7a` |
+| Status (verification) | **Passed for the stated tests only** — 25 passed in total on 2026-12-07 against a disposable PostgreSQL 16.13 that was then deleted; **not re-run since** |
+| Branch / commit / PR | `feature/49-backend-foundation`; `4f5ac7a` (tests), `df6a29d` (schema under test); local only |
+| Reviewer | **Pending:** Kimheang (queue/schema semantics); student self-review required |
+
+**Scope.** What the committed suite in `backend/tests/test_migrations.py` (4 tests) and `backend/tests/test_core_schema.py` (14 tests) actually proves, what it does not, and which findings follow.
+**Non-scope.** Changing tests, the schema or the fixtures; re-running the suite; approving the schema.
+
+**Why this record exists.** B04 owned 18 committed tests but had no implementation record of its own — its matrix lives in `B03 §7` and its result in `evidence-index/2026-12-07-B03-B04-pytest.md`. This record is the missing coverage review, not a second copy of either.
+
+---
+
+## 2. Test inventory — what each test actually proves
+
+### 2.1 `tests/test_migrations.py` (4)
+
+| Test | Proves | Depends on |
+|---|---|---|
+| `test_upgrade_from_empty_creates_core_tables` | `alembic upgrade head` on an empty database creates exactly the 11 tables plus `alembic_version` | disposable DB |
+| `test_single_head_and_current_revision` | one head; DB revision equals script head | disposable DB |
+| `test_no_autogenerate_drift` | `alembic check` reports no diff between `Base.metadata` and the DB | disposable DB |
+| `test_downgrade_base_then_upgrade` | `downgrade base` leaves only `alembic_version`; `upgrade head` rebuilds | disposable DB |
+
+### 2.2 `tests/test_core_schema.py` (14, including one 4-case parametrisation)
+
+| Test | Constraint under test | Table |
+|---|---|---|
+| `test_root_document_name_is_unique_case_insensitively` | `uq_documents_root_name` | documents |
+| `test_same_name_allowed_in_different_folders` | `uq_documents_child_name` scoping | documents |
+| `test_email_uniqueness_is_case_insensitive` | `uq_users_email_lower` | users |
+| `test_document_cannot_reference_another_accounts_folder` | composite FK `(folder_id, account_id)` | documents |
+| `test_job_cannot_reference_another_accounts_document` | composite FK `(document_id, account_id)` | ocr_jobs |
+| `test_duplicate_job_intent_is_rejected` | `uq_ocr_jobs_account_id_idempotency_key` | ocr_jobs |
+| `test_document_checks_reject_invalid_values` (4 cases) | `size_positive`, `review_state`, `source`, `storage_key_prefix` | documents |
+| `test_job_checks_reject_invalid_status_and_partial_lease` | `status`, partial `lease_all_or_none` | ocr_jobs |
+| `test_page_number_must_be_positive` | `number_positive` | document_pages |
+| `test_duplicate_page_result_is_rejected` | `uq_page_results_job_id_page_number_attempt_number` | page_results |
+| `test_corrections_are_not_in_this_revision` | scope guard: `corrections`/`extracted_fields` absent | — |
+
+### 2.3 Coverage by table
+
+| Table | Any test? | Comment |
+|---|---|---|
+| `accounts` | **No** | `name_not_blank` untested |
+| `users` | Yes (email) | `oidc_subject` uniqueness, `email_shape`, `disabled` untested |
+| `roles` | **No** | both uniqueness rules untested (`F-B03-03`) |
+| `role_permissions` | **No** | `action` CHECK, PK, CASCADE untested |
+| `memberships` | **No** | `status` CHECK, composite PK, RESTRICT untested |
+| `folders` | **No** | self-parent, both name indexes, cross-account parent untested (`F-B03-07`) |
+| `documents` | Yes | name scoping, four checks; `version`, blank name, `mime_type` untested |
+| `document_pages` | Yes | page number only; CASCADE untested |
+| `ocr_jobs` | Yes | status, partial lease, idempotency; `attempt_range`, claim indexes untested |
+| `ocr_job_attempts` | **No** | attempt uniqueness, positivity, CASCADE untested |
+| `page_results` | Yes | duplicate key only; confidence/duration/attempt positivity untested |
+
+---
+
+## 3. Findings
+
+### DEF-B04-01 — the test fixture is destructive with no guard
+
+| Field | Value |
+|---|---|
+| Classification | **Confirmed code reading** |
+| Impact | `tests/conftest.py:88-95` runs `command.downgrade(alembic_config, "base")` before *and* after every database test. Whatever database `SMARTOCR_TEST_DATABASE_URL` points at loses its schema. A mistyped variable, a copied `.env`, or a teammate pointing it at staging destroys data. Nothing checks that the target is disposable. |
+| Priority | P2 (safety; policy `C6` forbids destructive operations outside local/test) |
+| Affected files | `backend/tests/conftest.py:88-95`; `backend/tests/test_migrations.py:52-56` |
+| Proposed resolution (not implemented) | Refuse to run unless an explicit opt-in is present (for example a database name ending in `_test` **and** `SMARTOCR_ALLOW_DESTRUCTIVE_TESTS=1`); fail with a clear message instead of skipping silently. Decide the exact rule with Kimheang so CI can use it. |
+| Required review | Student (safety) + Kimheang (CI integration, `B-08`) |
+| Planned regression test | `T-B04-26` — fixture aborts on a non-test-looking database URL. **Not written, not run.** |
+| Roadmap task | B04; H01; feeds CI (`B-08`) |
+
+### DEF-B04-02 — `alembic check` cannot detect `CHECK`-constraint drift
+
+| Field | Value |
+|---|---|
+| Classification | **Confirmed tool limitation** (Alembic's autogenerate has no built-in `CHECK` comparison); the practical consequence is reasoned, not demonstrated by an experiment here |
+| Impact | `test_no_autogenerate_drift` passes even if a `CHECK` in the models differs from the one in the migration. All 15 `CHECK` constraints are therefore "hand-synchronised by review only". A green drift test creates false confidence. |
+| Priority | P2 (verification quality) |
+| Affected files | `backend/tests/test_migrations.py:41-47`; every `CheckConstraint` in `0001`–`0003` and the model modules |
+| Proposed resolution (not implemented) | Add a catalog test that reads `pg_constraint` (`contype='c'`) and compares the normalised `pg_get_constraintdef` text with the metadata definitions, or accept manual review and say so in the record. |
+| Required review | Student; Kimheang on whether CI should enforce it |
+| Planned regression test | `T-B04-27` — `CHECK` definition comparison. **Not written, not run.** |
+| Roadmap task | B04; H01 |
+
+### DEF-B04-03 — only full downgrade is exercised
+
+| Field | Value |
+|---|---|
+| Classification | **Confirmed code reading** |
+| Impact | The suite always goes `head → base → head`. It never downgrades one step (`0003 → 0002`) and never upgrades a database that already contains data. A broken intermediate `downgrade()` (for example a wrong drop order or a forgotten index) would not be caught; `test_downgrade_base_then_upgrade` passes because it drops everything at once. |
+| Priority | P3 |
+| Affected files | `backend/tests/test_migrations.py:52-56`; `backend/tests/conftest.py:88-95` |
+| Proposed resolution (not implemented) | Add a stepped downgrade/upgrade test and one test that inserts a row before upgrading the next revision. |
+| Required review | Student |
+| Planned regression test | `T-B04-28` — `head → 0002 → head` and non-empty upgrade. **Not written, not run.** |
+| Roadmap task | B04; G01 |
+
+### DEF-B04-04 — no test asserts a constraint name (ties to `AC-08`)
+
+| Field | Value |
+|---|---|
+| Classification | **Confirmed code reading** |
+| Impact | The naming convention (`base.py:14-20`) is the reason migrations are stable, but no test reads a constraint name. The 2026-12-07 defect "names doubled" was found by a human reading `pg_constraint`, not by a test. `AC-08` is corrected to "design-defined, not verified" in `B02 §2` under `DEC-11`; this finding is the missing test behind that correction. |
+| Priority | P3 |
+| Affected files | `backend/tests/test_core_schema.py`; `backend/app/db/base.py:14-20` |
+| Proposed resolution (not implemented) | Assert a small, stable set of names (`pk_documents`, `fk_documents_folder_id_account_id_folders`, `ck_documents_review_state`, an index name) from `pg_constraint`/`pg_indexes`. |
+| Required review | Student |
+| Planned regression test | `T-B04-29` — constraint-name assertions. **Not written, not run.** |
+| Roadmap task | B04; closes the test half of `DEF-B02-08` |
+
+### DEF-B04-05 — the untested `CHECK`/uniqueness surface is the larger half
+
+| Field | Value |
+|---|---|
+| Classification | **Confirmed code reading** (test inventory vs DDL inventory) |
+| Impact | Untested: `accounts.name_not_blank`; `roles.key_not_blank` plus both uniqueness rules; `role_permissions.action`/`resource_type_not_blank`; `memberships.status`; folder self-parent and both name indexes; `documents.version_positive`, blank name, and the absence of any `mime_type` rule; `ocr_jobs.attempt_range`; `ocr_job_attempts.number_positive` and its unique key; `page_results.confidence_range`, `duration_non_negative`, `attempt_positive`; trashed-name reuse for documents and folders; every `CASCADE`/`RESTRICT` path. `documents.mime_type` and `folders.name` also have **no** content rule beyond non-blank, which is an upload-policy decision (`Q-B04-01`), not a test gap. |
+| Priority | P3 |
+| Affected files | `backend/tests/test_core_schema.py`; all three revisions |
+| Proposed resolution (not implemented) | Add a table-driven negative matrix rather than one function per constraint, so coverage is visible in one place. |
+| Required review | Student |
+| Planned regression test | `T-B04-30` — table-driven constraint matrix. **Not written, not run.** |
+| Roadmap task | B04; H01 |
+
+### DEF-B04-06 — database tests are indistinguishable from unit tests, and skips look green
+
+| Field | Value |
+|---|---|
+| Classification | **Confirmed code reading** |
+| Impact | There is no pytest marker separating DB tests from pure unit tests, so a CI job cannot select "the fast tests" or "the PostgreSQL tests" without path filtering. The no-database run reports `2 passed, 23 skipped` with exit 0; a reader skimming CI output can mistake that for a passing suite. |
+| Priority | P3 |
+| Affected files | `backend/pyproject.toml:26-30`; `backend/tests/conftest.py:28-36` |
+| Proposed resolution (not implemented) | Add a `db` marker and register it in `pyproject.toml`; make CI run the DB job explicitly and fail if it collects zero database tests. |
+| Required review | Kimheang (CI) + student |
+| Planned regression test | `T-B04-31` — collection/selection check (chore-level, not a behavioural test). **Not written, not run.** |
+| Roadmap task | B01/B04; `B-08` |
+
+### DEF-B04-07 — the executed evidence is not reproducible by a teammate
+
+| Field | Value |
+|---|---|
+| Classification | **Integration dependency** |
+| Impact | The 25-pass result came from a disposable cluster created for one session and deleted. No CI job exists, no service container, no clean-venv install was verified. The result is genuine but unauditable without recreating the environment; the thesis must present it as "executed once, locally, on 2026-12-07". |
+| Priority | P2 (evidence quality, not code correctness) |
+| Affected files | `docs/09-implementation/evidence-index/2026-12-07-B03-B04-pytest.md`; `.github/` (no workflow) |
+| Proposed resolution (not implemented) | A GitHub Actions job with a PostgreSQL service container running `pytest` (Kimheang owns CI, `#57`, **UNVERIFIED**). Until then, record the exact commands and versions, which the evidence file already does. |
+| Required review | Kimheang (DevOps) |
+| Planned regression test | Not a test; a CI pipeline. Blocked on `B-08`. |
+| Roadmap task | H01/H02; `B-08` |
+
+---
+
+## 4. Verification gaps (summary)
+
+| Gap | Consequence | Owner |
+|---|---|---|
+| No tenant-isolation test above the FK layer | Repository scoping is unverified because no repository exists (`B05` plan only) | student + Kimheang |
+| No concurrency/claim test (`FOR UPDATE SKIP LOCKED`, stale lease) | Queue design (`D3`) unproven; `DEF-B03-01` untested | student + Kimheang |
+| No migration on non-empty data, no intermediate downgrade | Upgrade-path risk at deployment | student |
+| No CHECK-drift detection | Model/DDL divergence possible while all tests pass | student |
+| No CI, no clean environment | Evidence not reproducible | Kimheang |
+| Only PostgreSQL 16.13; Python 3.13.5 | Version support unproven | student |
+| `mime_type` has no rule at all | Upload policy undecided (`Q-B04-01`) | Kimheang (`C2`) |
+
+**New open question from this module:** `Q-B04-01` — is there an approved MIME/type allow-list, and should it be a DB `CHECK`, an application rule, or both? It is an upload-security decision owned by Kimheang and must not be invented here.
+
+---
+
+## 5. Required reviews and next tests
+
+| Action | Owner | Gate |
+|---|---|---|
+| Guard the destructive fixture (`DEF-B04-01`) | student | before the next test run |
+| Decide what "verified" means for `CHECK` constraints (`DEF-B04-02`) | student + Kimheang | before claiming schema verification |
+| Add the table-driven negative matrix (`DEF-B04-05`) | student | after the schema review |
+| Add the DB marker and a CI job (`DEF-B04-06`, `DEF-B04-07`) | Kimheang | `B-08` |
+| Re-run the suite and record a fresh evidence file | student | after `DEF-B04-01` is fixed |
+
+---
+
+## 6. Learning notes and defense questions (for later study — **not yet answered**)
+
+1. Why does `downgrade base` pass while a one-step downgrade might not? Which object orderings differ?
+2. Why can a test suite be green and still hide a `CHECK`-constraint mismatch?
+3. If you point `SMARTOCR_TEST_DATABASE_URL` at a database with real documents and run the suite, what exactly happens, in order?
+4. Which single test would you add first to make `AC-08` honest?
+5. Explain why "25 passed" in a deleted cluster is weaker evidence than "25 passed" in CI — and why it is still real evidence.
+6. What does `2 passed, 23 skipped` tell a reader who does not know the fixture?
