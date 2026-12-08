@@ -78,7 +78,7 @@
 | Impact | `tests/conftest.py:88-95` runs `command.downgrade(alembic_config, "base")` before *and* after every database test. Whatever database `SMARTOCR_TEST_DATABASE_URL` points at loses its schema. A mistyped variable, a copied `.env`, or a teammate pointing it at staging destroys data. Nothing checks that the target is disposable. |
 | Priority | P2 (safety; policy `C6` forbids destructive operations outside local/test) |
 | Affected files | `backend/tests/conftest.py:88-95`; `backend/tests/test_migrations.py:52-56` |
-| Proposed resolution (not implemented) | Refuse to run unless an explicit opt-in is present (for example a database name ending in `_test` **and** `SMARTOCR_ALLOW_DESTRUCTIVE_TESTS=1`); fail with a clear message instead of skipping silently. Decide the exact rule with Kimheang so CI can use it. |
+| Proposed resolution (not implemented) | **Specification recorded 2026-12-08:** `backend/B04-R01-fixture-safety-spec-2026-12-08.md` — a three-layer guard (explicit `SMARTOCR_TEST_ALLOW_DESTRUCTIVE=yes` opt-in; disposable-name pattern **plus** a protected-name denylist; server-side identity verification: `current_database()`, recovery state, catalog subset of the known draft tables), fail-closed via `pytest.fail`, masked targets, and guarded setup/teardown. **Implementation is student-authored pending `B-09`; this finding stays Open until the specification's §8 evidence exists.** |
 | Required review | Student (safety) + Kimheang (CI integration, `B-08`) |
 | Planned regression test | `T-B04-26` — fixture aborts on a non-test-looking database URL. **Not written, not run.** |
 | Roadmap task | B04; H01; feeds CI (`B-08`) |

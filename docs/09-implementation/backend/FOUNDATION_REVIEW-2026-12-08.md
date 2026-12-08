@@ -84,7 +84,7 @@ Ordered by risk, not by effort. Nothing here may be started before its gate.
 
 | # | Task | Findings | Owner | Gate |
 |---|---|---|---|---|
-| 1 | Guard the destructive test fixture (explicit disposable-DB opt-in) | `DEF-B04-01` | Vongvechika | none — can start now |
+| 1 | Guard the destructive test fixture (explicit disposable-DB opt-in) | `DEF-B04-01` | Vongvechika | **specification recorded** (`B04-R01-fixture-safety-spec-2026-12-08.md`); implementation is student-authored pending `B-09` |
 | 2 | Make `processing` require a lease; add status/timestamp coherence | `DEF-B03-01` | Vongvechika | `D3`/`D04` review |
 | 3 | Decide and, if adopted, enforce one in-flight job per document | `DEF-B03-06` | Kimheang | `Q-B03-01` |
 | 4 | Anchor `page_results` to `document_pages` (FK or service check) | `DEF-B03-07`, `F-B03-08` | Vongvechika | `D5` review |
@@ -123,7 +123,7 @@ These depend on nothing above:
 
 **B04 hardening, slice 1** — inside Vongvechika's ownership, no schema or contract change, no unresolved decision required:
 
-1. `DEF-B04-01`: make `tests/conftest.py` refuse to downgrade a database that is not explicitly declared disposable.
+1. `DEF-B04-01`: make `tests/conftest.py` refuse to downgrade a database that is not explicitly declared disposable. **Specification recorded:** `backend/B04-R01-fixture-safety-spec-2026-12-08.md`; implementation is **student-authored** because `B-09` is still open — the agent reviews the diff against the spec's §12 checklist.
 2. `DEF-B04-04`: add constraint-name assertions (`T-B04-29`) so the corrected `AC-08` becomes testable.
 3. Re-run the suite, record a new evidence file with date, command, environment and result.
 

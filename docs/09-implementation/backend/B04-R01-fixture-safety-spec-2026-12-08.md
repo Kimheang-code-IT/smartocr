@@ -1,0 +1,248 @@
+# B04-R01 — Destructive test-fixture safety: remediation specification
+
+## 1. Identification
+
+| Field | Value |
+|---|---|
+| Record ID | B04-R01 |
+| Title | Prevent destructive migration operations against an unintended database |
+| Owner | Un Vongvechika (@Ladychka) — **implementation is student-authored** |
+| Date | 2026-12-08 (specification) |
+| Remediates | `DEF-B04-01` (`backend/B04-verification-review-2026-12-08.md`); remediation item 1 of `backend/FOUNDATION_REVIEW-2026-12-08.md` §5 |
+| Issue / requirement | #50 database tests — issue text **UNVERIFIED** (`B-01`) |
+| Status (design) | **Proposed** — this specification |
+| Status (implementation) | **Not started** — deliberately: see §2 |
+| Status (verification) | **Not run** — no test has been written or executed for this remediation |
+| Branch / commit / PR | `feature/49-backend-foundation`, local; spec committed under C9, no push |
+| Reviewers | Student self-review mandatory; Kimheang consulted only if CI wiring changes (`B-08`); supervisor for `B-09` |
+
+## 2. Authorization boundary — why this is a specification, not a fix
+
+Checked before writing anything: **`B-09` remains open.** The register records supervisor confirmation as absent; `DEC-08` authorised the existing B01/B02 files and `DEC-09` the existing B03/B04 draft — neither covers **new** test-infrastructure code. The workspace owner's instruction for this slice is therefore:
+
+> provide the implementation guidance and review student-authored changes within the permitted scope rather than autonomously implementing the fix.
+
+So this record is the guidance. The student writes the code; the agent reviews the diff against §12. Nothing in this record may be presented as implemented or verified until the student's work exists and §8's evidence is recorded.
+
+## 3. Current behaviour and hazard map (read from Git, `4f5ac7a`)
+
+`backend/tests/conftest.py` today:
+
+| Line(s) | Operation | Destructive? |
+|---|---|---|
+| `:30-36` | reads `SMARTOCR_TEST_DATABASE_URL`; **skips** if unset | no |
+| `:91` | `command.downgrade(alembic_config, "base")` — **setup**, before every DB test | **yes — drops all 11 tables + `alembic_version`** |
+| `:92` | `command.upgrade(alembic_config, "head")` | yes (creates) |
+| `:98` | `command.downgrade(alembic_config, "base")` — **teardown**, unconditional in `finally` | **yes** |
+| `:56-65` | `_b02_probe` `CREATE TABLE` / `DELETE` | yes (mild) |
+| `:70-71` | `_b02_probe` `DROP TABLE` — unconditional in `finally` | yes (mild) |
+
+Facts from the same inspection:
+
+- The **only** gate today is the variable being non-empty. Whatever database the URL names is wiped, twice per test.
+- No opt-in flag exists; `git grep` shows `SMARTOCR_TEST_DATABASE_URL` is the only test variable; the tracked `.env.example` does not mention it.
+- `alembic_config` (`:79`) always injects the URL programmatically, so `alembic/env.py`'s `DATABASE_URL` fallback is not used by tests. The guard must not disturb that "caller wins" behaviour (`alembic/env.py:24-27`).
+- Evidence procedure (2026-12-07) used a loopback, `initdb -A trust`, disposable cluster. That procedure stays; the guard makes *other* targets impossible.
+
+## 4. Requirements
+
+| ID | Requirement |
+|---|---|
+| R01.1 | **Explicit disposable-test-database authorization.** Destructive runs require a second, deliberate environment variable in addition to the URL. Its value is never committed. |
+| R01.2 | **Identity verification before any destructive operation.** The target's identity is confirmed by reading it from the server (database name, recovery state, catalog contents), not only from the URL string. |
+| R01.3 | **Fail-closed.** A URL set without authorization is a *failure* of the run, never a skip and never a silent pass. Only the "no URL at all" case keeps today's explicit skip. |
+| R01.4 | **Protection against dev/staging/production.** Name pattern + protected-name denylist + catalog check + redirect/recovery detection, layered so no single heuristic is load-bearing. |
+| R01.5 | **No destructive setup or teardown when validation fails.** All validation precedes the first `downgrade`/`upgrade`; teardown is conditional on validation having succeeded in the same fixture instance. |
+| R01.6 | **Credential safety.** No message, log or evidence file may echo the raw URL or password. |
+| R01.7 | **Regression tests** prove every refusal path and the happy path (§7). |
+| R01.8 | **Defined error messages** with a stable reason vocabulary (§6.4). |
+| R01.9 | **Documentation and verification** per §8–§9. |
+
+## 5. Proposed design
+
+### 5.1 One choke point
+
+All validation happens in the session-scoped `database_url` fixture. Every DB consumer (`engine` `:40`, `probe_table` `:49`, `alembic_config` `:75`, `migrated_engine` `:84`) depends on it, so one gate covers every destructive site, including the two `finally` teardowns.
+
+### 5.2 Three independent layers (no single point of trust)
+
+| Layer | Check | Fails with |
+|---|---|---|
+| **L1 — explicit authorization** | `SMARTOCR_TEST_ALLOW_DESTRUCTIVE` present and equal to `yes` (case-insensitive); set only in the local or CI shell, never in any committed file | `authorization_missing` |
+| **L2 — URL/name rules** | URL parses via `sqlalchemy.engine.make_url`; driver is `postgresql` or `postgresql+psycopg2`/`+psycopg`; database name matches the disposable pattern `^[a-z0-9_]+_test(?:_[a-z0-9_]+)?$`; name is not in the protected denylist | `unparsable_url`, `non_postgresql_url`, `database_name_not_disposable`, `database_name_protected` |
+| **L3 — server-side identity** | one read-only connection: `current_database()` equals the URL's database name; `pg_is_in_recovery()` is false; the set of user tables in `public` (minus `alembic_version`, `_b02_probe`) is a subset of the 11 draft tables | `database_redirect_detected`, `standby_database`, `unknown_tables_present` |
+
+A database name containing "test" alone proves nothing — L2 is only one of three layers, and L1 plus L3 must also pass. The pattern is deliberately stricter than "contains test": the historical `smartocr_b02_test`/`smartocr_b03_test` conform; `smartocr_dev_test_copy` would not (it does conform, actually — that is why L1 and L3 exist; the pattern is a floor, not the decision).
+
+### 5.3 Ordering and teardown guard
+
+1. Read URL. Unset → **skip unchanged** (today's documented behaviour, `:31-35`).
+2. L1 → L2 (pure string work, no connection).
+3. Open one read-only connection, run L3, dispose it.
+4. Only then return the URL; `migrated_engine` proceeds to `downgrade/upgrade`.
+5. In `migrated_engine`, set `validated = True` only after step 4 completes; the `finally` teardown (`:96-98`) runs its `downgrade` **only if** `validated` is True, and the same applies to `probe_table`'s `DROP`.
+
+If validation raises, the fixture never yields, so no teardown can run; the explicit flag is still required so that a future reordering cannot reintroduce the hazard.
+
+### 5.4 Failure behaviour
+
+- `pytest.fail(message, pytrace=False)` — the run exits non-zero and the reason is visible in the summary (`addopts = "-ra"`).
+- One log line per refusal with the reason code and the **masked** target.
+- Nothing is created, dropped or truncated; the identity connection issues `SELECT`s only.
+
+## 6. Implementation guidance for the student
+
+*(Guidance, not applied code. Keep the module import-free of application code; it is test infrastructure.)*
+
+### 6.1 New module `backend/tests/db_guard.py`
+
+```python
+@dataclass(frozen=True, slots=True)
+class DisposableTarget:
+    database: str
+    host: str
+    port: int
+    driver: str
+    masked_url: str          # never contains the password
+
+class UnsafeTestDatabaseError(RuntimeError):
+    """reason: str; masked_target: str — message never echoes credentials."""
+
+DISPOSABLE_NAME = re.compile(r"^[a-z0-9_]+_test(?:_[a-z0-9_]+)?$")
+PROTECTED_NAMES = frozenset({
+    "postgres", "template0", "template1",
+    "smartocr", "smartocr_dev", "smartocr_staging", "smartocr_prod", "smartocr_production",
+})
+ALLOWED_TABLES = frozenset({  # the provisional draft, plus suite-owned helpers
+    "accounts", "users", "roles", "role_permissions", "memberships",
+    "folders", "documents", "document_pages",
+    "ocr_jobs", "ocr_job_attempts", "page_results",
+    "alembic_version", "_b02_probe",
+})
+
+def authorize(raw_url: str, allow_flag: str | None) -> DisposableTarget:
+    """L1 + L2. Pure: no connection. Raises UnsafeTestDatabaseError."""
+
+def verify_identity(engine, target: DisposableTarget) -> None:
+    """L3. Read-only queries only. Raises UnsafeTestDatabaseError."""
+```
+
+Notes:
+
+- Build `masked_url` from `make_url(...)` components or `url.render_as_string(hide_password=True)`; never interpolate the raw string.
+- `authorize` must reject `postgresql+asyncpg` (and anything else) with `non_postgresql_url` — this also closes half of `DEF-B02-01` at the test boundary.
+- Give `verify_identity` an injectable catalog reader (`def verify_identity(engine, target, *, catalog=pg_catalog)`) so unit tests can feed a canned table set and the suite stays runnable without a database.
+
+### 6.2 `conftest.py` wiring (changes only)
+
+```python
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    raw = os.environ.get("SMARTOCR_TEST_DATABASE_URL", "").strip()
+    if not raw:
+        pytest.skip("SMARTOCR_TEST_DATABASE_URL is not set; ... (unchanged)")
+    try:
+        target = authorize(raw, os.environ.get("SMARTOCR_TEST_ALLOW_DESTRUCTIVE"))
+        probe = create_db_engine(raw, pool_size=1, max_overflow=0)
+        try:
+            verify_identity(probe, target)
+        finally:
+            probe.dispose()
+    except UnsafeTestDatabaseError as exc:
+        pytest.fail(str(exc), pytrace=False)
+    return raw
+```
+
+- `migrated_engine`: add `validated = False`; set `validated = True` after `upgrade`; `finally:` → `if validated: command.downgrade(...)`. Same pattern for `probe_table`'s `DROP`.
+- Do not touch `alembic/env.py`, revisions, models or app code.
+
+### 6.3 Message contract (exact texts the tests assert)
+
+```
+SMARTOCR_TEST_DATABASE_URL is set but destructive authorization is missing.
+Refusal reason: authorization_missing
+Target: postgresql+psycopg2://***@localhost:5434/smartocr_b03_test
+A test run executes 'alembic downgrade base' before and after every database
+test, which drops every table in the target database.
+Set SMARTOCR_TEST_ALLOW_DESTRUCTIVE=yes ONLY for a disposable database that
+you created for this run and will delete afterwards. No operation was performed.
+```
+
+Reason codes, one per refusal: `authorization_missing`, `unparsable_url`, `non_postgresql_url`, `database_name_not_disposable`, `database_name_protected`, `database_redirect_detected`, `standby_database`, `unknown_tables_present`. Every message ends with `No operation was performed.` and carries the masked target.
+
+### 6.4 Things the implementation must **not** do
+
+- Do not read or echo a password; do not write the URL to a file or log.
+- Do not commit `SMARTOCR_TEST_ALLOW_DESTRUCTIVE=yes` anywhere, including `.env.example` (that file is team-owned; propose the addition to Kimheang separately if desired).
+- Do not change the "URL unset → skip" behaviour.
+- Do not widen the pattern to "contains test" to make a real database pass.
+
+## 7. Required regression tests (`T-B04-26`, split)
+
+All unit cases use `monkeypatch.setenv`/`delenv` and the injected catalog — no database needed; the integration case reuses the existing skip mechanism.
+
+| ID | Case | Type | Expected |
+|---|---|---|---|
+| T-B04-26a | URL set, flag absent | unit | `UnsafeTestDatabaseError('authorization_missing')`; `pytest.fail` when wired |
+| T-B04-26b | URL set, flag `yes`, name `smartocr` | unit | `database_name_protected` (denylist wins even though pattern would reject) |
+| T-B04-26c | flag `yes`, name `mydatabase` | unit | `database_name_not_disposable` |
+| T-B04-26d | `sqlite:///x` and `postgresql+asyncpg://…` with flag `yes` | unit | `non_postgresql_url` |
+| T-B04-26e | URL with password `s3cret` | unit | message contains masked URL; `s3cret` **not** in message |
+| T-B04-26f | injected catalog returns `{"accounts", "orders"}` | unit | `unknown_tables_present` |
+| T-B04-26g | injected identity says `current_database() != target.database` | unit | `database_redirect_detected` |
+| T-B04-26h | injected `pg_is_in_recovery()` true | unit | `standby_database` |
+| T-B04-26i | URL unset | unit | skip preserved (fixture skips before any guard call) |
+| T-B04-26j | conforming disposable DB, both variables set | integration | suite runs; setup downgrades then upgrades; teardown downgrades; a refusal run (variables set, flag unset, separate invocation) fails with `authorization_missing` |
+
+`T-B04-26j`'s refusal demonstration is a **separate pytest invocation** recorded in the evidence file, not a permanent test that mutates session-scoped state.
+
+## 8. Verification and evidence requirements
+
+Executed by the student, recorded by the student, reviewed by the agent:
+
+1. Create a disposable cluster exactly as the 2026-12-07 evidence describes (loopback, `initdb -A trust`, temporary data directory).
+2. Create `smartocr_r01_test`.
+3. **Refusal run:** set `SMARTOCR_TEST_DATABASE_URL` only → `python -m pytest tests/test_migrations.py -q` → expect failures with `authorization_missing`; capture the output; confirm no tables were dropped (the database is untouched).
+4. **Happy run:** set both variables → `python -m pytest -q` → all previous tests plus the new guard tests pass; capture counts and exit status.
+5. Stop and delete the cluster; record cleanup commands.
+6. New evidence file `docs/09-implementation/evidence-index/<date>-B04-R01-pytest.md`: environment, exact commands, actual outputs, the refusal proof, limitations (single PG version, no CI). No passwords.
+7. `DEF-B04-01` stays **Open** in `B04-verification-review-2026-12-08.md` until that evidence exists.
+
+## 9. Documentation updates required by this remediation
+
+| Record | Update |
+|---|---|
+| `backend/B04-verification-review-2026-12-08.md` | `DEF-B04-01` row: point at this spec; status remains Open until §8 evidence exists |
+| `backend/FOUNDATION_REVIEW-2026-12-08.md` | remediation item 1 marked "specified" (not done) |
+| `PROGRESS.md` | B04 row + a remediation-slice table (R01 specified; R02–R05 queued) |
+| `traceability/BLOCKERS_AND_DECISIONS.md` | `B-09` note (spec provided; supervisor confirmation still absent) + Part 3 log |
+| `backend/tests/README.md` | (student, after implementation) how to run DB tests: two variables, disposable-only |
+
+## 10. Acceptance criteria for closing `DEF-B04-01`
+
+| ID | Criterion |
+|---|---|
+| AC-R01-01 | No `downgrade`/`upgrade`/`DROP` executes unless L1+L2+L3 all passed in the same session |
+| AC-R01-02 | URL set without the flag → run fails with `authorization_missing`; nothing modified |
+| AC-R01-03 | Non-conforming or protected name → failure even with the flag |
+| AC-R01-04 | Unknown table, redirect or standby → failure; no partial operations |
+| AC-R01-05 | No message, log or evidence contains a password or raw URL |
+| AC-R01-06 | URL unset → skip preserved, message unchanged |
+| AC-R01-07 | Guard unit tests pass without a database; full suite passes on a disposable cluster |
+| AC-R01-08 | No change to `0001`–`0003`, models, `app/` code, `alembic/env.py` semantics, or public contracts |
+| AC-R01-09 | Evidence file, records and registers updated; commit hash recorded |
+
+## 11. Out of scope for this slice
+
+`B04-R02` (constraint names), `B04-R03` (CHECK drift), `B04-R04` (unit/DB classification), `B04-R05` (fresh verification) — queued behind R01; CI workflow and service-container wiring (Kimheang, `B-08`); `.env.example` changes (team-owned); any schema change; `DEF-B02-01`'s application-side guard (`B-06`).
+
+## 12. Agent review checklist (applied to the student's diff)
+
+1. Gate lives in `database_url`; no other fixture can bypass it.
+2. Validation order: L1 → L2 → connect → L3; nothing destructive before L3.
+3. `validated` flag actually guards both `finally` teardowns.
+4. `make_url` used; masked rendering; grep the diff for the literal URL or password.
+5. Pattern, denylist and table set exactly as specified; no loosening "to make it pass".
+6. Tests assert the reason codes and the `No operation was performed.` line; the password-absence test exists.
+7. Skip path unchanged; no new dependency; no app-code import from `tests/`.
+8. Records updated per §9 before the run is claimed.
