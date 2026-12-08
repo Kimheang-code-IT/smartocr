@@ -49,7 +49,7 @@ Legend — **D** design, **I** implementation, **V** verification, **Doc** docum
 | ID | Task | D | I | V | Doc | Evidence | Next action |
 |---|---|---|---|---|---|---|---|
 | B01 | Python/runtime/dependency/test conventions | Proposed | In progress (proposal file) | Not applicable | Pending Kimheang | `backend/B01-runtime-conventions-2026-12-07.md` | Kimheang confirms §4.1 + §4.2 |
-| B02 | Engine + scoped session lifecycle | Proposed (sync) | Implemented (stated files) | **Passed for stated tests** (7/7, PostgreSQL 16.13) | In progress | `backend/B02-db-session-2026-12-07.md`; `evidence-index/2026-12-07-B02-pytest.md` | Student line-by-line review; Kimheang session review |
+| B02 | Engine + scoped session lifecycle | Proposed (sync) | Implemented (stated files) | **Passed for stated tests** (7/7, PostgreSQL 16.13) | In progress | `backend/B02-db-session-2026-12-07.md`; `evidence-index/2026-12-07-B02-pytest.md` | Module 1 review findings `DEF-B02-01…08` recorded 2026-12-08 (record §10); student answers + Kimheang review pending |
 | B03 | Baseline migration + core ORM mapping | Proposed (plan) | **In progress — provisional draft** (11 tables, 3 revisions) | **Passed for stated tests** | Pending Kimheang + `R-08` | `backend/B03-migration-plan-2026-12-07.md` §10 | Student review; rewrite `0001` if identity models change |
 | B04 | Migration/rollback tests | Proposed (matrix) | **In progress — 18 tests** | **Passed for stated tests** | Pending | `evidence-index/2026-12-07-B03-B04-pytest.md` | Extend for non-empty upgrade + concurrency later |
 | B05 | Repository contracts, domain errors, UoW | Proposed (plan) | Not started | Not run | Plan written | `backend/B05-repository-contracts-2026-12-07.md` | Kimheang review of A02 §4–§11 |
