@@ -1,0 +1,1 @@
+"""SmartOCR backend application package."""

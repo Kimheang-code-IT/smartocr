@@ -1,0 +1,34 @@
+# SmartOCR backend — dependency and tooling conventions (B01, PROPOSED)
+#
+# Status: proposed by Vongvechika on 2026-12-07, pending Kimheang's agreement
+# (B-06). Versions below match the packages observed in the local development
+# environment on 2026-12-07; they are not a team decision.
+#
+# This file declares dependencies and test configuration only. It does not
+# package the application for distribution: the backend is run in place
+# (`uvicorn app.main:app`) and migrated with Alembic.
+
+[project]
+name = "smartocr-backend"
+version = "0.0.0"
+description = "SmartOCR backend (FastAPI modular monolith) — work in progress"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.128,<0.129",
+    "pydantic>=2.11,<3",
+    "pydantic-settings>=2.6,<3",
+    "sqlalchemy>=2.0.46,<2.1",
+    "alembic>=1.18,<2",
+    "psycopg2-binary>=2.9.11,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0,<10",
+]
+
+[tool.pytest.ini_options]
+# `backend/` is the root: tests import `app.*` without installing the project.
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"
