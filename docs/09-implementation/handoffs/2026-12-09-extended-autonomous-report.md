@@ -138,3 +138,5 @@ Read and be able to explain, in this order:
 - Working tree: clean except the intentionally excluded `frontend/.smoke.log`.
 - Shared `smartocr/AGENTS.md`: **unchanged** (`ebe9e5a3…`).
 - **Nothing pushed**, no PR, merge or deployment.
+
+**Addendum (2026-12-09, after this report):** the owner authorized pushing the branch (`DEC-15`). `feature/49-backend-foundation` was pushed to a new remote branch at `6c27998`; this record and the follow-up log are pushed immediately after. Still no PR, merge or deployment, and no other branch was touched. `B-09` and all review gates remain open.

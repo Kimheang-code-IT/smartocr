@@ -18,7 +18,7 @@
 | Item | State on 2026-12-07 |
 |---|---|
 | Repository | `E:/Thesis/SmartOCR/smartocr`, remote `Kimheang-code-IT/smartocr` (private) |
-| Current branch | `feature/49-backend-foundation`, cut from `main@c8487f5`; **locally committed** 2026-12-08 in task-scoped C9 checkpoints `c1d778c`…`e1e1d44` (register update = the commit that follows); no PR, not pushed |
+| Current branch | `feature/49-backend-foundation`, cut from `main@c8487f5`; **pushed to `origin/feature/49-backend-foundation` 2026-12-09** (remote ref verified at `6c27998`, 53 commits ahead of `main`), no PR, no other branch touched |
 | Backend code | **Foundation + provisional schema draft**: `pyproject.toml`, `app/core/config.py`, `app/db/*`, `app/modules/{users,documents,ocr}/models.py`, `alembic/` (3 revisions), `tests/` (25 tests). No API route, repository, worker or storage adapter |
 | CI | **None** (`.github/` has templates only) |
 | PostgreSQL instance | No project instance. Disposable 16.13 clusters verified B02 and B03/B04, then deleted |
@@ -145,6 +145,8 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 
 **Session 18 (2026-12-09 extended autonomous):** dependency decomposition found independently eligible work and it was implemented. **Database verification:** 32 marked tests passed on a disposable PostgreSQL 16 under the B04-R01 guard (dedicated `smartocr_test_runner` role + documented remote opt-in because Docker's address is non-loopback); the first attempt was correctly refused; container removed. **New mechanisms:** bounded pagination (`PageRequest`/`Page`, 8 tests), stored-object integrity + stream closing (`read_object_bytes`/`verify_stored_object`, 8 tests, closes F-INT-03), account scope for object keys (`require_object_key_scope`, +3 tests, F-INT-02 mechanism). **Integration:** +2 tests for tamper detection and cross-account refusal. **Robustness:** 14,000 seed-fixed fuzz/invariant cases, no defects. **Traceability:** `traceability/REQUIREMENT_TRACEABILITY.md` closes the `DEF-06` gap. Full no-DB suite **174 passed + 30 skipped**. Commits `e7fdefa`, `99d698f`, `6f9dff5`, `27843b1` + docs. Not done deliberately: UoW/repository interfaces (B05), search/extraction semantics (D5/D6), R2 adapter (B-11).
 
+**Session 19 (2026-12-09, push):** the owner authorized pushing **only** `feature/49-backend-foundation` (`DEC-15`). Verified remote/branch/tree, then pushed to a **new** remote branch (no force possible), upstream set, remote ref verified equal to local `6c27998` (53 commits ahead of `main`). No PR, merge, deploy or other branch touched. `B-09`, `B-02` and all review gates remain open; the push does not make the code reviewed.
+
 ---
 
 ## 4. Documentation ledger
@@ -208,6 +210,7 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/traceability/REQUIREMENT_TRACEABILITY.md` | FR-01…FR-13 → code/test/status matrix (DEF-06) | 2026-12-09 |
 | `docs/09-implementation/development-logs/2026-12-09-extended-autonomous.md` | Eighteenth-session log | 2026-12-09 |
 | `docs/09-implementation/handoffs/2026-12-09-extended-autonomous-report.md` | Extended-session report and decision queue | 2026-12-09 |
+| `docs/09-implementation/development-logs/2026-12-09-push-feature-branch.md` | Push authorization, checks, result and verification | 2026-12-09 |
 
 `evidence-index/` now holds three **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`, `2026-12-08-B04-R01-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
 
