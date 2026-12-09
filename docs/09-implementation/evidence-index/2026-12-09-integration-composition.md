@@ -86,7 +86,7 @@ Observed: `DocumentTooLarge` raised **after** `bytes_read_before_rejection = 209
 
 | ID | Area | Finding | Severity / impact |
 |---|---|---|---|
-| `F-INT-01` | File parsing / resource cleanup | `stage_document` (and `inspect_stream` when called directly) reads the stream to EOF **before** `max_bytes` is enforced. A caller can force unbounded memory with one oversized upload. Proposed fix: bounded read loop of at most `max_bytes + 1` bytes, reject on overflow, keep the hash==stored-bytes guarantee; add a regression test. | **High for the future upload route**; unreachable from HTTP today (no route), so no live exposure |
+| `F-INT-01` | File parsing / resource cleanup | `stage_document` (and `inspect_stream` when called directly) reads the stream to EOF **before** `max_bytes` is enforced. A caller can force unbounded memory with one oversized upload. Proposed fix: bounded read loop of at most `max_bytes + 1` bytes, reject on overflow, keep the hash==stored-bytes guarantee; add a regression test. | **Closed 2026-12-09 (§8)** — was high for the future upload route; unreachable from HTTP today |
 | `F-INT-02` | Tenant isolation | The storage boundary validates key **format**, not caller **scope**: `parse_object_key` returns whatever account the key names, and the fake stores by full key. Two tenants coexist without collision, but **no denial path exists** here. Isolation must be enforced in B05's service/repository layer; this must not be read as isolation evidence. | Precondition for B05; do not claim isolation |
 | `F-INT-03` | Resource cleanup | `StoragePort.get()` returns an open stream with no context-manager wrapper; callers must close it. The fake's `BytesIO` is safe, a future R2 stream may not be. | Low; fix with the adapter |
 | `F-INT-04` | Data integrity | The sniffed content type is passed to `put`, but the port does not verify it; a future R2 adapter must store/compare the server-sniffed value, not a client claim (M-13). | Medium, deferred to `B-11` |
@@ -124,3 +124,20 @@ Why they differ: `T-D01-04` is one scenario implemented as a parametrised invers
 - No concurrency, lease, crash-recovery or multi-process behaviour was tested.
 - Khmer normalization is **not** evaluated; NFC was applied as a caller choice, not a policy.
 - `B-04`, `B-05`, `B-06`, `B-09`, `B-11` and D1–D9 remain open; nothing here is approved.
+
+---
+
+## 8. Post-remediation verification — F-INT-01 (2026-12-09, session 16)
+
+**Change:** `app/shared/intake.py` gained `read_bounded(...)` (limit enforced during reading, ≤ `max_bytes + 1` consumed, short-read loop, no seek); `stage_document` now reads through it. Full design and boundary matrix: `backend/C04-D01-E01-mechanisms-2026-12-09.md` §12.
+
+| # | Command (cwd `backend/`) | Observed | Exit |
+|---|---|---|---|
+| 1 | `python -m pytest tests/test_bounded_read.py -q` | **9 passed** | 0 |
+| 2 | `python -m pytest tests/test_upload_saga.py tests/test_intake.py tests/test_mechanism_integration.py -q` | **28 passed** (no regression) | 0 |
+| 3 | `python -m pytest -q` | **149 passed, 30 skipped** (179 collected; DB skips unchanged) | 0 |
+| 4 | instrumented reproduction: 2,097,160-byte payload, 1,024-byte limit | rejected after **1,025 bytes consumed** (previous run: 2,097,160) | 0 |
+
+Boundary results recorded in the mechanism record §12.3: empty→0 bytes/`EmptyDocument`; 50 B→50; 64 B at a 64 B limit→64 (EOF probe consumes nothing); 65 B at 64→65/`DocumentTooLarge`; non-seekable accepted; 7-byte short chunks accepted with exact SHA-256; oversize leaves storage untouched and never reaches the commit callback.
+
+**F-INT-03 disposition:** precise eligible remediation identified (a `read_object_bytes(storage, key)` helper with `try/finally close()`, or `contextlib.closing` at call sites — additive, no `StoragePort` change) and deliberately **left open**: no production caller exists, so adding it now would be a speculative interface.
