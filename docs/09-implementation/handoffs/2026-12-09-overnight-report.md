@@ -13,8 +13,8 @@
 | Item | Value |
 |---|---|
 | Starting checkpoint | `538f149` on `feature/49-backend-foundation` |
-| Ending checkpoint | the docs commit containing this report, plus the follow-up register commit that records its hash |
-| New commits | `529bb2c`, `d1b7aab`, `f8857e0`, plus this session's docs commit(s) |
+| Ending checkpoint | `e97cfb1` (review/report docs) plus the follow-up register commit that records these hashes |
+| New commits | `529bb2c`, `d1b7aab`, `f8857e0`, `e97cfb1`, plus the register commit |
 | Overall progress | mechanism review completed; 4 real defects fixed with regression tests; no new interfaces or scope |
 | Verification | **153 passed, 30 skipped** (183 collected; DB tests skipped — no database) |
 | Main unresolved issue | every integration gate is still owned by Kimheang/supervisor: `B-02`, `B-04`, `B-05`, `B-06`, `B-09`, `B-11` |

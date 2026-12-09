@@ -36,3 +36,7 @@ Two `git add`/`git commit` calls ran concurrently; the first commit (`d1b7aab`) 
 ## Next step
 
 See `handoffs/2026-12-09-overnight-report.md` §F (decision queue) and §H (priorities). The next implementation work needs Kimheang's reply (`B-05`/`B-04`/`R-08`/`B-06`) or supervisor authorization (`B-09`).
+
+## Commits
+
+`529bb2c` (intake fix), `d1b7aab` (lifecycle + results fixes), `f8857e0` (PDF window test), `e97cfb1` (review/log/report/registers), plus the follow-up register commit recording these hashes.
