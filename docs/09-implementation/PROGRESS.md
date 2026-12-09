@@ -143,6 +143,8 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 
 **Session 17 (2026-12-09 overnight, autonomous `DEC-14`):** the mechanism review was executed as probing and produced four genuine defects, all fixed with regression tests: `F-REV-01` `inspect_stream` treated a `None` read as EOF (silent truncated hash) — `529bb2c`; `F-REV-02` `retry_backoff_seconds` overflowed for huge attempts — `d1b7aab`; `F-REV-03` the two `processing→queued` rows were not distinguishable, so lease-expiry callers got the retry guard — `d1b7aab` (optional `trigger`); `F-REV-04` non-`str` `raw_text` raised `AttributeError` — `d1b7aab`. A PDF-window boundary test was added (`f8857e0`). Full no-DB suite **153 passed + 30 skipped** (183 collected; DB tests skipped, no database contacted). Review record `backend/MECHANISM_REVIEW-2026-12-09.md`; report `handoffs/2026-12-09-overnight-report.md`. No push/PR/merge; `B-09` and all blockers unchanged. Process note: `d1b7aab` bundles the lifecycle and results fixes because two commit commands raced; no history rewritten.
 
+**Session 18 (2026-12-09 extended autonomous):** dependency decomposition found independently eligible work and it was implemented. **Database verification:** 32 marked tests passed on a disposable PostgreSQL 16 under the B04-R01 guard (dedicated `smartocr_test_runner` role + documented remote opt-in because Docker's address is non-loopback); the first attempt was correctly refused; container removed. **New mechanisms:** bounded pagination (`PageRequest`/`Page`, 8 tests), stored-object integrity + stream closing (`read_object_bytes`/`verify_stored_object`, 8 tests, closes F-INT-03), account scope for object keys (`require_object_key_scope`, +3 tests, F-INT-02 mechanism). **Integration:** +2 tests for tamper detection and cross-account refusal. **Robustness:** 14,000 seed-fixed fuzz/invariant cases, no defects. **Traceability:** `traceability/REQUIREMENT_TRACEABILITY.md` closes the `DEF-06` gap. Full no-DB suite **174 passed + 30 skipped**. Commits `e7fdefa`, `99d698f`, `6f9dff5`, `27843b1` + docs. Not done deliberately: UoW/repository interfaces (B05), search/extraction semantics (D5/D6), R2 adapter (B-11).
+
 ---
 
 ## 4. Documentation ledger
@@ -202,6 +204,10 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/backend/MECHANISM_REVIEW-2026-12-09.md` | Seven-module review, `F-REV-01…04` defects and fixes, defense questions | 2026-12-09 |
 | `docs/09-implementation/development-logs/2026-12-09-overnight-autonomous.md` | Seventeenth-session log (overnight) | 2026-12-09 |
 | `docs/09-implementation/handoffs/2026-12-09-overnight-report.md` | Morning report A–H and prioritised decision queue | 2026-12-09 |
+| `docs/09-implementation/evidence-index/2026-12-09-db-suite-and-mechanisms.md` | DB suite on disposable PG 16, fuzz probes, new-mechanism tests | 2026-12-09 |
+| `docs/09-implementation/traceability/REQUIREMENT_TRACEABILITY.md` | FR-01…FR-13 → code/test/status matrix (DEF-06) | 2026-12-09 |
+| `docs/09-implementation/development-logs/2026-12-09-extended-autonomous.md` | Eighteenth-session log | 2026-12-09 |
+| `docs/09-implementation/handoffs/2026-12-09-extended-autonomous-report.md` | Extended-session report and decision queue | 2026-12-09 |
 
 `evidence-index/` now holds three **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`, `2026-12-08-B04-R01-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
 
