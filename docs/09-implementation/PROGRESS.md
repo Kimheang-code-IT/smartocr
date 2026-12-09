@@ -110,6 +110,10 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 
 **Session-start re-check (2026-12-08, read-only, nothing executed):** branch, remote, tree and blocker state are unchanged from 2026-12-07 — `gh` still absent (`B-01`), `origin/develop...main` still `0  5` (`B-02`), `feature/49-backend-foundation` still uncommitted with no PR. The 25-test result above is 2026-12-07 evidence and was **not** re-run today. One untracked leftover was noticed: `frontend/.smoke.log` (from the 2026-12-04 runtime verification) — it is not git-ignored and must not be committed.
 
+> **Superseded later the same day.** The C9.15/C9.16 checkpoint and sessions 7–11 (§5–§7) committed this work and re-ran the suite; the paragraph above records only the morning state and must not be read as current.
+
+**Session-start re-check (2026-12-09, read-only, nothing executed):** `HEAD` = `09fccc8` (`docs(handoffs): [B05] record that the Kimheang review request was sent`), branch `feature/49-backend-foundation`, 27 commits ahead of `main`, 0 behind; no upstream, no PR; working tree clean except the untouched `frontend/.smoke.log`; `origin/develop...main` still `0  5` (`B-02` open); `gh` still absent (`B-01` open); shared `smartocr/AGENTS.md` hash still `1EF5268B…CBCDA1B2` (unchanged). **No test executed today** — the latest executed evidence remains `evidence-index/2026-12-08-B04-T28-pytest.md` (3 passed; 67 full-suite). B03/B04/B05 remain behind `B-04`/`B-05`/`R-08`/`B-09`; the Kimheang reply sent 2026-12-08 16:02 is the only thing that opens the next implementation slice.
+
 ---
 
 ## 4. Documentation ledger
