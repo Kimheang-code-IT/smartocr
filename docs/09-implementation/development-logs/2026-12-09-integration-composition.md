@@ -52,6 +52,13 @@ The database-free functional path **is** exercisable end to end at the mechanism
 
 One integration assertion was wrong (`completed` *is* reachable from `processing`). The test was corrected; the production code was not touched. Recorded rather than hidden.
 
+## Commits
+
+| Order | Commit | Scope |
+|---|---|---|
+| 1 | `e5cbde6` | `test(ocr): [C04/D01/E01] add isolated mechanism composition tests` — test module + `tests/README.md` |
+| 2 | `a591181` | `docs(implementation): [C04/D01/E01] record composition evidence and findings` — evidence, this log, mechanism record §11, registers |
+
 ## AI assistance
 
 The integration test, the probe and this record were produced with AI assistance under `DEC-14`. `B-09` remains open: no supervisor approval exists, and the student's line-by-line review is still required and not yet claimed.
