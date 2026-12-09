@@ -10,6 +10,10 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_constraint_catalog.py` | B04-R02/R03: constraint names + naming convention; CHECK inventory + drift (**db**) |
 | `test_migration_steps.py` | B04 `T-B04-28` (`DEF-B04-03`): one-step downgrade/re-upgrade with catalog fingerprint per revision; non-empty upgrade/downgrade (**db**) |
 | `test_db_guard.py` | B04-R01 disposable-database guard — runs **without any database** (unit) |
+| `test_storage_keys.py` | C03 mechanism: object-key build/parse/validate, traversal defence, canonical UUID segments (unit) |
+| `test_storage_port.py` | C02 mechanism: `StoragePort` contract via the in-memory fake — missing-object semantics, idempotent delete, outage injection (unit) |
+| `test_intake.py` | C01-I2/I3/I4 mechanism: sha256/size accounting, signature sniffing, caller-supplied policy enforcement (unit) |
+| `test_imaging.py` | stdlib PNG/JPEG dimension parsing for OCR preprocessing (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
