@@ -58,3 +58,10 @@ AI-assisted implementation and tests under `DEC-14`, recorded as such. `B-09` re
 ## Next step
 
 No further mechanism task is eligible without an unblocked dependency. Remaining candidates and why they stop: F-INT-03 (no caller), F-INT-04 (R2, `B-11`), F-INT-02/B05 (review), F-INT-06/C06 (retention policy), DB/worker tasks (`B-04`/`B-05`/`B-06`/`B-09`). The session stops here.
+
+## Commits
+
+| Order | Commit | Scope |
+|---|---|---|
+| 1 | `afeb571` | `fix(intake): [C04] enforce max_bytes while reading (F-INT-01)` — intake/upload changes, 9 tests, tests README |
+| 2 | `2ddaa6f` | `docs(implementation): [C04] record F-INT-01 remediation and F-INT-03 disposition` — evidence, record §12, registers, this log |
