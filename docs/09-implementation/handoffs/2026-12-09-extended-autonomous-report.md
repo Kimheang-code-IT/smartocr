@@ -79,6 +79,8 @@ Full evidence: `evidence-index/2026-12-09-db-suite-and-mechanisms.md`.
 
 No question above was answered by this session.
 
+**Status 2026-12-09 (later):** the owner accepted the recommended internal shapes for Q-04, Q-05 and Q-06 under `DEC-16` — internal mechanisms only. The public pagination/response contract, schema and storage contract remain with Kimheang (`B-05`/`B-04`), and Q-01/Q-02/Q-03/Q-07/Q-08 are unchanged.
+
 ---
 
 ## Remaining development opportunities

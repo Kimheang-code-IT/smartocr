@@ -147,6 +147,8 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 
 **Session 19 (2026-12-09, push):** the owner authorized pushing **only** `feature/49-backend-foundation` (`DEC-15`). Verified remote/branch/tree, then pushed to a **new** remote branch (no force possible), upstream set, remote ref verified equal to local `6c27998` (53 commits ahead of `main`). No PR, merge, deploy or other branch touched. `B-09`, `B-02` and all review gates remain open; the push does not make the code reviewed.
 
+**Session 20 (2026-12-09, acceptance + conflict check):** the owner accepted the recommended internal mechanism shapes (`DEC-16`: pagination, integrity API, scope error; internal only). Verified there is nothing to resolve: local `194c566` equals upstream, and both `origin/main` and `origin/develop` are ancestors of the branch, so a future PR to `develop` fast-forwards without conflict. No shared branch was modified and no PR was created.
+
 ---
 
 ## 4. Documentation ledger
