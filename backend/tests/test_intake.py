@@ -104,6 +104,15 @@ def test_weak_bmp_signature_is_a_recorded_limitation() -> None:
     assert sniff_content_type(b"BM hello, I am actually plain text") == "image/bmp"
 
 
+def test_pdf_header_must_fit_inside_the_1024_byte_window() -> None:
+    """The PDF header is searched for, but its five bytes must fit inside the window."""
+    fits = b"j" * 1019 + b"%PDF-1.7\n"  # starts at 1019; bytes occupy 1019..1023
+    assert sniff_content_type(fits[:1024]) == "application/pdf"
+
+    outside = b"j" * 1020 + b"%PDF-1.7\n"  # only four header bytes fit before 1024
+    assert sniff_content_type(outside[:1024]) is None
+
+
 class _NoneReadStream:
     """A non-blocking-style stream: ``read`` returns ``None`` instead of bytes."""
 
