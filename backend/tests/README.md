@@ -66,5 +66,7 @@ Refusals fail closed with a reason code and a masked target (credentials are
 never echoed). If a check fails for your environment, do not widen a pattern
 or "repair" a marker — the refusal is the guard working as specified.
 
-Evidence of executed runs: `docs/09-implementation/evidence-index/` (latest:
-`2026-12-08-B04-T28-pytest.md`: 67 passed).
+Evidence of executed runs: `docs/09-implementation/evidence-index/` (latest unit run:
+`2026-12-09-C02-C03-unit-pytest.md` — 53 new unit tests, no-database full run
+90 passed + 30 skipped; latest database run remains `2026-12-08-B04-T28-pytest.md`:
+67 passed).

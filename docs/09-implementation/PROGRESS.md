@@ -25,7 +25,7 @@
 | Last completed task | A01–A05 (drafts); **B01/B02**; **C01/D01/E01 inputs + B03/B05 plans**; **B03/B04 provisional draft** (2026-12-07); **three-module technical review** (2026-12-08, findings only) |
 | Phase A (A01–A05) | Complete as drafts; all five await teammate review |
 | Phase B | **B01 Proposed**; **B02 implemented + tested**; **B03 implemented as unapproved provisional draft + tested**; **B04 test matrix implemented (18 tests)**; **B05 plan only** |
-| Next startable | **2026-12-08 update:** the Kimheang review request was **sent by the owner 2026-12-08 16:02** (handoff §0.1/§0.4) — **awaiting his reply**; B05 stays blocked on `R-08`/`B-05`/`B-04`. Previously: the **Kimheang review request** (A02 contracts + 11-table schema) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review |
+| Next startable | **2026-12-08 update:** the Kimheang review request was **sent by the owner 2026-12-08 16:02** (handoff §0.1/§0.4) — **awaiting his reply**; B05 stays blocked on `R-08`/`B-05`/`B-04`. Previously: the **Kimheang review request** (A02 contracts + 11-table schema) and, behind the schema review, the `DEF-B04-05` constraint negative matrix. B04 remediation R01–R05 are implemented + verified; merge still requires review. **2026-12-09 update (`DEC-14`):** execution switched to dependency-based parallel development; the **C02/C03 mechanism slice** (storage port + fake, object keys, intake inspection, image-header parsing) is implemented and unit-verified — 53 new unit tests, feat commit `68d2a6c`; next eligible mechanism slices are selected against that slice record's non-scope list. B05 still waits on the reply |
 | Release blockers | `B-02` branch base divergence; `B-04` unapproved schema; `B-05` A02 unreviewed; `B-06` conventions; `B-09` supervisor sign-off (student go-aheads recorded only) |
 
 ---
@@ -75,7 +75,16 @@ No slice may change revisions `0001`–`0003`, the ORM models, public contracts 
 | D01 | Job-state contract + UI mapping | Proposed | Not applicable | Not run | same §3 | Kimheang confirm mapping + D3 |
 | E01 | Page indexing / raw vs normalized / schema version | Proposed | Not applicable | Not run | same §4 | D5 discussion; Unicode policy needs real samples |
 
-Every task from **B05** through **I04** remains **not started** (B05 has a plan only). No API route, repository, worker, storage adapter or export feed exists. B03/B04 code is a provisional draft, preserved in local checkpoint commits but not an approved schema. Do not infer progress from the roadmap's unchecked boxes: they are unchecked because nothing was built.
+#### C — mechanism slice started 2026-12-09 (`DEC-14`: dependency-based parallel development)
+
+| ID | Task | D | I | V | Doc | Evidence | Next action |
+|---|---|---|---|---|---|---|---|
+| C02 (partial) | `StoragePort` protocol + in-memory fake (C02.01/.03/.05); presign (Q12) and staging keys (Q4) deliberately absent | Proposed (A02 §8 draft) | **In progress — provisional mechanism, AI-assisted** (`DEC-14`; `B-09` open) | **Passed for stated unit tests** (2026-12-09) | Pending Kimheang (`B-05`) | `backend/C02-C03-storage-intake-utilities-2026-12-09.md`; `evidence-index/2026-12-09-C02-C03-unit-pytest.md` | A02 §8 review; concrete R2 adapter needs `B-11`; `F-C02-01`/`F-C02-02` queued |
+| C03 (mechanism) | Object-key build/parse/validate with traversal defence (C03.01–.05) | Proposed (schema-draft CHECK shape; `F-C02-01` mismatch raised, not resolved) | **In progress — provisional mechanism, AI-assisted** | **Passed for stated unit tests** (2026-12-09) | Pending Kimheang | same | Key-shape reconciliation in review; C03.06 completes when presigned URLs exist (Q12) |
+| C01 (mechanism) | Intake inspection: sniff/sha256/size + caller-supplied policy only (C01-I2/I3/I4) | Proposed | **In progress — provisional mechanism, AI-assisted** | **Passed for stated unit tests** (2026-12-09) | Pending | same | Consumed by the C04 saga after review |
+| Preprocessing slice | stdlib PNG/JPEG dimension parsing (feeds `document_pages`; PDF pages/DPI stay out — `B-06`, `D05.02`) | Proposed | **In progress — provisional mechanism, AI-assisted** | **Passed for stated unit tests** (2026-12-09) | Pending | same | PDF pages/DPI wait on dependency approval + Kimheang coordination |
+
+Every task from **B05** through **I04** remains **not started except the C02/C03 mechanism slice above** (2026-12-09, provisional and unreviewed). B05 has a plan only. No API route, repository, worker, concrete storage adapter or export feed exists. B03/B04 code is a provisional draft, preserved in local checkpoint commits but not an approved schema. Do not infer progress from the roadmap's unchecked boxes: they are unchecked because nothing else was built.
 
 | Gate | Blocking dependencies |
 |---|---|
@@ -113,6 +122,8 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 > **Superseded later the same day.** The C9.15/C9.16 checkpoint and sessions 7–11 (§5–§7) committed this work and re-ran the suite; the paragraph above records only the morning state and must not be read as current.
 
 **Session-start re-check (2026-12-09, read-only, nothing executed):** `HEAD` = `09fccc8` (`docs(handoffs): [B05] record that the Kimheang review request was sent`), branch `feature/49-backend-foundation`, 27 commits ahead of `main`, 0 behind; no upstream, no PR; working tree clean except the untouched `frontend/.smoke.log`; `origin/develop...main` still `0  5` (`B-02` open); `gh` still absent (`B-01` open); shared `smartocr/AGENTS.md` hash still `1EF5268B…CBCDA1B2` (unchanged). **No test executed today** — the latest executed evidence remains `evidence-index/2026-12-08-B04-T28-pytest.md` (3 passed; 67 full-suite). B03/B04/B05 remain behind `B-04`/`B-05`/`R-08`/`B-09`; the Kimheang reply sent 2026-12-08 16:02 is the only thing that opens the next implementation slice.
+
+**Session 13 (2026-12-09, `DEC-14` — parallel-strategy switch):** the owner directed dependency-based parallel development, preferring independent functional work over more hardening or planning documents; the previous "reply is the only opener" reading is superseded for eligibility *classification*, while every review gate stays open. The **C02/C03 mechanism slice** was planned first (`backend/C02-C03-storage-intake-utilities-2026-12-09.md`), implemented (`app/shared/storage/{port,memory,keys}.py`, `app/shared/intake.py`, `app/shared/imaging.py`, package inits; feat commit `68d2a6c`) and unit-verified: new modules **53 passed** (one test-design defect found by the first run and fixed — a digit-only UUID made the uppercase-canonical case a no-op; the utility was correct and unchanged); full suite without env **90 passed + 30 skipped** (skip message unchanged); `-m "not db"` **88 passed**. The database suite was deliberately not re-run (no schema/migration change; latest DB evidence remains 2026-12-08). Findings `F-C02-01` (A02 §8 key prefix vs the implemented B03 CHECK) and `F-C02-02` (delete bool meaning) were raised for the pending review, not resolved. `B-04`/`B-05`/`B-06`/`B-09`/`B-11` unchanged (open).
 
 ---
 
@@ -161,6 +172,9 @@ Not verified: GitHub issue/PR contents, live Eraser ERD, clean-venv install, Pyt
 | `docs/09-implementation/development-logs/2026-12-08-B04-T28-and-review-request.md` | Tenth-session log: T-B04-28, review-request finalization and channel status, Phase 3 eligibility check | 2026-12-08 |
 | `docs/09-implementation/handoffs/2026-12-07-Kimheang-schema-review-request.md` | Finalized 2026-12-08: §0 status log + paste-ready message; questions 23–25; §5 refreshed | 2026-12-08 |
 | `docs/09-implementation/development-logs/2026-12-08-B04-R02-R05-implementation.md` | Ninth-session log: R02–R05 implementation, defects found/fixed, executed runs, corrections to earlier records | 2026-12-08 |
+| `docs/09-implementation/backend/C02-C03-storage-intake-utilities-2026-12-09.md` | C02/C03 mechanism-slice record: plan-first scope, design, findings `F-C02-01/02`, executed test matrix | 2026-12-09 |
+| `docs/09-implementation/evidence-index/2026-12-09-C02-C03-unit-pytest.md` | Unit verification: 53 new tests; no-database full run 90 passed + 30 skipped; DB suite not re-run (no schema change) | 2026-12-09 |
+| `docs/09-implementation/development-logs/2026-12-09-storage-intake-utilities.md` | Thirteenth-session log: parallel-strategy switch, slice implementation and verification | 2026-12-09 |
 
 `evidence-index/` now holds three **test-run** records (`2026-12-07-B02-pytest.md`, `2026-12-07-B03-B04-pytest.md`, `2026-12-08-B04-R01-pytest.md`) alongside the earlier **observation** records (`2026-12-03-A01-state-verification.md`, `2026-12-04-runtime-verification.md`). Do not treat the two kinds as interchangeable.
 
