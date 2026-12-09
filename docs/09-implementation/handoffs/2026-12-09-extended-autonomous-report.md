@@ -12,7 +12,7 @@
 | Item | Value |
 |---|---|
 | Starting HEAD | `415368a` |
-| Ending HEAD | the docs commit containing this report, plus the follow-up register commit |
+| Ending HEAD | `441ec92` (docs) plus the follow-up register commit |
 | Duration | ~50 minutes of execution (21:55 → 22:45 local) |
 | Main accomplishment | first real database verification of the provisional schema (32 tests), plus three independent mechanisms and a requirement traceability matrix |
 | Overall position | storage/intake/job/result **mechanisms** are solid and verified locally; **no feature is end-to-end**; B05, B04, B06, B09, B11 still gate integration |

@@ -43,3 +43,14 @@ No schema, migration, route, contract, dependency or policy value changed. No da
 ## 5. Next
 
 See `handoffs/2026-12-09-extended-autonomous-report.md` §"Remaining opportunities". The next functional step still requires Kimheang's reply or supervisor authorization.
+
+## 6. Commits
+
+| Commit | Contents |
+|---|---|
+| `e7fdefa` | pagination module + 8 tests |
+| `99d698f` | integrity module + 8 tests (closes F-INT-03) |
+| `6f9dff5` | key-scope helper + 3 tests |
+| `27843b1` | 2 integration tests |
+| `441ec92` | evidence, traceability, log, report, registers |
+| follow-up | this hash record |
