@@ -24,9 +24,11 @@ successful ``put`` and the commit, an orphan object exists that only the
 C06 reconciliation (blocked on the retention-policy review) can discover.
 The obligation value below covers only the "commit failed AND the
 compensating delete failed" case. Also note: this mechanism buffers the
-payload in memory (bounded by the caller's ``max_bytes``) so the hash and
-the stored bytes are provably the same bytes; a streaming variant is an
-upload-path decision (A02 Q4) and is not invented here.
+payload in memory, but the buffer is bounded **while reading** by the
+caller's ``max_bytes`` (F-INT-01: at most ``max_bytes + 1`` bytes are
+consumed), so the hash and the stored bytes are provably the same bytes; a
+streaming variant is an upload-path decision (A02 Q4) and is not invented
+here.
 
 Status: provisional mechanism code, AI-assisted under `DEC-14`; unreviewed;
 `B-04`/`B-05`/`B-11` open.
@@ -40,7 +42,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import BinaryIO, TypeVar
 
-from app.shared.intake import InspectedContent, inspect_stream, validate_intake
+from app.shared.intake import InspectedContent, inspect_stream, read_bounded, validate_intake
 from app.shared.storage.keys import build_document_key
 from app.shared.storage.port import StorageError, StoragePort
 
@@ -111,10 +113,12 @@ def stage_document(
     and size cover exactly the bytes staged (C01-I3), and the key is the
     opaque account-prefixed document key (C03) — no staging prefix is
     invented (A02 Q4 is open).
+
+    The size limit is enforced while reading (F-INT-01): at most
+    ``max_bytes + 1`` bytes are consumed, so an oversized stream is rejected
+    before it can be fully buffered, hashed, stored or committed.
     """
-    payload = stream.read()
-    if not isinstance(payload, bytes):
-        payload = bytes(payload)
+    payload = read_bounded(stream, max_bytes=max_bytes)
     content = inspect_stream(io.BytesIO(payload))
     # C04: reject BEFORE any storage write; policy comes from the caller.
     validate_intake(content, allowed_mime_types=allowed_mime_types, max_bytes=max_bytes)

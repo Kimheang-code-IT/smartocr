@@ -107,6 +107,11 @@ def inspect_stream(stream: BinaryIO, *, chunk_size: int = 65536) -> InspectedCon
 
     The stream is read to EOF and is NOT rewound; the caller owns its
     lifecycle. C01-I3: the hash is over exactly the bytes that were stored.
+
+    This function has no size limit by design: it is the inspection primitive
+    for content the caller already bounds. Untrusted upload streams must go
+    through :func:`read_bounded` first (F-INT-01), otherwise an oversized
+    stream is buffered before any policy can reject it.
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
@@ -128,6 +133,55 @@ def inspect_stream(stream: BinaryIO, *, chunk_size: int = 65536) -> InspectedCon
         content_sha256=digest.hexdigest(),
         detected_mime_type=sniff_content_type(bytes(window)),
     )
+
+
+def read_bounded(
+    stream: BinaryIO,
+    *,
+    max_bytes: int,
+    chunk_size: int = 65536,
+) -> bytes:
+    """Read an untrusted stream, refusing to exceed ``max_bytes`` (F-INT-01).
+
+    The limit is enforced **while reading**, not after: at most
+    ``max_bytes + 1`` bytes are consumed from a conforming stream, so an
+    oversized upload can never be buffered in full. Short reads are handled
+    by looping; the stream is never rewound, so non-seekable streams work.
+    ``max_bytes`` is the caller's policy (A02 Q3) and has no default.
+
+    Raises :class:`DocumentTooLarge` as soon as more than ``max_bytes`` have
+    been read. The returned bytes for an accepted stream are complete and
+    identical to what was read, so hashing/accounting downstream stays exact.
+
+    A stream that returns ``None`` (possible only in non-blocking mode, which
+    this mechanism does not support) raises ``ValueError`` rather than being
+    silently treated as EOF.
+    """
+    if max_bytes <= 0:
+        raise ValueError("max_bytes must be positive")
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+
+    chunks: list[bytes] = []
+    total = 0
+    while total <= max_bytes:
+        # Ask for one byte past the limit only when the limit is reached, so
+        # the oversized case stops at exactly max_bytes + 1 consumed bytes.
+        want = min(chunk_size, max_bytes + 1 - total)
+        chunk = stream.read(want)
+        if chunk is None:
+            raise ValueError("stream returned None; non-blocking streams are not supported")
+        if not chunk:
+            break
+        if not isinstance(chunk, bytes):
+            chunk = bytes(chunk)
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > max_bytes:
+            raise DocumentTooLarge(
+                f"document exceeds the caller-supplied maximum of {max_bytes} bytes"
+            )
+    return b"".join(chunks)
 
 
 def validate_intake(
