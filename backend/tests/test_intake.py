@@ -102,3 +102,16 @@ def test_policy_arguments_are_required_and_allowed_content_passes() -> None:
 def test_weak_bmp_signature_is_a_recorded_limitation() -> None:
     """T-C01-05: two-byte 'BM' can match text — the limitation is explicit, not hidden."""
     assert sniff_content_type(b"BM hello, I am actually plain text") == "image/bmp"
+
+
+class _NoneReadStream:
+    """A non-blocking-style stream: ``read`` returns ``None`` instead of bytes."""
+
+    def read(self, n: int = -1) -> None:  # type: ignore[override]
+        return None
+
+
+def test_inspect_stream_rejects_none_read_instead_of_truncating() -> None:
+    """Review fix: a ``None`` read must not be mistaken for EOF (would hash a truncated doc)."""
+    with pytest.raises(ValueError, match="stream returned None"):
+        inspect_stream(_NoneReadStream())

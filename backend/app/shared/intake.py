@@ -112,6 +112,10 @@ def inspect_stream(stream: BinaryIO, *, chunk_size: int = 65536) -> InspectedCon
     for content the caller already bounds. Untrusted upload streams must go
     through :func:`read_bounded` first (F-INT-01), otherwise an oversized
     stream is buffered before any policy can reject it.
+
+    A stream that returns ``None`` (non-blocking mode, unsupported here) is
+    rejected with ``ValueError`` rather than treated as EOF, because treating
+    it as EOF would silently hash a truncated document.
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
@@ -120,6 +124,8 @@ def inspect_stream(stream: BinaryIO, *, chunk_size: int = 65536) -> InspectedCon
     window = bytearray()
     while True:
         chunk = stream.read(chunk_size)
+        if chunk is None:
+            raise ValueError("stream returned None; non-blocking streams are not supported")
         if not chunk:
             break
         if not isinstance(chunk, bytes):
