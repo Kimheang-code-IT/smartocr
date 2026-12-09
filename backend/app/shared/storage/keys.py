@@ -30,6 +30,16 @@ class InvalidObjectKey(ValueError):
     """A key did not match the document-key format (reason in the message)."""
 
 
+class ObjectKeyScopeError(ValueError):
+    """The key is well-formed but names a different account than the caller.
+
+    Defense in depth for F-INT-02: parsing proves the key's *shape*, not that
+    the caller may touch it. Service/repository code must pass the authenticated
+    account here before handing the key to storage. The message never repeats
+    the other account's identifier.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class ObjectKey:
     """The parsed parts of a valid document object key."""
@@ -109,3 +119,18 @@ def parse_object_key(key: str) -> ObjectKey:
             raise InvalidObjectKey("identifiers must be canonical lowercase UUID strings")
         parsed.append(value)
     return ObjectKey(account_id=parsed[0], document_id=parsed[1], object_uuid=parsed[2])
+
+
+def require_object_key_scope(key: str, account_id: uuid.UUID) -> ObjectKey:
+    """Parse ``key`` and require that it belongs to ``account_id``.
+
+    This is the caller-scope check F-INT-02 identified as missing at the
+    storage boundary. It does not replace repository-level tenant filtering;
+    it stops a well-formed key for another account from being used by mistake.
+    """
+    if not isinstance(account_id, uuid.UUID):
+        raise TypeError("account_id must be a UUID")
+    parsed = parse_object_key(key)
+    if parsed.account_id != account_id:
+        raise ObjectKeyScopeError("object key does not belong to the calling account")
+    return parsed
