@@ -15,6 +15,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_intake.py` | C01-I2/I3/I4 mechanism: sha256/size accounting, signature sniffing, caller-supplied policy enforcement (unit) |
 | `test_upload_saga.py` | C04 mechanism: staged upload, commit/compensation, deletion obligation, no-store-before-validation (unit) |
 | `test_job_lifecycle.py` | D01/D04 mechanism: drafted five-state transitions, lease guards, backoff/retry-bound helpers, schema drift canary (unit) |
+| `test_page_results.py` | E01-P1/P2/P8 mechanism: untrusted page-result validation before persistence, strict decoding, caller-supplied limits (unit) |
 | `test_imaging.py` | stdlib PNG/JPEG dimension parsing for OCR preprocessing (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
