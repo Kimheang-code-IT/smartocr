@@ -85,8 +85,19 @@ class InvalidTransition(ValueError):
         super().__init__(f"invalid transition {from_state!r} -> {to_state!r}: {reason}")
 
 
-def validate_transition(from_state: str | None, to_state: str) -> JobTransition:
+def validate_transition(
+    from_state: str | None,
+    to_state: str,
+    *,
+    trigger: str | None = None,
+) -> JobTransition:
     """Return the drafted transition for ``from_state -> to_state`` or raise.
+
+    Two drafted transitions share ``processing -> queued`` (a retryable failure
+    and a lease expiry) and differ in their lease guard. When ``trigger`` is
+    supplied it selects the exact row; without it the first match is returned
+    for backward compatibility. Callers handling lease expiry must pass
+    ``trigger="lease_expired_requeued"`` (review fix).
 
     Raises :class:`InvalidTransition` for unknown states, a creation into
     anything but ``pending`` (D01-T1), any transition out of a terminal
@@ -115,9 +126,14 @@ def validate_transition(from_state: str | None, to_state: str) -> JobTransition:
         )
     for transition in ALLOWED_TRANSITIONS:
         if transition.from_state == from_state and transition.to_state == to_state:
-            return transition
+            if trigger is None or transition.trigger == trigger:
+                return transition
     raise InvalidTransition(
-        from_state, to_state, "not in the drafted transition table (D01-T8 rejects it)"
+        from_state,
+        to_state,
+        "not in the drafted transition table (D01-T8 rejects it)"
+        if trigger is None
+        else f"no drafted transition with trigger {trigger!r}",
     )
 
 
@@ -152,7 +168,12 @@ def retry_backoff_seconds(
         raise ValueError("multiplier must be > 0")
     if maximum_seconds < base_seconds:
         raise ValueError("maximum_seconds must be >= base_seconds")
-    delay = base_seconds * (multiplier ** (attempt - 1))
+    try:
+        delay = base_seconds * (multiplier ** (attempt - 1))
+    except OverflowError:
+        # A caller can supply any positive int; an absurd attempt count would
+        # overflow the float exponent. The cap is the correct answer, not a crash.
+        return maximum_seconds
     return min(delay, maximum_seconds)
 
 

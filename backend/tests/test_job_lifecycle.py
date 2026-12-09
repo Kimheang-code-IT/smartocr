@@ -116,6 +116,19 @@ def test_drift_canary_against_provisional_schema() -> None:
     assert TERMINAL_STATES <= JOB_STATES
 
 
+def test_trigger_disambiguates_the_two_requeue_paths() -> None:
+    """Review fix: processing→queued has two drafted rows with different lease guards."""
+    retry = validate_transition(
+        "processing", "queued", trigger="retryable_failure_requeued"
+    )
+    expired = validate_transition("processing", "queued", trigger="lease_expired_requeued")
+    assert retry.lease_guard is True
+    assert expired.lease_guard is False
+
+    with pytest.raises(InvalidTransition, match="no drafted transition with trigger"):
+        validate_transition("processing", "queued", trigger="not_a_trigger")
+
+
 def test_bounded_exponential_backoff() -> None:
     """T-D04-01: base, growth, cap — deterministic; no defaults; bad inputs rejected."""
     assert retry_backoff_seconds(1, base_seconds=2.0, multiplier=2.0, maximum_seconds=50.0) == 2.0
@@ -124,6 +137,12 @@ def test_bounded_exponential_backoff() -> None:
     first = retry_backoff_seconds(2, base_seconds=1.5, multiplier=3.0, maximum_seconds=100.0)
     second = retry_backoff_seconds(2, base_seconds=1.5, multiplier=3.0, maximum_seconds=100.0)
     assert first == second == 4.5
+
+    # Review fix: a huge attempt must return the cap, not overflow the float exponent.
+    assert (
+        retry_backoff_seconds(10_000, base_seconds=1.0, multiplier=2.0, maximum_seconds=60.0)
+        == 60.0
+    )
 
     with pytest.raises(ValueError):
         retry_backoff_seconds(0, base_seconds=2.0, multiplier=2.0, maximum_seconds=50.0)

@@ -16,6 +16,7 @@ from app.modules.ocr.results import (
     PageResultInput,
     RawTextTooLarge,
     ResultCountExceeded,
+    ResultValidationError,
     UndecodableResult,
     decode_raw_bytes,
     validate_page_results,
@@ -99,3 +100,13 @@ def test_decode_is_strict_and_khmer_roundtrips() -> None:
 
     with pytest.raises(UndecodableResult, match="decodable"):
         decode_raw_bytes(b"\xff\xfe\xfa not utf-8")
+
+
+def test_non_string_raw_text_is_rejected_with_a_typed_error() -> None:
+    """Review fix: a non-str payload fails as a result-validation error, not AttributeError."""
+    with pytest.raises(ResultValidationError, match="raw_text must be a str"):
+        validate_page_results(
+            [PageResultInput(1, b"bytes, not text")],  # type: ignore[arg-type]
+            max_pages=2,
+            max_raw_bytes_per_page=100,
+        )

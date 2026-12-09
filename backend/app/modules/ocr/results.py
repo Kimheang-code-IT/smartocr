@@ -99,6 +99,11 @@ def validate_page_results(
             raise InvalidPageNumber(f"page_number is 1-based, got {page_number}")
         if page_number in seen:
             raise DuplicatePageNumber(f"page {page_number} appears more than once in the batch")
+        if not isinstance(item.raw_text, str):
+            raise ResultValidationError(
+                f"page {page_number}: raw_text must be a str, got "
+                f"{type(item.raw_text).__name__}"
+            )
         if len(item.raw_text.encode("utf-8")) > max_raw_bytes_per_page:
             raise RawTextTooLarge(
                 f"page {page_number}: raw_text is larger than the caller-supplied "
