@@ -18,6 +18,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_page_results.py` | E01-P1/P2/P8 mechanism: untrusted page-result validation before persistence, strict decoding, caller-supplied limits (unit) |
 | `test_normalization.py` | E01-P3/P4/P5 mechanism: deterministic versioned Unicode normalization, provenance, raw untouched (unit) |
 | `test_imaging.py` | stdlib PNG/JPEG dimension parsing for OCR preprocessing (unit) |
+| `test_mechanism_integration.py` | Isolated composition of the mechanism modules (intake → storage → injected commit → lifecycle → results → normalization) and their cross-module failure paths; no database, synthetic data (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
@@ -71,7 +72,8 @@ never echoed). If a check fails for your environment, do not widen a pattern
 or "repair" a marker — the refusal is the guard working as specified.
 
 Evidence of executed runs: `docs/09-implementation/evidence-index/` (latest unit run:
-`2026-12-09-mechanisms-unit-pytest.md` — 44 new unit tests across the C04/D01/E01
-mechanism slices, no-database full run 134 passed + 30 skipped; earlier same-day
+`2026-12-09-integration-composition.md` — 6 composition tests green, four mechanism
+modules re-confirmed at 44 passed, no-database full run **140 passed + 30 skipped**;
+earlier same-day `2026-12-09-mechanisms-unit-pytest.md` (44 passed / 134 + 30) and
 `2026-12-09-C02-C03-unit-pytest.md`; latest database run remains
 `2026-12-08-B04-T28-pytest.md`: 67 passed).
