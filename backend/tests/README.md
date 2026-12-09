@@ -71,6 +71,7 @@ never echoed). If a check fails for your environment, do not widen a pattern
 or "repair" a marker — the refusal is the guard working as specified.
 
 Evidence of executed runs: `docs/09-implementation/evidence-index/` (latest unit run:
-`2026-12-09-C02-C03-unit-pytest.md` — 53 new unit tests, no-database full run
-90 passed + 30 skipped; latest database run remains `2026-12-08-B04-T28-pytest.md`:
-67 passed).
+`2026-12-09-mechanisms-unit-pytest.md` — 44 new unit tests across the C04/D01/E01
+mechanism slices, no-database full run 134 passed + 30 skipped; earlier same-day
+`2026-12-09-C02-C03-unit-pytest.md`; latest database run remains
+`2026-12-08-B04-T28-pytest.md`: 67 passed).
