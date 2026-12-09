@@ -40,7 +40,8 @@ from app.modules.ocr.results import (
     validate_page_results,
 )
 from app.shared.imaging import read_png_size
-from app.shared.storage.keys import parse_object_key
+from app.shared.storage.integrity import ObjectIntegrityError, verify_stored_object
+from app.shared.storage.keys import ObjectKeyScopeError, parse_object_key, require_object_key_scope
 from app.shared.storage.memory import InMemoryStorage
 from app.shared.storage.port import StorageUnavailableError
 from app.shared.storage.upload import (
@@ -253,3 +254,45 @@ def test_two_accounts_share_a_store_without_key_collision() -> None:
     storage.delete(a.key)
     assert storage.head(a.key) is None
     assert storage.head(b.key) is not None
+
+
+def test_staged_object_verifies_and_detects_tampering() -> None:
+    """C01-I3 across modules: the recorded size/hash match what storage holds."""
+    png = _synthetic_png()
+    storage = InMemoryStorage()
+    staged = stage_document(
+        storage, ACCOUNT_A, DOCUMENT_A, io.BytesIO(png),
+        allowed_mime_types=ALLOWED, max_bytes=MAX_BYTES,
+    )
+
+    result = verify_stored_object(
+        storage,
+        staged.key,
+        expected_size=staged.content.size_bytes,
+        expected_sha256=staged.content.content_sha256,
+    )
+    assert result.content_sha256 == staged.content.content_sha256
+
+    # Simulate corruption/overwrite at the same key; the mismatch must be caught.
+    storage.put(staged.key, io.BytesIO(b"tampered"), content_type="image/png")
+    with pytest.raises(ObjectIntegrityError):
+        verify_stored_object(
+            storage,
+            staged.key,
+            expected_size=staged.content.size_bytes,
+            expected_sha256=staged.content.content_sha256,
+        )
+
+
+def test_object_key_scope_is_enforced_for_a_staged_object() -> None:
+    """F-INT-02 mechanism: account A cannot claim account B's object key."""
+    png = _synthetic_png()
+    storage = InMemoryStorage()
+    staged = stage_document(
+        storage, ACCOUNT_A, DOCUMENT_A, io.BytesIO(png),
+        allowed_mime_types=ALLOWED, max_bytes=MAX_BYTES,
+    )
+
+    assert require_object_key_scope(staged.key, ACCOUNT_A).document_id == DOCUMENT_A
+    with pytest.raises(ObjectKeyScopeError):
+        require_object_key_scope(staged.key, ACCOUNT_B)
