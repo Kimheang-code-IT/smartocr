@@ -18,6 +18,7 @@
 | 2026-12-08 15:57 | **Handoff file shared by the owner**: a file named `2026-12-07-Kimheang-schema-review-request.md` appears in the owner's chat transcript. Which revision of the file was shared is not recorded (the committed revision at that time was `68b6592`, which still read "22 questions" in §0.2 while containing 25) | owner-pasted transcript, eleventh session |
 | 2026-12-08 16:02 | **Request sent by the owner** to Kimheang (owner's own reworded version of §0.2; text in §0.4). Times as shown in the transcript, local time zone not stated. **Channel not stated** by the owner (chat transcript; the platform is not named). The sent text itself says "25 review questions" | owner-pasted transcript, eleventh session |
 | — | **Pending:** Kimheang's reply. Record it here and against `R-08`/`B-05`/`B-04` (blocking B05) and `B-02`/`B-06`. **No decision is approved until he responds**; a read receipt or silence is not approval | — |
+| 2026-12-10 | Follow-up message prepared at the owner's request (§0.5): additive context on the two 2026-12-09 mechanism sessions (+97 unit tests, no schema change) and **questions 26–27** (`F-C02-01`, `F-C02-02`), appended to the §3 list. **Prepared, not sent by the agent**; the owner sends it and records date/channel here | this file §0.5 and §3 items 26–27 |
 
 ### 0.2 Final message (paste-ready; plain text)
 
@@ -134,6 +135,76 @@ Differences from §0.2 that matter for tracking replies:
 - Item 5 adds **PostgreSQL 16** as a convention to confirm (not in §0.2; consistent with the only verified environment, 16.13).
 - "Can wait" adds document storage policies; same blocking split as §0.2 (items 1–3 block B05).
 
+### 0.5 Prepared follow-up (2026-12-10, PREPARED — NOT SENT)
+
+**Purpose:** the owner asked what to tell Kimheang while the 2026-12-08 request awaits
+its reply. This is an *additive* follow-up to the same thread: it reports the two
+2026-12-09 mechanism sessions (commits `68d2a6c`…`ce77baa`, +97 unit tests, **no
+schema/migration change**), adds questions 26–27 to the §3 list, and repeats the
+branch-base point because that is what enables direct code review. Nothing here
+supersedes or renumbers the sent request; §0.2/§0.4 remain the historical record of
+what was sent (correctly stating 25 questions).
+
+```text
+Subject: SmartOCR backend — follow-up on the review request (2 new questions)
+
+Hi Kimheang,
+
+A short follow-up to my Tuesday request — nothing here replaces it; it just adds what
+happened since, and two new questions (26-27) at the bottom.
+
+While waiting for your review I kept building only things that don't depend on your
+pending answers:
+- a private-storage port (put/get/head/delete) with an in-memory fake for testing
+- the opaque, account-prefixed object-key format (no filename, no traversal)
+- upload intake checks: content sniffing, SHA-256 and size accounting
+- the staged upload step: object stored first, DB commit second, and the object is
+  removed if the commit fails
+- the five-state job table (pending -> queued -> processing -> completed | failed) as
+  pure functions, plus bounded retry-backoff helpers
+- page-result validation before anything is persisted (1-based pages, strict UTF-8,
+  untrusted output)
+
+None of it decides anything that's yours to decide: allowed file types and size
+limits, retry values, the idempotency header and presigned access are all still open —
+they are passed in as parameters, not constants.
+
+Two new questions to add to the list:
+26. Object-key prefix: my A02 §8 sketch wrote accounts/{account_id}/..., but the
+migration CHECK I actually wrote requires the key to start with the bare
+{account_id}/... . The mechanism code follows the migration. Which shape do you want?
+27. A02 §8 says storage delete returns a bool with "missing object is success". I
+implemented it as: True = an object was removed, False = nothing existed, both are
+success, and failure raises an error. Orphan cleanup later depends on this reading —
+confirm or amend?
+
+Status, honestly: 134 tests pass without a database; the schema and migrations are
+unchanged since the request (last run against a real PostgreSQL: 67 passed, on
+2026-12-08). Everything is still provisional, AI-assisted and pending supervisor
+confirmation, and still only on my local branch — nothing pushed or merged. Your
+branch-base answer (merge main -> develop, or approve main as the PR base) is also
+what would let me push so you can read the code directly.
+
+The answers that unblock me most are unchanged: identity models (R-08), the A02
+contracts (Q1, Q2, Q6, Q7, Q10, Q14), the 11-table schema baseline, and the pytest db
+marker convention.
+
+Thanks,
+Vongvechika
+```
+
+Differences from §0.4 that matter for tracking replies:
+
+- Purely additive: questions 26–27 (from `F-C02-01`/`F-C02-02`, raised by the
+  2026-12-09 mechanism work) extend the sent request's 25; no earlier question is
+  re-asked or renumbered.
+- The work summary names only what is already documented in the two 2026-12-09
+  records (`C02-C03-storage-intake-utilities`, `C04-D01-E01-mechanisms`); it makes no
+  approval, verification or completion claim beyond "unit tests pass".
+- The branch-base point is repeated deliberately (B-02): pushing the branch is what
+  turns his review from document-review into code-review.
+
+
 ## 1. Why this request exists
 
 Phase A (A01–A05) and the B01/B02 foundation are drafted, but two design approvals are still open and block merging:
@@ -180,6 +251,8 @@ To make the review concrete, B03/B04 were implemented as an **unapproved provisi
 23. **`processing` without a lease (DEF-B03-01, added 2026-12-08).** The schema allows `status = 'processing'` with no lease columns set, so such a job is invisible to stale-lease recovery. Add a CHECK tying `processing` to a lease, or leave it to `D3`?
 24. **One in-flight job per document (DEF-B03-06 / Q-B03-01, added 2026-12-08).** The schema permits N concurrent jobs for one document. Is "at most one pending/queued/processing job per document" a product rule (partial unique index), or are concurrent jobs allowed?
 25. **Page result without a page row (DEF-B03-07, added 2026-12-08).** `page_results` need not match a real `document_pages` row. Composite FK `(document_id, page_number) → document_pages`, or service check (depends on `D5`)?
+26. **Object-key prefix (`F-C02-01`, added 2026-12-10).** A02 §8 sketches `accounts/{account_id}/documents/...`, while the implemented provisional CHECK `storage_key_prefix` (revision `0003`) requires the bare `{account_id}/...` prefix; the 2026-12-09 key utility follows the migration. Which shape do we standardize on? (The losing side changes — the CHECK or the utility.)
+27. **Storage `delete` bool meaning (`F-C02-02`, added 2026-12-10).** A02 §8 specifies `delete → bool` with "idempotent: missing object is success" but does not define the bool. Implemented as: True = an object was removed, False = nothing existed, **both are success**; failure raises. C06 orphan reconciliation depends on this reading — confirm or amend.
 
 ### 3.1 Findings from the student's own review of revisions `0001`–`0003` (recorded, not fixed)
 
