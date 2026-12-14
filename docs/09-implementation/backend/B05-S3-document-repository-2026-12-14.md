@@ -28,6 +28,7 @@
 | SAVEPOINT per write (`begin_nested`) | A rejected write undoes only itself; the caller's unit of work stays usable | Without it, PostgreSQL aborts the whole transaction after any error. Mutation M3 proves the tests detect this |
 | Constraint → error mapping | `uq_documents_root_name`/`uq_documents_child_name` → `Conflict(field=name)`; `fk_documents_folder_id_account_id_folders` → `ResourceNotFound("folder")`; any `ck_documents_*` → `ValidationFailed(constraint=…)`; **anything else re-raised** (for example an unknown owner user is a bug) | Typed errors for expected outcomes; bugs stay loud |
 | Cross-account folder | Rejected by the existing composite FK `(folder_id, account_id)` and reported as folder-not-found | Defence in depth already in the schema; no existence leak |
+| Trashed folder (`F-S4-01`, added 2026-12-14 evening) | `add` first reads the folder with `account_id = scope` and `trashed_at IS NULL` under `FOR SHARE`; no row → `ResourceNotFound("folder")` | The FK proves only that the folder exists in the account, not that it is active. The share lock makes a concurrent `trash` of that folder wait, so the check cannot go stale before the insert |
 | `rename(..., expected_version)` | `UPDATE … WHERE id, account, active, version = expected … SET version = version + 1`. If no row matched: `None` when the document is not visible, else `Conflict(field=version)` | Optimistic concurrency, plan §3.3 rule 3 |
 | `trash`/`restore` | Idempotent (repeat returns the current row, version unchanged); each real change bumps `version`; `restore` raises `Conflict` if the name was reused meanwhile | The batch operations (A02 §6) carry no versions |
 | `list` order | `updated_at DESC, id DESC` with `LIMIT/OFFSET` from `PageRequest`; separate `COUNT` | A stable tiebreaker means no duplicates or gaps across pages (AC-B05-05) |
@@ -48,6 +49,7 @@ PostgreSQL (`test_b05_s3_document_repository_db.py`, real migrations):
 | 05 ×3 | Blank name / zero size / unknown source → `ValidationFailed` with the constraint name |
 | 06 | Unknown owner user → raw `IntegrityError` (not hidden) |
 | 07 | Rolled-back unit leaves no row (no hidden commit) |
+| 08 | Trashed folder → `ResourceNotFound("folder")`; the unit of work continues (`F-S4-01` regression; failed before the fix: 1 failed, 24 passed) |
 | 10–11 | `get` is tenant-scoped; trashed hidden unless `include_trashed` |
 | 20 | `list` never includes another account's rows |
 | 21 | Folder filter (all / root / folder) and trash filter |
@@ -82,3 +84,4 @@ PostgreSQL (`test_b05_s3_document_repository_db.py`, real migrations):
 | Date | Change |
 |---|---|
 | 2026-12-14 | Implemented and verified (AI-drafted, `DEC-20`) |
+| 2026-12-14 (evening) | `F-S4-01` fixed: `add` refused a missing/foreign folder but accepted a **trashed** one. Found while designing S4. Test 08 written first and observed failing, then the fix; full suite 290 passed on disposable PG 16.13 (`EV-2026-12-14-05`) |

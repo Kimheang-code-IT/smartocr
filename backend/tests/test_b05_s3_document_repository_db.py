@@ -161,6 +161,26 @@ def test_s3_db_07_repository_does_not_commit(migrated_engine, tenants):
         assert connection.execute(text("SELECT count(*) FROM documents")).scalar_one() == 0
 
 
+def test_s3_db_08_trashed_folder_is_not_a_valid_target(migrated_engine, tenants):
+    """F-S4-01 regression: the composite FK only proves the folder exists in the
+    account; it says nothing about the trash. Adding into a trashed folder
+    must look exactly like adding into a missing one."""
+    a, _ = tenants
+    with migrated_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE folders SET trashed_at = now() WHERE id = :id"), {"id": a.folder_id}
+        )
+    with uow(migrated_engine) as w:
+        repo = SqlDocumentRepository(w.session)
+        with pytest.raises(ResourceNotFound) as info:
+            repo.add(a.scope, new_doc(a, folder_id=a.folder_id))
+        assert info.value.resource == "folder"
+        repo.add(a.scope, new_doc(a, name="root.pdf"))  # the unit of work goes on
+    with migrated_engine.connect() as connection:
+        names = connection.execute(text("SELECT name FROM documents")).scalars().all()
+    assert names == ["root.pdf"]
+
+
 # -- get --------------------------------------------------------------------
 
 

@@ -48,7 +48,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.modules.documents.models import Document
+from app.modules.documents.models import Document, Folder
 from app.shared.context import Scope
 from app.shared.errors import Conflict, ResourceNotFound, ValidationFailed
 from app.shared.pagination import Page, PageRequest
@@ -239,7 +239,27 @@ class SqlDocumentRepository:
 
     # -- writes ---------------------------------------------------------
 
+    def _require_active_folder(self, scope: Scope, folder_id: uuid.UUID) -> None:
+        """Raise ``ResourceNotFound("folder")`` unless the folder is active in
+        this account (F-S4-01). ``FOR SHARE`` keeps a concurrent ``trash`` of
+        that folder waiting until this transaction ends, so the check cannot
+        go stale before the insert."""
+        folders = Folder.__table__
+        found = self._session.execute(
+            select(folders.c.id)
+            .where(
+                folders.c.id == folder_id,
+                folders.c.account_id == scope.account_id,
+                folders.c.trashed_at.is_(None),
+            )
+            .with_for_update(read=True)
+        ).one_or_none()
+        if found is None:
+            raise ResourceNotFound("folder")
+
     def add(self, scope: Scope, data: NewDocument) -> DocumentRecord:
+        if data.folder_id is not None:
+            self._require_active_folder(scope, data.folder_id)
         statement = (
             insert(_TABLE)
             .values(
