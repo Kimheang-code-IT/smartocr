@@ -25,6 +25,8 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_b05_s1_errors_context.py` | B05-S1: typed domain errors and `ActorContext`/`Scope` validation (unit) |
 | `test_b05_s2_uow.py` | B05-S2: `UnitOfWork` commit/rollback/close order, single-use, nesting refusal, thread isolation, with a fake session (unit) |
 | `test_b05_s2_uow_db.py` | B05-S2: `UnitOfWork` on PostgreSQL: commit, rollback, refused nesting, pool return, sequential saga steps, constraint rollback (**db**) |
+| `test_b05_s3_document_repository.py` | B05-S3: static rules for the document repository: no commit/rollback, `Scope` everywhere, no bare `account_id`, no cross-module repository import (unit) |
+| `test_b05_s3_document_repository_db.py` | B05-S3: document repository on the real migrations: tenant isolation, constraint→typed-error mapping, SAVEPOINT recovery, filters, stable pagination, optimistic version, trash/restore (**db**) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
