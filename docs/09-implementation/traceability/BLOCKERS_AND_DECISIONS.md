@@ -101,6 +101,8 @@
 | 2026-12-14 | B05-S1 drafted by the AI (`DEC-20`) | `app/shared/errors.py` + `app/shared/context.py` written; S1 acceptance 38/38; full suite on disposable PG 16.13 **242 passed, exit 0**; `-m "not db"` 210 passed, exit 0. Evidence `EV-2026-12-14-02` | `B-05`/`B-09` open; student review of S1 pending |
 | 2026-12-14 | Third push (owner: "push it and start S2") | Fast-forward `ba3c5f6..b97c090`, exit 0; remote = local `b97c090`; `main`/`develop`/`staging` unchanged. No force/PR/merge | No gate moved |
 | 2026-12-14 | B05-S2 unit of work drafted by the AI (`DEC-20`) | `app/db/uow.py`; 12 unit + 6 PostgreSQL tests; full suite on disposable PG 16.13 **260 passed, exit 0**; unit-only 222 passed, exit 0. Evidence `EV-2026-12-14-03` | `B-05`/`B-09` open; student review of S1 and S2 pending |
+| 2026-12-14 | Fourth push (owner: "push it and start S3") | Fast-forward `b97c090..6b578c8`, exit 0; remote = local; `main`/`develop`/`staging` unchanged | No gate moved |
+| 2026-12-14 | B05-S3 document repository drafted by the AI (`DEC-20`) | `app/modules/documents/repository.py`; 5 static + 24 PostgreSQL tests; full suite **289 passed, exit 0**; mutation check 3/3 defects detected. Evidence `EV-2026-12-14-04`. Built on the unapproved `documents` table | `B-04`/`B-05`/`B-09` open; student review of S1–S3 pending |
 
 ## Part 4 — Items requiring teammate review (not blockers)
 
