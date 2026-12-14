@@ -394,7 +394,9 @@ def test_tb04_31_db_modules_carry_the_marker() -> None:
         "test_core_schema",
         "test_constraint_catalog",
         "test_migration_steps",  # T-B04-28 (DEF-B04-03)
+        "test_b05_s2_uow_db",  # B05-S2 unit of work on PostgreSQL
     ):
         assert "db" in _module_marks(name), f"{name} must be marked db"
-    # This module is pure unit: no db marker, runs without a database.
-    assert "db" not in _module_marks("test_db_guard")
+    # These modules are pure unit: no db marker, they run without a database.
+    for name in ("test_db_guard", "test_b05_s2_uow"):
+        assert "db" not in _module_marks(name), f"{name} must not be marked db"

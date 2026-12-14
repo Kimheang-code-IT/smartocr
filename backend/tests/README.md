@@ -22,6 +22,9 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_bounded_read.py` | F-INT-01 regression: bounded intake reading — limit enforced while reading, ≤ max_bytes+1 consumed, short/non-seekable streams, no storage or callback on rejection (unit) |
 | `test_pagination.py` | B05 §3.3 mechanism: bounded `PageRequest`, offset, `Page.total_pages` matching the frontend, invalid input rejection (unit) |
 | `test_storage_integrity.py` | C01-I3/C06 mechanism: verify stored size/SHA-256, close `get()` streams (F-INT-03), typed integrity errors, outage passthrough (unit) |
+| `test_b05_s1_errors_context.py` | B05-S1: typed domain errors and `ActorContext`/`Scope` validation (unit) |
+| `test_b05_s2_uow.py` | B05-S2: `UnitOfWork` commit/rollback/close order, single-use, nesting refusal, thread isolation, with a fake session (unit) |
+| `test_b05_s2_uow_db.py` | B05-S2: `UnitOfWork` on PostgreSQL: commit, rollback, refused nesting, pool return, sequential saga steps, constraint rollback (**db**) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
