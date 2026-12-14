@@ -396,8 +396,14 @@ def test_tb04_31_db_modules_carry_the_marker() -> None:
         "test_migration_steps",  # T-B04-28 (DEF-B04-03)
         "test_b05_s2_uow_db",  # B05-S2 unit of work on PostgreSQL
         "test_b05_s3_document_repository_db",  # B05-S3 document repository
+        "test_b05_s4_folder_repository_db",  # B05-S4 folder repository
     ):
         assert "db" in _module_marks(name), f"{name} must be marked db"
     # These modules are pure unit: no db marker, they run without a database.
-    for name in ("test_db_guard", "test_b05_s2_uow", "test_b05_s3_document_repository"):
+    for name in (
+        "test_db_guard",
+        "test_b05_s2_uow",
+        "test_b05_s3_document_repository",
+        "test_b05_s4_folder_repository",
+    ):
         assert "db" not in _module_marks(name), f"{name} must not be marked db"

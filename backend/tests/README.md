@@ -27,6 +27,8 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_b05_s2_uow_db.py` | B05-S2: `UnitOfWork` on PostgreSQL: commit, rollback, refused nesting, pool return, sequential saga steps, constraint rollback (**db**) |
 | `test_b05_s3_document_repository.py` | B05-S3: static rules for the document repository: no commit/rollback, `Scope` everywhere, no bare `account_id`, no cross-module repository import (unit) |
 | `test_b05_s3_document_repository_db.py` | B05-S3: document repository on the real migrations: tenant isolation, constraint→typed-error mapping, SAVEPOINT recovery, filters, stable pagination, optimistic version, trash/restore (**db**) |
+| `test_b05_s4_folder_repository.py` | B05-S4: static rules for the folder repository: no commit/rollback, `Scope` everywhere, protocol match, account lock on every tree-changing write (unit) |
+| `test_b05_s4_folder_repository_db.py` | B05-S4: folder repository on the real migrations: tenant isolation, typed errors, name-ordered pages, breadcrumb path, cycle refusal incl. a two-connection race, subtree trash/restore by shared timestamp (**db**) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
