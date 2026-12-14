@@ -1,15 +1,16 @@
-# B05-S1: Typed domain errors and tenant context (student implementation spec)
+# B05-S1: Typed domain errors and tenant context (spec and implementation record)
 
 | Field | Value |
 |---|---|
 | ID | B05-S1 (first slice of B05, `B05-repository-contracts-2026-12-07.md` §3.1–§3.2) |
-| Owner / author of the code | Un Vongvechika (@Ladychka), **student-written** |
-| AI role | Wrote this spec and the acceptance tests; will review the student's code, run the tests and update the records (`DEC-19`) |
+| Owner | Un Vongvechika (@Ladychka) |
+| Author of the code | **AI-drafted** (Claude Code) under `DEC-20`, which amends the original "student writes" plan of `DEC-19`. The student reviews it line by line |
+| AI role | Wrote this spec, the acceptance tests and (after `DEC-20`) the implementation; ran the verification; keeps the records |
 | Issue | #50 (DB/service workstream), #49 foundation. Issue text not re-read this session (`B-01`) |
 | Branch | `feature/49-backend-foundation` |
 | Design status | **Proposed**. Provisional under `DEC-19`; Kimheang's review (`B-05`) is still required before merge |
-| Implementation status | Not started (the student writes it) |
-| Verification | Not run. Acceptance tests exist: `backend/tests/test_b05_s1_errors_context.py` (38 cases) |
+| Implementation status | **Implemented** 2026-12-14 (AI-drafted; student review pending) |
+| Verification | **Passed for stated tests**: 38/38 S1 cases; full suite 242 passed on disposable PostgreSQL 16.13 (`evidence-index/2026-12-14-B05-S1-pytest.md`) |
 
 ---
 
@@ -104,8 +105,21 @@ When everything is green, tell me. I'll then:
 5. Why must `details` be copied *and* read-only? Give a concrete bug each one prevents.
 6. Why is `DomainError` itself not instantiable?
 
-## 7. Change history
+## 7. Actual implementation (2026-12-14, `DEC-20`)
+
+| File | What it does |
+|---|---|
+| `backend/app/shared/errors.py` | `DomainError` (blocks direct use via `type(self) is DomainError` → `TypeError`; `details` = `MappingProxyType(dict(details or {}))`, which is a read-only *copy*). Subclasses with internal codes: `PermissionDenied` `FORBIDDEN`, `ResourceNotFound` `NOT_FOUND` (takes a resource **name**, message `"<resource> not found"`), `ValidationFailed` `VALIDATION_FAILED`, `Conflict` `CONFLICT` |
+| `backend/app/shared/context.py` | `ContextError(ValueError)`; helper `_require_uuid` (rejects UUID-shaped strings); frozen/slotted `Scope(account_id)`; frozen/slotted `ActorContext` with the seven fields of §4.1, validated in `__post_init__` in this order: account → auth method + its id pairing → role → scopes → request id; `scope()` |
+| `backend/app/shared/__init__.py` | Docstring updated: the package now holds the S1 contracts |
+
+Behaviour matches §3 and §4 with no deviation. The spec was not changed to fit the code. Not done: no HTTP mapping (Kimheang's), no role or scope vocabulary (Q14/D1), no static type-check run (mypy is not a project tool yet, `B-06`).
+
+**Review checklist for the student** (record the outcome here when done): read both files against §3/§4; answer the §6 questions; check that the `code` strings are acceptable internal names; check that rejecting UUID-shaped strings (`_require_uuid`) is what you want.
+
+## 8. Change history
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | Spec and acceptance tests written (AI). The tests were checked to be satisfiable against a throwaway implementation outside the repository, which was then deleted and not provided. 38 cases |
+| 2026-12-14 | Spec and acceptance tests written (AI); commit `ba3c5f6`. The tests were checked to be satisfiable against a throwaway implementation outside the repository, which was then deleted and not provided. 38 cases |
+| 2026-12-14 | Owner chose not to write the code (`DEC-20`). Implementation AI-drafted; §7 added; tests unchanged and passing |
