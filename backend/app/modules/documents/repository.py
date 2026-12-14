@@ -322,7 +322,20 @@ class SqlDocumentRepository:
 
     def restore(self, scope: Scope, document_id: uuid.UUID) -> DocumentRecord | None:
         """Take out of the trash. Idempotent. Raises ``Conflict`` if an active
-        document with the same name now exists in the same folder."""
+        document with the same name now exists in the same folder, and
+        ``Conflict`` (``reason="parent_trashed"``) while its folder is still in
+        the trash (F-S4-02): restore the folder first."""
+        current = self.get(scope, document_id, include_trashed=True)
+        if current is None or current.trashed_at is None:
+            return current
+        if current.folder_id is not None:
+            try:
+                self._require_active_folder(scope, current.folder_id)
+            except ResourceNotFound:
+                raise Conflict(
+                    "restore the folder first",
+                    details={"field": "folder_id", "reason": "parent_trashed"},
+                ) from None
         statement = (
             update(_TABLE)
             .where(self._in_scope(scope, document_id), _TABLE.c.trashed_at.is_not(None))

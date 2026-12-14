@@ -376,3 +376,25 @@ def test_s3_db_43_trash_and_restore_respect_the_account(migrated_engine, tenants
         repo.trash(a.scope, doc.id)
         assert repo.restore(b.scope, doc.id) is None
         assert repo.get(a.scope, doc.id, include_trashed=True).trashed_at is not None
+
+
+def test_s3_db_44_restore_into_a_trashed_folder_is_refused(migrated_engine, tenants):
+    """F-S4-02 regression: restoring a document whose folder is still in the
+    trash would leave an active document inside a trashed folder. It is a
+    Conflict (restore the folder first), like a folder restore under a
+    trashed parent in S4; the document stays in the trash."""
+    a, _ = tenants
+    with uow(migrated_engine) as w:
+        doc = SqlDocumentRepository(w.session).add(a.scope, new_doc(a, folder_id=a.folder_id))
+    with uow(migrated_engine) as w:
+        SqlDocumentRepository(w.session).trash(a.scope, doc.id)
+    with migrated_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE folders SET trashed_at = now() WHERE id = :id"), {"id": a.folder_id}
+        )
+    with uow(migrated_engine) as w:
+        repo = SqlDocumentRepository(w.session)
+        with pytest.raises(Conflict) as info:
+            repo.restore(a.scope, doc.id)
+        assert info.value.details == {"field": "folder_id", "reason": "parent_trashed"}
+        assert repo.get(a.scope, doc.id, include_trashed=True).trashed_at is not None

@@ -31,6 +31,7 @@
 | Trashed folder (`F-S4-01`, added 2026-12-14 evening) | `add` first reads the folder with `account_id = scope` and `trashed_at IS NULL` under `FOR SHARE`; no row → `ResourceNotFound("folder")` | The FK proves only that the folder exists in the account, not that it is active. The share lock makes a concurrent `trash` of that folder wait, so the check cannot go stale before the insert |
 | `rename(..., expected_version)` | `UPDATE … WHERE id, account, active, version = expected … SET version = version + 1`. If no row matched: `None` when the document is not visible, else `Conflict(field=version)` | Optimistic concurrency, plan §3.3 rule 3 |
 | `trash`/`restore` | Idempotent (repeat returns the current row, version unchanged); each real change bumps `version`; `restore` raises `Conflict` if the name was reused meanwhile | The batch operations (A02 §6) carry no versions |
+| `restore` into a trashed folder (`F-S4-02`, added 2026-12-14 evening) | Reads the document first; if its folder is not active, raises `Conflict(field=folder_id, reason=parent_trashed)` and the document stays in the trash | Otherwise an active document would sit inside a trashed folder. Same rule and reason code as a folder restore under a trashed parent (S4) |
 | `list` order | `updated_at DESC, id DESC` with `LIMIT/OFFSET` from `PageRequest`; separate `COUNT` | A stable tiebreaker means no duplicates or gaps across pages (AC-B05-05) |
 | Timestamps | `now()`, the transaction start time | All writes in one unit share one timestamp, which is why the `id` tiebreaker matters |
 
@@ -58,6 +59,7 @@ PostgreSQL (`test_b05_s3_document_repository_db.py`, real migrations):
 | 30–33 | Rename bumps version; stale version → `Conflict` with no change; other account / trashed → `None`; name clash → `Conflict` |
 | 34 | Lost update refused: second editor holding version 1 gets `Conflict` after the first committed (sequential, see §4) |
 | 40–43 | Trash idempotent and frees the name; restore conflicts on a reused name; restore idempotent; both respect the account |
+| 44 | Restore while the folder is trashed → `Conflict(reason=parent_trashed)`; document stays trashed (`F-S4-02` regression; failed before the fix: 1 failed, 25 passed) |
 
 **Mutation check** (deliberate defects, file restored afterwards): M1 account filter removed from single-row lookups → 3 failures; M2 account filter removed from `list` → 1 failure; M3 SAVEPOINT removed → 3 failures. Each targeted defect was detected.
 
@@ -85,3 +87,4 @@ PostgreSQL (`test_b05_s3_document_repository_db.py`, real migrations):
 |---|---|
 | 2026-12-14 | Implemented and verified (AI-drafted, `DEC-20`) |
 | 2026-12-14 (evening) | `F-S4-01` fixed: `add` refused a missing/foreign folder but accepted a **trashed** one. Found while designing S4. Test 08 written first and observed failing, then the fix; full suite 290 passed on disposable PG 16.13 (`EV-2026-12-14-05`) |
+| 2026-12-14 (evening) | `F-S4-02` fixed: `restore` brought a document back into a still-trashed folder. Test 44 written first and observed failing, then the fix; full suite 317 passed with S4 (`EV-2026-12-14-05`) |
