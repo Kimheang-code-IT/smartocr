@@ -25,8 +25,9 @@ from app.modules.documents.folder_repository import (
 )
 from app.modules.documents.repository import NewDocument, SqlDocumentRepository
 from app.modules.users.models import Account, User
+from tests.tenancy import make_member
 from app.shared.context import Scope
-from app.shared.errors import Conflict, ResourceNotFound, ValidationFailed
+from app.shared.errors import Conflict, PermissionDenied, ResourceNotFound, ValidationFailed
 from app.shared.pagination import PageRequest
 
 pytestmark = pytest.mark.db
@@ -47,6 +48,7 @@ def tenants(migrated_engine: Engine) -> tuple[Tenant, Tenant]:
             user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
+            make_member(session, account.id, user.id)
             made.append(Tenant(Scope(account_id=account.id), user.id))
     return made[0], made[1]
 
@@ -413,3 +415,13 @@ def test_s4_db_45_rolled_back_unit_leaves_the_tree_unchanged(migrated_engine, te
             SqlFolderRepository(w.session).trash(a.scope, folder)
             raise RuntimeError("service failed after the trash")
     assert folder_state(migrated_engine, folder).trashed_at is None
+
+
+def test_s4_db_46_folder_owner_must_be_an_active_member(migrated_engine, tenants):
+    """R2: same rule as for documents."""
+    a, b = tenants
+    with uow(migrated_engine) as w:
+        with pytest.raises(PermissionDenied):
+            SqlFolderRepository(w.session).add(
+                a.scope, NewFolder(owner_user_id=b.user_id, parent_id=None, name="x")
+            )

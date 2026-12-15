@@ -25,8 +25,9 @@ from app.modules.documents.repository import (
     SqlDocumentRepository,
 )
 from app.modules.users.models import Account, User
+from tests.tenancy import make_member
 from app.shared.context import Scope
-from app.shared.errors import Conflict, ResourceNotFound, ValidationFailed
+from app.shared.errors import Conflict, PermissionDenied, ResourceNotFound, ValidationFailed
 from app.shared.pagination import PageRequest
 
 pytestmark = pytest.mark.db
@@ -49,6 +50,7 @@ def tenants(migrated_engine: Engine) -> tuple[Tenant, Tenant]:
             user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
+            make_member(session, account.id, user.id)
             folder = Folder(account_id=account.id, owner_user_id=user.id, name="Invoices")
             session.add(folder)
             session.flush()
@@ -143,7 +145,16 @@ def test_s3_db_05_check_violations_become_validation_failed(
     assert info.value.details["constraint"] == constraint
 
 
-def test_s3_db_06_unknown_owner_is_a_bug_and_is_not_translated(migrated_engine, tenants):
+def test_s3_db_06_unmapped_integrity_errors_are_not_translated(
+    migrated_engine, tenants, monkeypatch
+):
+    """Unmapped constraint violations are bugs and must stay loud. Since R2
+    an unknown owner is refused earlier by the membership check (test 45), so
+    that check is disabled here to keep exercising the re-raise branch with
+    the owner foreign-key violation."""
+    import app.modules.documents.repository as repository_module
+
+    monkeypatch.setattr(repository_module, "require_active_member", lambda *args: None)
     a, _ = tenants
     with pytest.raises(IntegrityError):
         with uow(migrated_engine) as w:
@@ -412,3 +423,25 @@ def test_s3_db_09_service_may_preallocate_the_document_id(migrated_engine, tenan
         generated = repo.add(a.scope, new_doc(a, name="other.pdf"))
     assert record.id == chosen
     assert isinstance(generated.id, uuid.UUID) and generated.id != chosen
+
+
+def test_s3_db_45_owner_must_be_an_active_member_of_the_account(migrated_engine, tenants):
+    """R2 (2026-12-15 review): an authenticated user id does not prove
+    membership of the TARGET account. User B (member of account B only) cannot
+    own a document in account A, and a disabled member cannot either."""
+    a, b = tenants
+    with session_scope(create_session_factory(migrated_engine)) as session:
+        disabled = User(oidc_subject="sub-disabled", email="d@example.com", display_name="d")
+        session.add(disabled)
+        session.flush()
+        make_member(session, a.scope.account_id, disabled.id, status="disabled")
+        disabled_id = disabled.id
+    with uow(migrated_engine) as w:
+        repo = SqlDocumentRepository(w.session)
+        for owner in (b.user_id, disabled_id, uuid.uuid4()):
+            with pytest.raises(PermissionDenied) as info:
+                repo.add(a.scope, new_doc(a, owner_user_id=owner))
+            assert info.value.details == {"field": "owner_user_id", "reason": "not_an_active_member"}
+        repo.add(a.scope, new_doc(a, name="mine.pdf"))  # a real member still can
+    with migrated_engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM documents")).scalar_one() == 1

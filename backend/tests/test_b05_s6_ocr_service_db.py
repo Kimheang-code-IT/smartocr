@@ -23,6 +23,7 @@ from app.modules.documents.upload_service import (
 )
 from app.modules.ocr.service import START_ACTION, JobPolicy, OcrSubmissionService
 from app.modules.users.models import Account, User
+from tests.tenancy import make_member
 from app.shared.context import ActorContext
 from app.shared.errors import PermissionDenied, ResourceNotFound
 from app.shared.storage.memory import InMemoryStorage
@@ -54,6 +55,7 @@ def setup(migrated_engine: Engine):
             user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
+            make_member(session, account.id, user.id)
             actors[tag] = ActorContext(
                 account_id=account.id,
                 user_id=user.id,

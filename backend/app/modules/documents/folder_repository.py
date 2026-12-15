@@ -43,6 +43,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.documents.models import Document, Folder
 from app.modules.documents.repository import ALL_FOLDERS, _AllFolders
+from app.modules.users.membership import require_active_member
 from app.shared.context import Scope
 from app.shared.errors import Conflict, ResourceNotFound, ValidationFailed
 from app.shared.pagination import Page, PageRequest
@@ -290,6 +291,7 @@ class SqlFolderRepository:
 
     def add(self, scope: Scope, data: NewFolder) -> FolderRecord:
         self._lock_tree(scope)
+        require_active_member(self._session, scope, data.owner_user_id)  # R2
         if data.parent_id is not None:
             self._require_active(scope, data.parent_id)
         record = self._write_one(

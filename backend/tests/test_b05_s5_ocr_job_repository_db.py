@@ -20,6 +20,7 @@ from app.db.uow import UnitOfWork
 from app.modules.documents.repository import NewDocument, SqlDocumentRepository
 from app.modules.ocr.repository import NewOcrJob, SqlOcrJobRepository
 from app.modules.users.models import Account, User
+from tests.tenancy import make_member
 from app.shared.context import Scope
 from app.shared.errors import Conflict, ResourceNotFound, ValidationFailed
 from app.shared.pagination import PageRequest
@@ -64,6 +65,7 @@ def tenants(migrated_engine: Engine) -> tuple[Tenant, Tenant]:
             user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
+            make_member(session, account.id, user.id)
             scope, user_id = Scope(account_id=account.id), user.id
         made.append(Tenant(scope, user_id, add_doc(migrated_engine, scope, user_id, "scan.pdf")))
     return made[0], made[1]

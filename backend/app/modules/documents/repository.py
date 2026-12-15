@@ -49,6 +49,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.documents.models import Document, Folder
+from app.modules.users.membership import require_active_member
 from app.shared.context import Scope
 from app.shared.errors import Conflict, ResourceNotFound, ValidationFailed
 from app.shared.pagination import Page, PageRequest
@@ -262,6 +263,7 @@ class SqlDocumentRepository:
             raise ResourceNotFound("folder")
 
     def add(self, scope: Scope, data: NewDocument) -> DocumentRecord:
+        require_active_member(self._session, scope, data.owner_user_id)  # R2
         if data.folder_id is not None:
             self._require_active_folder(scope, data.folder_id)
         statement = (
