@@ -398,3 +398,17 @@ def test_s3_db_44_restore_into_a_trashed_folder_is_refused(migrated_engine, tena
             repo.restore(a.scope, doc.id)
         assert info.value.details == {"field": "folder_id", "reason": "parent_trashed"}
         assert repo.get(a.scope, doc.id, include_trashed=True).trashed_at is not None
+
+
+def test_s3_db_09_service_may_preallocate_the_document_id(migrated_engine, tenants):
+    """R1 (2026-12-15 review): the upload saga builds the storage key from the
+    document id BEFORE the insert (C03 key format), so the row must be able
+    to use that id. Without a supplied id the repository still generates one."""
+    a, _ = tenants
+    chosen = uuid.uuid4()
+    with uow(migrated_engine) as w:
+        repo = SqlDocumentRepository(w.session)
+        record = repo.add(a.scope, new_doc(a, id=chosen))
+        generated = repo.add(a.scope, new_doc(a, name="other.pdf"))
+    assert record.id == chosen
+    assert isinstance(generated.id, uuid.UUID) and generated.id != chosen

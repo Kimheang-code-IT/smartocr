@@ -111,6 +111,10 @@ class NewDocument:
     storage_key: str
     page_count: int | None = None
     category: str | None = None
+    id: uuid.UUID | None = None
+    """Pre-allocated by the upload service, because the storage key (C03)
+    contains the document id and is built before the insert. ``None`` lets
+    the repository generate one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +267,7 @@ class SqlDocumentRepository:
         statement = (
             insert(_TABLE)
             .values(
-                id=uuid.uuid4(),
+                id=data.id if data.id is not None else uuid.uuid4(),
                 account_id=scope.account_id,
                 owner_user_id=data.owner_user_id,
                 folder_id=data.folder_id,
