@@ -149,6 +149,10 @@ class DocumentRepository(Protocol):
 
     def restore(self, scope: Scope, document_id: uuid.UUID) -> DocumentRecord | None: ...
 
+    def storage_refs(
+        self, scope: Scope, *, after: uuid.UUID | None, limit: int
+    ) -> list[DocumentRecord]: ...
+
 
 def _record(mapping: Mapping[str, Any]) -> DocumentRecord:
     return DocumentRecord(**{column.name: mapping[column.name] for column in _COLUMNS})
@@ -241,6 +245,23 @@ class SqlDocumentRepository:
             .offset(page.offset)
         ).mappings()
         return Page.of((_record(row) for row in rows), request=page, total=total)
+
+    def storage_refs(
+        self, scope: Scope, *, after: uuid.UUID | None, limit: int
+    ) -> list[DocumentRecord]:
+        """Every document of the account, **trashed included** (its object must
+        still exist until purge), in ``id`` order after ``after``. Keyset
+        paging, so rows inserted or trashed during a long scan never shift
+        the pages (C06 object audit)."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        condition: ColumnElement[bool] = _TABLE.c.account_id == scope.account_id
+        if after is not None:
+            condition = and_(condition, _TABLE.c.id > after)
+        rows = self._session.execute(
+            select(*_COLUMNS).where(condition).order_by(_TABLE.c.id).limit(limit)
+        ).mappings()
+        return [_record(row) for row in rows]
 
     # -- writes ---------------------------------------------------------
 
