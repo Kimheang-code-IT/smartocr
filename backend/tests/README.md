@@ -38,6 +38,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_d05_attempt_recording_db.py` | D05/D06/E02: recording attempt outcomes: completed/retry/failed, fencing by lease token, late-worker refusal, idempotent and concurrent re-send, all-or-nothing rollback, tenant filter, upload → results end to end (**db**; `simulate_claim` is a test-only stand-in for the D3 claim) |
 | `test_d05_attempts_static.py` | D05: no claim or lease-issuing code in the recorder before D3 (unit) |
 | `tenancy.py` | Helper: active membership for fixture users (R2) |
+| `storage_contract.py` + `test_storage_contract_memory.py` | C02.05: reusable `StoragePort` contract (byte-exact round trip, length checks, typed missing object, idempotent delete, integrity verification, key independence) run against the in-memory fake; the R2 adapter will run the same class (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
