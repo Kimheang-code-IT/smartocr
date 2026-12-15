@@ -35,6 +35,9 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_b05_s6_upload_service_db.py` | B05-S6/C04: upload saga on the real repository: row and object agree; refused commits leave no orphan object (**db**) |
 | `test_b05_s6_ocr_service_db.py` | B05-S6/D02: OCR submission service: upload → `start_job` → `queued` in one transaction, replay not re-queued, scoped reads, denial creates nothing (**db**) |
 | `test_d05_ocr_processing.py` | D05: worker attempt core with a fake engine: stream closing, untrusted-output validation, raw + normalized text, retry/backoff vs terminal classification, page limit before engine spend, policy validation (unit) |
+| `test_d05_attempt_recording_db.py` | D05/D06/E02: recording attempt outcomes: completed/retry/failed, fencing by lease token, late-worker refusal, idempotent and concurrent re-send, all-or-nothing rollback, tenant filter, upload → results end to end (**db**; `simulate_claim` is a test-only stand-in for the D3 claim) |
+| `test_d05_attempts_static.py` | D05: no claim or lease-issuing code in the recorder before D3 (unit) |
+| `tenancy.py` | Helper: active membership for fixture users (R2) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
