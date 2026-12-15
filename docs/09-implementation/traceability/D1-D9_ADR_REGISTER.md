@@ -70,7 +70,7 @@ It does **not** replace `traceability/BLOCKERS_AND_DECISIONS.md` (personal workf
 | Does **not** block | `ocr_jobs` core columns, attempt history, result tables |
 | Owner | Kimheang + Vongvechika (technical), team for the container decision |
 | Evidence to close | ADR naming the mechanism; a concurrency test plan proving single claim per job |
-| ADR to write | `ADR-003 Queue mechanism` |
+| ADR to write | `ADR-003 Queue mechanism`: **drafted 2026-12-15 as Proposed** (`ADR-003-queue-mechanism.md`), recommending PostgreSQL `SKIP LOCKED`; **not approved**, status stays Open |
 
 ### D4 — OIDC identity provider
 
