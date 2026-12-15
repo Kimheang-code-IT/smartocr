@@ -104,22 +104,27 @@ class DocumentOcrView:
 
 def derive_status(latest_job: OcrJobRecord | None, review_state: str) -> OcrStatus:
     """A02 §9 mapping (proposed). Pure, so it is unit-tested on its own."""
-    if latest_job is None:
+    return derive_status_from(latest_job.status if latest_job is not None else None, review_state)
+
+
+def derive_status_from(job_status: str | None, review_state: str) -> OcrStatus:
+    """The same mapping from bare values (``None`` = no job); used by aggregate
+    reports so a count and a single document can never disagree."""
+    if job_status is None:
         return "not_processed"
-    status = latest_job.status
-    if status in ("pending", "queued"):
+    if job_status in ("pending", "queued"):
         return "queued"
-    if status == "processing":
+    if job_status == "processing":
         return "processing"
-    if status == "failed":
+    if job_status == "failed":
         return "failed"
-    if status == "completed":
+    if job_status == "completed":
         if review_state == "pending":
             return "needs_review"
         if review_state in ("not_required", "accepted"):
             return "completed"
         raise ValueError(f"unknown review_state: {review_state!r}")
-    raise ValueError(f"unknown job status: {status!r}")
+    raise ValueError(f"unknown job status: {job_status!r}")
 
 
 class OcrResultReader:

@@ -39,6 +39,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_d05_attempts_static.py` | D05: no claim or lease-issuing code in the recorder before D3 (unit) |
 | `test_e02_result_reader.py` | E02: derived OCR status (A02 §9 mapping, unknown values refused) and page-text joining (unit) |
 | `test_e02_result_reader_db.py` | E02/E05: document OCR view: status from the latest job, page-ordered raw + normalized text with provenance, previous text kept during a re-run, only the completing attempt read, other account and trashed document hidden (**db**) |
+| `test_f05_report_repository_db.py` | F05: account snapshot counts ("as of now"): empty account, reconciliation against fixture rows (derived statuses sum to active documents, re-runs counted, trashed documents), completing-attempt pages only, no cross-account leakage (**db**) |
 | `tenancy.py` | Helper: active membership for fixture users (R2) |
 | `storage_contract.py` + `test_storage_contract_memory.py` | C02.05: reusable `StoragePort` contract (byte-exact round trip, length checks, typed missing object, idempotent delete, integrity verification, key independence) run against the in-memory fake; the R2 adapter will run the same class (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
