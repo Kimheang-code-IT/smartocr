@@ -74,3 +74,26 @@ class Conflict(DomainError):
     stale ``expected_version`` or a repeated intent."""
 
     code = "CONFLICT"
+
+
+# -- Added in B05-S6 (2026-12-15) for the upload service ------------------------
+# These follow codes already drafted in A02 §5 (proposed, not approved). As for
+# the classes above, ``code`` is internal; the route layer owns the wire codes.
+
+
+class UnsupportedMediaType(DomainError):
+    """The file's sniffed content type is not allowed by the intake policy."""
+
+    code = "UNSUPPORTED_MEDIA_TYPE"
+
+
+class PayloadTooLarge(DomainError):
+    """The file exceeds a size limit of the intake policy."""
+
+    code = "PAYLOAD_TOO_LARGE"
+
+
+class StorageUnavailable(DomainError):
+    """Private object storage failed. The message never contains a key or URL."""
+
+    code = "STORAGE_UNAVAILABLE"
