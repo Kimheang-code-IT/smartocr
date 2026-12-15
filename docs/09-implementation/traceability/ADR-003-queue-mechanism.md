@@ -92,3 +92,33 @@ The result is exactly the existing `ClaimedJob`.
 ## 7. Consequences
 
 When approved, the remaining work is one small module (claim, renew, recover) plus a worker loop. Upload → job → claim → `run_attempt` → `AttemptRecorder` then runs end to end. If a broker (D) is chosen instead, the claim module changes, but `ClaimedJob`, `run_attempt`, `AttemptRecorder` and their tests stay.
+
+## 8. Owner's preference and evaluation (added 2026-12-15, `DEC-24`)
+
+**Recorded preference (Vongvechika, session brief, 2026-12-15):** a PostgreSQL-backed durable queue using row-level locking, lease tokens, attempt numbers, heartbeat renewal and expired-lease recovery, put to the team as a recommendation. This is the student's **technical preference, not a team or supervisor approval**. The status stays **Proposed**.
+
+The preference was checked against this ADR, item by item:
+
+| Element of the preference | Where in this ADR | Already built (no D3 needed) |
+|---|---|---|
+| Durable queue in PostgreSQL | §3, option A (`ocr_jobs` is the queue) | Jobs, attempts and results tables (rev. 0003) |
+| Row-level locking | §4 claim: `FOR UPDATE SKIP LOCKED` | Recording locks the job row `FOR UPDATE` |
+| Lease tokens | §4 claim issues a fresh `lease_token` | Fencing on write (`attempts.py`, tests d05_db_10/11) |
+| Attempt numbers | §4 claim increments `attempt_count`, opens the attempt row | Recorder requires `attempt_count == attempt_number` |
+| Heartbeat renewal | §4 renewal | Not built (D3) |
+| Expired-lease recovery | §4 recovery (D01-T7) | Not built (D3) |
+
+**Result:** the preference matches option A as written. No part of it needs a broker, a new dependency or a sixth container.
+
+### 8.1 Proposed rule for `F-D06-01` (a final attempt whose lease expires)
+
+An expired final attempt needs a defined end state. Without one, a job that reaches its budget through recovery stays `queued` and can never be claimed. Proposed rule, for the D3 decision:
+
+| Case | Job | Attempt row | Proposed `error_code` |
+|---|---|---|---|
+| `processing`, lease expired, `attempt_count < max_attempts` | → `queued` (D01-T7), lease cleared, `next_retry_at` per backoff | `outcome='lease_expired'`, `finished_at=now()` | `lease_expired` |
+| `processing`, lease expired, `attempt_count >= max_attempts` | → **`failed`** (new drafted row "T7b", trigger `lease_expired_exhausted`), lease cleared, `finished_at=now()` | `outcome='lease_expired'`, `finished_at=now()` | `lease_expired` |
+
+Both run in one short transaction per job, guarded by `status='processing' AND lease_expires_at < now()` under `FOR UPDATE SKIP LOCKED`. A worker that wakes up late then fails fencing (token cleared) and gets `StaleAttempt`.
+
+**Not done before approval:** T7b is not added to `lifecycle.py`, and no claim/renew/recover code exists. The `outcome` value `lease_expired` also needs the attempt-outcome vocabulary review (`ocr_job_attempts.outcome` has no CHECK yet).

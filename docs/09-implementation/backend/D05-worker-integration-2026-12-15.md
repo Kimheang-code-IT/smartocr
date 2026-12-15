@@ -107,3 +107,4 @@ Mutation checks (originals restored, `cmp`-identical): attempt recorder 5/5 (tok
 | Date | Change |
 |---|---|
 | 2026-12-15 | Implemented and verified (AI-drafted, `DEC-23`) |
+| 2026-12-15 | Review follow-up: `F-D05-01` (conflicting re-send accepted as replay) and `F-D05-02` (retry on the final attempt) fixed in `e67a904`; see `E02-results-reports-lifecycle-2026-12-15.md` §2 |
