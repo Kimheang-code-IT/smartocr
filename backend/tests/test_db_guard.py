@@ -404,6 +404,7 @@ def test_tb04_31_db_modules_carry_the_marker() -> None:
         "test_e02_result_reader_db",  # E02/E05 result reader
         "test_f05_report_repository_db",  # F05 account snapshot
         "test_c06_object_audit_db",  # C06 object audit (dry run)
+        "test_mvp_workflow_db",  # synthetic end-to-end demonstration
     ):
         assert "db" in _module_marks(name), f"{name} must be marked db"
     # These modules are pure unit: no db marker, they run without a database.

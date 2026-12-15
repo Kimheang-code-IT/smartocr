@@ -34,6 +34,9 @@ Provisional behaviour choices, recorded in ``DEC-22`` for review:
   ``TransientEngineError`` *or any unexpected exception* is retryable while
   the budget lasts, so an unknown error is retried a bounded number of times
   rather than failing a job on the first glitch.
+- **Storage while opening pages** (``F-MVP-01``): a missing original
+  (``ObjectMissingError``) fails at once with ``source_missing``; a storage
+  outage (``StorageUnavailableError``) is retryable as ``storage_unavailable``.
 - **Error codes** are fixed strings, never exception text, so no model output
   or path can leak into ``last_error_code``.
 
@@ -55,6 +58,7 @@ from app.modules.ocr.results import (
     decode_raw_bytes,
     validate_page_results,
 )
+from app.shared.storage.port import ObjectMissingError, StorageUnavailableError
 
 # -- ports (implemented by Kimheang's adapter and the preprocessing step) ------
 
@@ -126,6 +130,8 @@ ERROR_ENGINE_PERMANENT = "engine_permanent"
 ERROR_ENGINE_UNEXPECTED = "engine_unexpected"
 ERROR_INVALID_OUTPUT = "invalid_output"
 ERROR_NO_PAGES = "no_pages"
+ERROR_SOURCE_MISSING = "source_missing"
+ERROR_STORAGE_UNAVAILABLE = "storage_unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +172,12 @@ def run_attempt(
             finally:
                 stream.close()
             raw.append(PageResultInput(page_number=page.page_number, raw_text=decode_raw_bytes(output)))
+    except ObjectMissingError:
+        # The original is gone: retrying cannot help (F-MVP-01).
+        return _failed(attempt_number, ERROR_SOURCE_MISSING)
+    except StorageUnavailableError:
+        # An outage, not an engine problem: retried while the budget lasts.
+        return _retry_or_fail(attempt_number, policy, ERROR_STORAGE_UNAVAILABLE)
     except PermanentEngineError:
         return _failed(attempt_number, ERROR_ENGINE_PERMANENT)
     except UndecodableResult:

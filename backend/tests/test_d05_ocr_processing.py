@@ -181,3 +181,25 @@ def test_d05_10_attempt_number_must_be_within_the_budget(attempt):
 def test_d05_11_misconfigured_policy_fails_before_any_engine_call(change):
     with pytest.raises(ValueError):
         replace(POLICY, **change)
+
+
+def test_d05_12_a_missing_original_fails_at_once_and_closes_streams():
+    """F-MVP-01: retrying cannot bring a deleted original back."""
+    from app.modules.ocr.processing import ERROR_SOURCE_MISSING
+    from app.shared.storage.port import ObjectMissingError
+
+    engine = Engine()
+    the_pages = [Page(1), Page(2, open_error=ObjectMissingError("gone"))]
+    outcome = run_attempt(engine, the_pages, attempt_number=1, policy=POLICY)
+    assert (outcome.kind, outcome.error_code) == ("failed", ERROR_SOURCE_MISSING)
+    assert all_closed(the_pages)
+
+
+@pytest.mark.parametrize(("attempt", "kind"), [(1, "retry"), (3, "failed")])
+def test_d05_13_a_storage_outage_is_retried_as_storage_until_the_budget_ends(attempt, kind):
+    from app.modules.ocr.processing import ERROR_STORAGE_UNAVAILABLE
+    from app.shared.storage.port import StorageUnavailableError
+
+    the_pages = [Page(1, open_error=StorageUnavailableError("down"))]
+    outcome = run_attempt(Engine(), the_pages, attempt_number=attempt, policy=POLICY)
+    assert (outcome.kind, outcome.error_code) == (kind, ERROR_STORAGE_UNAVAILABLE)
