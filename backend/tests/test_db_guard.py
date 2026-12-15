@@ -399,6 +399,7 @@ def test_tb04_31_db_modules_carry_the_marker() -> None:
         "test_b05_s4_folder_repository_db",  # B05-S4 folder repository
         "test_b05_s5_ocr_job_repository_db",  # B05-S5 OCR job repository
         "test_b05_s6_upload_service_db",  # B05-S6 upload saga
+        "test_b05_s6_ocr_service_db",  # B05-S6 OCR submission service
     ):
         assert "db" in _module_marks(name), f"{name} must be marked db"
     # These modules are pure unit: no db marker, they run without a database.

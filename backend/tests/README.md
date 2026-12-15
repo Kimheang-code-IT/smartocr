@@ -33,6 +33,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_b05_s5_ocr_job_repository_db.py` | B05-S5: OCR job submission on the real migrations: idempotent replay incl. a two-connection duplicate, key/document conflict, active-document check, `pending → queued`, scoped newest-first pages (**db**) |
 | `test_b05_s6_upload_service.py` | B05-S6/C04: upload saga with fakes: authorization first, owner from the actor, intake errors → domain errors, storage failure, compensation and the deletion obligation (unit) |
 | `test_b05_s6_upload_service_db.py` | B05-S6/C04: upload saga on the real repository: row and object agree; refused commits leave no orphan object (**db**) |
+| `test_b05_s6_ocr_service_db.py` | B05-S6/D02: OCR submission service: upload → `start_job` → `queued` in one transaction, replay not re-queued, scoped reads, denial creates nothing (**db**) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
 | `db_guard.py` | B04-R01 guard module (four-layer validation; see `docs/09-implementation/backend/B04-R01-fixture-safety-spec-2026-12-08.md`) |
 
