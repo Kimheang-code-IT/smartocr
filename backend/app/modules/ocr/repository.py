@@ -144,13 +144,22 @@ class SqlOcrJobRepository:
         if found is None:
             raise ResourceNotFound("document")
 
-    def _by_key(self, scope: Scope, key: str) -> OcrJobRecord:
+    def _find_by_key(self, scope: Scope, key: str) -> OcrJobRecord | None:
         row = self._session.execute(
             select(*_COLUMNS).where(
                 _TABLE.c.account_id == scope.account_id, _TABLE.c.idempotency_key == key
             )
-        ).mappings().one()
-        return _record(row)
+        ).mappings().one_or_none()
+        return _record(row) if row is not None else None
+
+    @staticmethod
+    def _replay(existing: OcrJobRecord, data: NewOcrJob) -> Submission:
+        if existing.document_id != data.document_id:
+            raise Conflict(
+                "this idempotency key was already used for another document",
+                details={"field": "idempotency_key"},
+            )
+        return Submission(job=existing, created=False)
 
     # -- writes ---------------------------------------------------------
 
@@ -165,6 +174,12 @@ class SqlOcrJobRepository:
             raise ValidationFailed(
                 "max_attempts must be at least 1", details={"field": "max_attempts"}
             )
+        # A replay returns the original job even if the document has since
+        # been trashed (A02 §11 rule 6; review finding R3). Only a NEW key
+        # needs an active document.
+        existing = self._find_by_key(scope, data.idempotency_key)
+        if existing is not None:
+            return self._replay(existing, data)
         self._require_active_document(scope, data.document_id)
         statement = (
             pg_insert(_TABLE)
@@ -193,13 +208,12 @@ class SqlOcrJobRepository:
         if row is not None:
             return Submission(job=_record(row), created=True)
 
-        existing = self._by_key(scope, data.idempotency_key)
-        if existing.document_id != data.document_id:
-            raise Conflict(
-                "this idempotency key was already used for another document",
-                details={"field": "idempotency_key"},
-            )
-        return Submission(job=existing, created=False)
+        # Lost the race to a concurrent first submission of the same key:
+        # ON CONFLICT waited for it, so the row is now committed and visible.
+        existing = self._find_by_key(scope, data.idempotency_key)
+        if existing is None:  # pragma: no cover - the conflict proves a row exists
+            raise RuntimeError("idempotency conflict without a committed row")
+        return self._replay(existing, data)
 
     def mark_queued(self, scope: Scope, job_id: uuid.UUID) -> OcrJobRecord | None:
         """D01-T2: the submission committed; the job may now be picked up.

@@ -229,3 +229,22 @@ def test_s5_db_21_rolled_back_unit_leaves_no_job(migrated_engine, tenants):
             SqlOcrJobRepository(w.session).submit(a.scope, job(a.doc_id))
             raise RuntimeError("service failed after the submit")
     assert job_count(migrated_engine) == 0
+
+
+def test_s5_db_07_replay_after_the_document_was_trashed_returns_the_original(
+    migrated_engine, tenants
+):
+    """R3 (2026-12-15 review): A02 §11 rule 6 says a replay returns the
+    original result. The active-document check must therefore not run for a
+    key that already exists; a NEW key for a trashed document is still refused."""
+    a, _ = tenants
+    with uow(migrated_engine) as w:
+        original = SqlOcrJobRepository(w.session).submit(a.scope, job(a.doc_id)).job
+    with uow(migrated_engine) as w:
+        SqlDocumentRepository(w.session).trash(a.scope, a.doc_id)
+    with uow(migrated_engine) as w:
+        repo = SqlOcrJobRepository(w.session)
+        replay = repo.submit(a.scope, job(a.doc_id))
+        with pytest.raises(ResourceNotFound):
+            repo.submit(a.scope, job(a.doc_id, key="fresh-key"))
+    assert replay.created is False and replay.job.id == original.id
