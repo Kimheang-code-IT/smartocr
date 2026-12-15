@@ -19,9 +19,12 @@ Rules:
    attempt_number``. Otherwise ``StaleAttempt`` is raised and **nothing is
    written**: a late or duplicate worker can never overwrite a newer attempt.
 2. **Idempotent re-send.** If this exact attempt (same number and token)
-   already recorded the same outcome, the stored job is returned unchanged.
-   This covers a worker that committed, crashed before acknowledging, and
-   sends again.
+   already recorded an **identical** outcome (kind, error code and, for a
+   completed attempt, every page's number, raw text, normalized text and
+   normalization policy), the stored job is returned unchanged. This covers a
+   worker that committed, crashed before acknowledging, and sends again. Any
+   difference raises ``ConflictingReplay`` and writes nothing: the first
+   recorded result stays authoritative (F-D05-01).
 3. **All or nothing.** Page rows, the attempt row and the job transition are
    written in the caller's single unit of work. A unique ``(job_id,
    page_number, attempt_number)`` constraint blocks duplicate page rows.
@@ -30,6 +33,8 @@ Rules:
    ``confidence``, ``model_revision`` and ``duration_ms`` stay NULL until the
    output contract (D5) defines them.
 5. **Tenant isolation.** Every statement filters on the claimed job's account.
+6. **Retry guard.** A ``retry`` outcome is refused once the job's own
+   ``max_attempts`` is reached (drafted D01 guard ``attempt < max``).
 
 Status: AI-drafted under ``DEC-23``; student review pending; D3/D5/E02 open.
 """
@@ -52,6 +57,7 @@ from app.modules.ocr.processing import (
     AttemptPolicy,
     OcrEngine,
     PageSource,
+    ProcessedPage,
     run_attempt,
 )
 from app.modules.ocr.repository import OcrJobRecord, _record as _job_record
@@ -86,6 +92,13 @@ class StaleAttempt(RuntimeError):
     ``DomainError``: no user sees it; the worker logs it and moves on."""
 
 
+class ConflictingReplay(StaleAttempt):
+    """The same attempt was already recorded with a DIFFERENT result. Nothing
+    is written; the first result stays. Distinct from a plain stale lease so a
+    worker or an operator can tell "duplicate" from "two different answers for
+    one attempt" (a worker bug, or a non-deterministic engine re-run)."""
+
+
 class AttemptRecorder:
     """Writes one attempt's outcome on the caller's session (no commit here)."""
 
@@ -111,9 +124,18 @@ class AttemptRecorder:
             and job["attempt_count"] == claimed.attempt_number
         )
         if not owns_it:
-            if self._already_recorded(claimed, outcome):
-                return _job_record(job)
-            raise StaleAttempt("the lease is no longer held by this attempt")
+            stored = self._stored_outcome(claimed)
+            if stored is None:
+                raise StaleAttempt("the lease is no longer held by this attempt")
+            if stored != _fingerprint(outcome):
+                raise ConflictingReplay("this attempt was already recorded with a different result")
+            return _job_record(job)
+
+        if outcome.kind == "retry" and job["attempt_count"] >= job["max_attempts"]:
+            # D01 guard for processing -> queued is attempt < max. run_attempt
+            # already turns the last retry into "failed"; this is the domain
+            # check for any other caller (F-D05-02). Nothing is written.
+            raise ValueError("a retry is not allowed: the job's retry budget is spent")
 
         if outcome.kind == "completed":
             self._insert_pages(claimed, outcome)
@@ -155,17 +177,35 @@ class AttemptRecorder:
         ).mappings().one()
         return _job_record(row)
 
-    def _already_recorded(self, claimed: ClaimedJob, outcome: AttemptOutcome) -> bool:
-        stored = self._session.execute(
-            select(_ATTEMPTS.c.outcome).where(
+    def _stored_outcome(self, claimed: ClaimedJob) -> tuple[object, ...] | None:
+        """The fingerprint of this exact attempt's recorded result, or ``None``
+        if this attempt (same number and token) has not finished."""
+        attempt = self._session.execute(
+            select(_ATTEMPTS.c.outcome, _ATTEMPTS.c.error_code).where(
                 _ATTEMPTS.c.job_id == claimed.job_id,
                 _ATTEMPTS.c.account_id == claimed.account_id,
                 _ATTEMPTS.c.attempt_number == claimed.attempt_number,
                 _ATTEMPTS.c.lease_token == claimed.lease_token,
                 _ATTEMPTS.c.finished_at.is_not(None),
             )
-        ).scalar_one_or_none()
-        return stored == outcome.kind
+        ).one_or_none()
+        if attempt is None:
+            return None
+        pages = self._session.execute(
+            select(
+                _PAGES.c.page_number,
+                _PAGES.c.raw_text,
+                _PAGES.c.normalized_text,
+                _PAGES.c.unicode_policy,
+            )
+            .where(
+                _PAGES.c.job_id == claimed.job_id,
+                _PAGES.c.account_id == claimed.account_id,
+                _PAGES.c.attempt_number == claimed.attempt_number,
+            )
+            .order_by(_PAGES.c.page_number)
+        ).all()
+        return (attempt.outcome, attempt.error_code, tuple(tuple(row) for row in pages))
 
     def _insert_pages(self, claimed: ClaimedJob, outcome: AttemptOutcome) -> None:
         if not outcome.pages:
@@ -182,11 +222,24 @@ class AttemptRecorder:
                     attempt_number=claimed.attempt_number,
                     raw_text=page.raw_text,
                     normalized_text=page.normalized.value,
-                    unicode_policy=f"{page.normalized.normal_form};{page.normalized.policy_version}",
+                    unicode_policy=_unicode_policy(page),
                 )
                 for page in outcome.pages
             ],
         )
+
+
+def _unicode_policy(page: ProcessedPage) -> str:
+    return f"{page.normalized.normal_form};{page.normalized.policy_version}"
+
+
+def _fingerprint(outcome: AttemptOutcome) -> tuple[object, ...]:
+    """What ``_stored_outcome`` would read back had ``outcome`` been recorded."""
+    pages = tuple(
+        (p.page_number, p.raw_text, p.normalized.value, _unicode_policy(p))
+        for p in sorted(outcome.pages, key=lambda p: p.page_number)
+    ) if outcome.kind == "completed" else ()
+    return (outcome.kind, outcome.error_code, pages)
 
 
 def process_claimed_job(

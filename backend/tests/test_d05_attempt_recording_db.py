@@ -383,3 +383,64 @@ def test_d05_db_16_concurrent_duplicate_recording_waits_then_is_idempotent(world
     assert "error" not in seen, seen.get("error")
     assert seen["result"].id == first.id and seen["result"].status == "completed"
     assert len(pages_of(world, job_id)) == 1
+
+
+# -- replay must match content, not only the outcome kind (F-D05-01) ----------------
+
+
+def test_d05_db_17_a_resend_with_different_page_text_is_refused(world):
+    from app.modules.ocr.attempts import ConflictingReplay
+
+    job_id = world.start()
+    claimed = simulate_claim(world, job_id)
+    first = record(world, claimed, completed(1, page(1, "original")))
+    with pytest.raises(ConflictingReplay):
+        record(world, claimed, completed(1, page(1, "tampered")))
+    with pytest.raises(ConflictingReplay):  # an extra page is different content too
+        record(world, claimed, completed(1, page(1, "original"), page(2, "extra")))
+    assert [r.raw_text for r in pages_of(world, job_id)] == ["original"]
+    assert job_row(world, job_id)["updated_at"] == first.updated_at
+
+
+def test_d05_db_18_a_resend_with_a_different_error_code_is_refused(world):
+    from app.modules.ocr.attempts import ConflictingReplay
+
+    job_id = world.start()
+    claimed = simulate_claim(world, job_id)
+    record(world, claimed, AttemptOutcome(kind="failed", attempt_number=1, error_code="invalid_output"))
+    again = record(world, claimed, AttemptOutcome(kind="failed", attempt_number=1, error_code="invalid_output"))
+    assert again.status == "failed"
+    with pytest.raises(ConflictingReplay):
+        record(world, claimed, AttemptOutcome(kind="failed", attempt_number=1, error_code="engine_permanent"))
+    assert job_row(world, job_id)["last_error_code"] == "invalid_output"
+
+
+def test_d05_db_19_a_resend_with_a_different_normalization_policy_is_refused(world):
+    from app.modules.ocr.attempts import ConflictingReplay
+
+    job_id = world.start()
+    claimed = simulate_claim(world, job_id)
+    record(world, claimed, completed(1, page(1, "same")))
+    other_policy = ProcessedPage(1, "same", NormalizedText("same", "NFC", "test-v2"))
+    with pytest.raises(ConflictingReplay):
+        record(world, claimed, completed(1, other_policy))
+
+
+def test_d05_db_23_an_outcome_for_another_attempt_number_is_refused(world):
+    job_id = world.start()
+    claimed = simulate_claim(world, job_id)
+    with pytest.raises(ValueError, match="different attempt"):
+        record(world, claimed, completed(2, page(1, "x")))
+    assert job_row(world, job_id)["status"] == "processing" and pages_of(world, job_id) == []
+
+
+def test_d05_db_24_a_retry_on_the_final_attempt_is_refused(world):
+    """D01 guard for processing -> queued: attempt < max (F-D05-02)."""
+    job_id = world.start(max_attempts=1)
+    claimed = simulate_claim(world, job_id)
+    retry = AttemptOutcome(kind="retry", attempt_number=1, error_code="engine_transient", retry_after_seconds=5.0)
+    with pytest.raises(ValueError, match="retry budget"):
+        record(world, claimed, retry)
+    row = job_row(world, job_id)
+    assert row["status"] == "processing" and row["lease_token"] == claimed.lease_token
+    assert attempts(world, job_id)[0].outcome is None
