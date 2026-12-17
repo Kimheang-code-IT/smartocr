@@ -43,6 +43,7 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_c06_object_audit_db.py` | C06: dry-run object audit: healthy account, missing / size / type / checksum mismatch (trashed included), malformed key, keyset paging checks each document once, outage stops the audit and is never reported as missing, tenant scope, nothing written (**db**) |
 | `test_mvp_workflow_db.py` | **Synthetic end-to-end demonstration**: account → upload → checksum → job → simulated claim → worker step → page results → status/text → account counts → object audit; plus invalid/oversized/storage-down uploads, DB failure with failed compensation, retry exhaustion over three attempts, missing original, storage outage during processing, cross-account denial (**db**; in-memory storage, scripted engine, `simulate_claim`) |
 | `test_c05_document_service_db.py` | C05: document service: scoped list/get, rename with name/version/account checks, all-or-nothing trash and restore batches (missing id, other account, restore conflict roll back the batch), batch validation and per-item authorization before any write (**db**) |
+| `test_run_db_tests_script.py` | `scripts/run_db_tests.py` helpers: generated database name/URL pass the B04-R01 guard, no password, inherited `SMARTOCR_TEST_*` variables dropped, JUnit counts, missing binaries stop before anything is created (unit) |
 | `tenancy.py` | Helper: active membership for fixture users (R2) |
 | `storage_contract.py` + `test_storage_contract_memory.py` | C02.05: reusable `StoragePort` contract (byte-exact round trip, length checks, typed missing object, idempotent delete, integrity verification, key independence) run against the in-memory fake; the R2 adapter will run the same class (unit) |
 | `conftest.py` | Shared fixtures; the B04-R01 guard choke point |
@@ -83,6 +84,23 @@ to run (a failure, never a silent pass) unless all of the following hold:
    name begins with `smartocr_test`.
 
 ## Commands
+
+### Recommended: the repository runner (any OS with PostgreSQL 16 binaries)
+
+```sh
+cd backend
+python scripts/run_db_tests.py                        # whole suite on a throw-away cluster
+python scripts/run_db_tests.py -- -m db -q            # pytest arguments go after --
+python scripts/run_db_tests.py --report run.md        # also write the evidence summary
+# binaries not on PATH?  --pg-bin <dir with initdb/pg_ctl>  or  SMARTOCR_PG_BIN=<dir>
+```
+
+It creates a new cluster in a temporary directory, listening on 127.0.0.1 only, with no password. It provisions and marks one database
+(`smartocr_run_test_<random>`) and runs pytest with the two variables set in the child process only, so every guard layer still runs.
+It prints platform, Python, PostgreSQL, git commit, counts and exit status, then stops that server and deletes that directory only.
+It cannot target any other database (there is no URL option). Setup failures exit 90–94 with no test run.
+
+### Manual (the operator steps the runner automates)
 
 ```powershell
 cd backend
