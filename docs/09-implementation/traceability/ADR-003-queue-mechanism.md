@@ -122,3 +122,66 @@ An expired final attempt needs a defined end state. Without one, a job that reac
 Both run in one short transaction per job, guarded by `status='processing' AND lease_expires_at < now()` under `FOR UPDATE SKIP LOCKED`. A worker that wakes up late then fails fencing (token cleared) and gets `StaleAttempt`.
 
 **Not done before approval:** T7b is not added to `lifecycle.py`, and no claim/renew/recover code exists. The `outcome` value `lease_expired` also needs the attempt-outcome vocabulary review (`ocr_job_attempts.outcome` has no CHECK yet).
+
+## 9. Readiness review and implementation guide (added 2026-12-17, `DEC-27`)
+
+**Status unchanged: Proposed.** No D3 approval is recorded, and `B-09` is open, so nothing below is implemented. This section is the material the student needs to build the queue **after** approval. It was checked against the live code at `5d30398`.
+
+### 9.1 Review of §4 against the code
+
+| # | Finding | Recommendation |
+|---|---|---|
+| Q-01 | The claim is the **only statement that is not account-scoped**: a worker serves every account. It is not covered by the E05 audit's "every statement is scoped" rule | Make it an explicit, reviewed exception: it runs only under the worker identity (A02 `get_document_for_worker` row), and everything after the claim is scoped by `ClaimedJob.account_id` (already true in `attempts.py`) |
+| Q-02 | `ClaimedJob` has no `storage_key` or `mime_type`, so `pages_for(claimed)` cannot find the file without another read. A02 §10 drafted `storage_key` and `page_count` in `ClaimedJob` | Have the claim `JOIN documents` (same transaction, `d.account_id = j.account_id`) and return `storage_key` and `mime_type`; add them to `ClaimedJob` then. The recorder already checks the document id (`F-ISO-01`) |
+| Q-03 | A job whose document was **trashed** after submission is still claimable | Decide: (a) process anyway (trash is reversible; recommended, simplest), or (b) end as `failed` with `document_trashed` at claim time. Needs the owner and Kimheang |
+| Q-04 | §4 renewal checks `id`, `lease_token` and `status` only | Also check `account_id` and `attempt_count = :attempt_number`, the same fence as recording |
+| Q-05 | §4 recovery says "→ `queued`" but does not set `next_retry_at` | Use the same backoff as T5 (`lifecycle.retry_backoff_seconds`) so a crashing document does not loop at full speed; T7b (§8.1) when the budget is spent |
+| Q-06 | `ix_ocr_jobs_claim (status, next_retry_at) WHERE status='queued'` does not cover `ORDER BY coalesce(next_retry_at, queued_at), id` | Fine at thesis scale (a sort over queued rows); capture `EXPLAIN ANALYZE` on synthetic volume before claiming anything about performance |
+| Q-07 | Worker shutdown and interruption are not covered in §4 | See §9.3. No new state is needed: an interrupted attempt is recovered through lease expiry |
+| Q-08 | `ocr_job_attempts.outcome` has no CHECK; values in use are `completed`, `retry`, `failed`, plus `lease_expired` proposed | Add the vocabulary to the schema review (`B-04`) |
+
+### 9.2 Code to write after approval (student-authored)
+
+All new code goes in `app/modules/ocr/queue.py` and `backend/worker/main.py`.
+
+| Function | Transaction | Notes |
+|---|---|---|
+| `claim_next(session, *, worker_id, lease_seconds) -> ClaimedJob \| None` | One short unit of work: §4 `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1)` + `INSERT` attempt row; `validate_transition("queued", "processing", trigger="claim_acquired_lease")` | `gen_random_uuid()` is built into PostgreSQL 13+; returns the fields of `ClaimedJob` (+ Q-02) |
+| `renew(session, claimed, *, lease_seconds) -> bool` | Own short unit of work; `False` = lease lost | Q-04 guards |
+| `recover_expired(session, *, limit, policy) -> int` | One unit of work per batch; `FOR UPDATE SKIP LOCKED` over `ix_ocr_jobs_lease_expiry` | T7 (requeue with backoff) or T7b (fail, `lease_expired`); attempt row `finished_at`, `outcome='lease_expired'`. Add T7b to `lifecycle.ALLOWED_TRANSITIONS` and its test |
+| Worker loop (`worker/main.py`) | No transaction across inference (unchanged rule) | Below |
+
+Worker loop, step by step:
+
+1. Every `recovery_interval`: `recover_expired`.
+2. `claim_next`. If none: sleep `poll_interval` (with jitter), then go to step 1.
+3. Start a heartbeat that calls `renew` every `lease_seconds / 3`, on **its own** connection and unit of work. If `renew` returns `False`, set an "abandon" flag.
+4. `process_claimed_job(claimed, pages_for=…, engine=…, policy=…, uow_factory=…)`. That step and the recorder already exist and are tested.
+5. `StaleAttempt` / `ConflictingReplay`: log the job id and the code only, then continue. Anything else: log and continue. The lease expires and recovery takes over.
+6. Stop the heartbeat; go to step 1.
+
+### 9.3 Shutdown and interruption
+
+| Event | Behaviour (no new state) |
+|---|---|
+| SIGTERM / SIGINT | Stop claiming; let the current attempt finish up to a grace period; exit. Past the grace period, exit anyway: the lease expires and recovery requeues the job (or fails it, T7b) |
+| Process killed or crashed mid-inference | Nothing was written; recovery handles it after the lease expires |
+| Crash after the recording commit, before acknowledging | The job is already final; a re-send is idempotent or `ConflictingReplay` (tested) |
+| Database down while recording | The unit of work rolls back; the lease expires; recovery |
+| Heartbeat lost (network) | `renew` fails → abandon flag → the result is discarded; if it is recorded anyway, fencing refuses it (tested) |
+
+### 9.4 Tests to write with it (on `scripts/run_db_tests.py`)
+
+1. Two connections claim concurrently: each gets a different job, never the same one (SKIP LOCKED).
+2. A job with `next_retry_at` in the future is not claimed.
+3. A job at its budget is not claimed.
+4. `renew` with a wrong token or attempt returns `False` and changes nothing.
+5. An expired lease under budget → `queued` with backoff; at budget → `failed`, `lease_expired` (T7b).
+6. A late worker after recovery → `StaleAttempt` (reuse `d05_db_11`'s shape).
+7. A claim returns `storage_key` and `mime_type` from the same account (Q-02).
+8. A trashed document follows the Q-03 decision.
+9. The loop stops claiming on a shutdown signal (unit test with a fake clock/engine).
+
+### 9.5 Values still pending (D04, Kimheang)
+
+`lease_seconds`, the heartbeat interval, `poll_interval`, `recovery_interval`, the shutdown grace period, and the engine timeout per page. The lease must exceed the per-page engine timeout plus a renewal margin.

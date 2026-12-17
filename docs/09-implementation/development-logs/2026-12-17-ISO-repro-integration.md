@@ -15,3 +15,9 @@
 
 ## Next
 Student: write the folder service; review the code; send the handoff; push.
+
+## Later the same day: integration continuation (`DEC-27`)
+- State verified: no student folder-service code; D3 not approved; `B-09` open. **No code was written.**
+- ADR-003 §9: review of the drafted queue against the live code (Q-01..Q-08), post-approval implementation guide, shutdown behaviour, tests and pending values.
+- Integration handoff §5: R2 facts and the OCR pipeline gaps. Main gap: nothing writes `documents.page_count` / `document_pages`.
+- Baseline re-run: 469 passed via `scripts/run_db_tests.py` at `5d30398`.

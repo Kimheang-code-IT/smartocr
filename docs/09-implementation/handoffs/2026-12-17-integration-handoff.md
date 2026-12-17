@@ -47,3 +47,29 @@ Errors are typed `DomainError`s (`app/shared/errors.py`): `PermissionDenied`, `R
 - Review all AI-drafted code line by line.
 - Write the folder service (walkthrough: ISO record §3).
 - Send this handoff and push the branch.
+
+## 5. Storage and OCR integration gaps (added 2026-12-17, `DEC-27`)
+
+### 5.1 R2 adapter: verified facts and remaining requirements
+
+| Item | Fact or requirement |
+|---|---|
+| Content length | Upload already passes an exact `content_length` to `put` (`storage/upload.py`), which the S3 `PutObject` API requires; files are read into memory up to the intake limit first |
+| Contract | The adapter must pass `tests/storage_contract.py` (8 checks) unchanged, as the in-memory fake does |
+| Delete semantics | `StoragePort.delete` returns "did it exist?"; S3 `DeleteObject` does not say. The adapter needs a `head` first, or the port changes to return nothing (`F-C02-02`, review) |
+| Errors | 404 → `ObjectMissingError`; network/5xx/throttling → `StorageUnavailableError`. The worker now classifies these as `source_missing` (final) and `storage_unavailable` (retry) |
+| Account boundary | Keys come only from `build_document_key(account_id, …)`; the DB CHECK enforces the prefix; the audit re-checks it per object. The adapter must not accept any other key shape |
+| Not yet possible | Orphan detection needs a `list` operation on the port (C06) |
+| Still needed | `B-06` (library: boto3 or a minimal signer), `B-11` (bucket, scoped credentials in the secret store, `.env.example` placeholders). **No bucket has been contacted** |
+
+### 5.2 OCR pipeline: interface gaps
+
+| Stage | Exists | Gap | Owner |
+|---|---|---|---|
+| Claim → worker | `ClaimedJob` | No `storage_key`/`mime_type` in it (ADR-003 Q-02) | Vongvechika, after D3 |
+| Page generation | `PageSource.open() -> BinaryIO` protocol | No renderer: PDF → page images, images → one page; page count unknown before rendering | **Kimheang** |
+| Page facts | `documents.page_count`, `document_pages` table | **Nothing writes them.** Decide who writes them: the renderer, or the recorder on completion | Kimheang + Vongvechika |
+| Inference | `OcrEngine.recognize(image, *, page_number) -> bytes` | Adapter, timeouts, transient vs permanent error mapping, one real versioned response (D5) | **Kimheang** |
+| Validation / normalization | `validate_page_results`, `normalize_text` (NFC, versioned) | Limits E01-P7 from the real response | Vongvechika after D5 |
+| Persistence | `AttemptRecorder` (fencing, replay, F-ISO-01) | Partial-page policy (E02, currently all or nothing) | Team |
+| Status | `OcrResultService.document_view` | Q10 confirmation; who sets `review_state='pending'` | Kimheang + team |
