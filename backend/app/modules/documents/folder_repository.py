@@ -275,7 +275,9 @@ class SqlFolderRepository:
         if target is None:
             return None
         ids = self._ancestor_ids(scope, folder_id)
-        rows = self._session.execute(select(*_COLUMNS).where(_TABLE.c.id.in_(ids))).mappings()
+        rows = self._session.execute(
+            select(*_COLUMNS).where(_TABLE.c.account_id == scope.account_id, _TABLE.c.id.in_(ids))
+        ).mappings()  # account filter: defence in depth (F-ISO-02)
         by_id = {row["id"]: _record(row) for row in rows}
         chain: list[FolderRecord] = []
         current: FolderRecord | None = target

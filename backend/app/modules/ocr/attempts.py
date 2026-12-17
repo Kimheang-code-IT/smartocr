@@ -18,6 +18,7 @@ Rules:
    ``processing`` with the caller's ``lease_token`` and ``attempt_count ==
    attempt_number``. Otherwise ``StaleAttempt`` is raised and **nothing is
    written**: a late or duplicate worker can never overwrite a newer attempt.
+   The claim must also name the job's own document (``F-ISO-01``).
 2. **Idempotent re-send.** If this exact attempt (same number and token)
    already recorded an **identical** outcome (kind, error code and, for a
    completed attempt, every page's number, raw text, normalized text and
@@ -117,6 +118,10 @@ class AttemptRecorder:
         ).mappings().one_or_none()
         if job is None:
             raise StaleAttempt("job not found in the claimed account")
+        if job["document_id"] != claimed.document_id:
+            # F-ISO-01: page rows must belong to the job's own document. The
+            # composite FKs only prove "same account", so check it here.
+            raise StaleAttempt("the claim names a different document than the job")
 
         owns_it = (
             job["status"] == "processing"

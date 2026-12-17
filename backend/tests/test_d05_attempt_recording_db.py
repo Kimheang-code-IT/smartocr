@@ -444,3 +444,28 @@ def test_d05_db_24_a_retry_on_the_final_attempt_is_refused(world):
     row = job_row(world, job_id)
     assert row["status"] == "processing" and row["lease_token"] == claimed.lease_token
     assert attempts(world, job_id)[0].outcome is None
+
+
+def test_d05_db_25_a_claim_naming_another_document_writes_nothing(world):
+    """F-ISO-01: page rows must belong to the JOB's document. The composite
+    FKs only prove "same account", so the recorder must check it."""
+    import hashlib
+
+    from app.modules.documents.repository import NewDocument, SqlDocumentRepository
+
+    other_doc = uuid.uuid4()
+    with world.uow() as w:
+        SqlDocumentRepository(w.session).add(
+            world.actor.scope(),
+            NewDocument(
+                id=other_doc, owner_user_id=world.actor.user_id, folder_id=None, name="other.pdf",
+                mime_type="application/pdf", size_bytes=10, content_sha256=hashlib.sha256(b"o").hexdigest(),
+                source="upload", storage_key=f"{world.actor.account_id}/{other_doc}/original",
+            ),
+        )
+    job_id = world.start()
+    claimed = simulate_claim(world, job_id)
+    wrong = ClaimedJob(claimed.job_id, claimed.account_id, other_doc, 1, 3, claimed.lease_token)
+    with pytest.raises(StaleAttempt):
+        record(world, wrong, completed(1, page(1, "misfiled")))
+    assert pages_of(world, job_id) == [] and job_row(world, job_id)["status"] == "processing"
