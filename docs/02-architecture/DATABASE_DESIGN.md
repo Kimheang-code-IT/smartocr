@@ -61,5 +61,23 @@ The expanded diagram includes **12 existing candidate entities** from this regis
 
 **Ownership:** Vongvechika owns schema and migrations; Kimheang reviews API security and account isolation; Sokry documents the students' verified design and evidence in the SDD.
 
+## Approved status and result-versioning rules (2026-12-21)
+Approved target behaviour ([DECISIONS](../01-project/DECISIONS.md) AD-02, AD-09, AD-16, AD-18). The schema below is **Proposed** and needs Vongvechika's review against the provisional PR #64 models before any migration; PR #64 is not modified by this document.
+
+| Table / column | Rule | PR #64 today |
+|---|---|---|
+| `ocr_results` (new): `id`, `account_id`, `document_id`, `job_id` (unique), `final_attempt_number`, `mode`, `model_revision`, `review_status`, `reviewed_by`, `reviewed_at`, `created_at` | One row per **completed** job, written in the T4 transaction; never for a failed job. `review_status` IN (`needs_review`,`in_review`,`reviewed`) | Not present |
+| `documents.current_result_id` (new, nullable) | Composite FK (`current_result_id`, `account_id`) → `ocr_results`; must belong to the same document. Set to the first successful result; later successes are candidates; only an Owner promotes | Not present |
+| `documents.review_state` | **Replaced** by `ocr_results.review_status` (review is per result) | `not_required`/`pending`/`accepted` — conflicts |
+| `result_corrections` (new): `result_id`, `version` (unique per result), `base_version`, corrected pages/fields, `author_user_id`, `created_at`, note | Append-only; stale `base_version` → `409 stale_version`. Corrections stay with their result when another result is promoted | Not present |
+| `ocr_jobs.previous_job_id` (new, nullable) | Links Retry/Reprocess to the job it repeats | Not present |
+| `page_results.raw_text` | Immutable model output | Present |
+| `page_results.confidence` | Always `NULL` until a verified scoring method exists | Present (nullable) |
+| `documents.trashed_at` | `active` = NULL, `trashed` = set; trash/delete blocked while a job is pending/queued/processing (row lock, see OCR pipeline) | Present; no active-job guard |
+| Permanent delete | Owner only, from trash, no active job; audit event + storage-outbox row in one transaction; R2 object removed after commit | Not present |
+| `audit_events` | `result.created`, `result.promoted` (from, to, actor), `result.corrected`, `result.reviewed`, job events | Not present |
+
+`documents.version` (PR #64) is an optimistic-lock counter, not a result version. Results and corrections are deleted only with the document.
+
 ## Production design caveats (2026-12-01)
 The logical ERD now labels timestamp fields `timestamptz` and shows proposed retry-lease, next-retry, and R2-cleanup metadata. These are **candidate fields**, not verified database migrations. The diagram comments describe necessary uniqueness, tenant-safe FK/ownership checks, check constraints, transactional quota counting and indexing; they are NOT a substitute for real PostgreSQL DDL, Alembic migrations, tested backups, and isolated restore drills. Review actual schema with Vongvechika before implementation or production approval.

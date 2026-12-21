@@ -31,6 +31,28 @@ Do not change Actual to PASS before an executed, reproducible test.
 ## Required boundary tests
 Empty/corrupt PDF, wrong content-type, oversized image, many-page PDF, duplicate submissions, invalid OCR output, GPU downtime and retry exhaustion, revoked API key, expired OIDC token, quota race, cross-account report/export and deletion cleanup.
 
+## Automation and CI (2026-12-21)
+- **Frontend:** Vitest 5.1.2 + jsdom 31.0.1 + @testing-library/react 16.3.3 (already installed). `frontend/vitest.config.ts`, `frontend/vitest.setup.ts` and scripts `test` / `test:watch` are added in PR #67. Test files sit beside the code as `*.test.ts(x)`. **Zero tests exist**; `pnpm test` passes only because `--passWithNoTests` is set — this is not coverage.
+- **CI:** `.github/workflows/ci.yml` (PR #67) runs install, typecheck, lint, test and build. Backend pytest against PostgreSQL is added when PR #64 lands; concurrency tests (trash vs submit) must run on PostgreSQL, not SQLite.
+- **Branch protection is unavailable** on this private repository without GitHub Pro (HTTP 403, 2026-12-21), so required checks cannot be enforced.
+- **Not yet approved:** `@testing-library/user-event`, `@testing-library/jest-dom`, Playwright + axe (OD-14).
+
+### Student-owned test tasks (each student writes and explains their own tests)
+| ID | Area | Owner | Layer | Key cases |
+|---|---|---|---|---|
+| TT-01 | Upload validation | Kimheang | Unit + component | Types by content and extension, 20 MB boundary, 11th file rejected, one bad file leaves the rest |
+| TT-02 | OCR state transitions | Vongvechika (backend), Kimheang (UI mapping) | Unit | T1–T7 allowed, all others rejected, terminal states final |
+| TT-03 | Retry rules | Vongvechika | Unit + integration | Transient vs permanent codes, 3 attempts, 10 s/30 s delays, lease expiry counts, exhaustion → `failed` |
+| TT-04 | Duplicate submission | Kimheang, Vongvechika | Component + integration | Double click → one request; same `Idempotency-Key` → same job; busy document → 409 |
+| TT-05 | Result versioning | Vongvechika | Integration | First success current; later success candidate; failure never replaces; raw text unchanged; promote audited |
+| TT-06 | Document management | Vongvechika, Kimheang | Integration + component | Trash blocked while a job is active; concurrent trash + submit, one wins; restore; delete forever only from trash |
+| TT-07 | Role-based authorization | Kimheang (routes), Vongvechika (services) | Integration | Negative tests N1–N12 ([security design](../04-security/SECURITY_DESIGN.md)) |
+| TT-08 | API adapters | Kimheang | Unit | Mock fixtures; HTTP error-envelope mapping; `not_implemented` |
+| TT-09 | Khmer rendering | Kimheang + native-speaker reviewer | Component + manual | Test strings unchanged in chips, tables, inputs, editor; `lang="km"`; screenshot review at 360 and 1440 px |
+| TT-10 | Responsive layouts | Kimheang | Manual (Playwright if approved) | 360, 390, 768, 1024, 1440, 1920 px; no page-level horizontal scroll |
+| TT-11 | Accessibility | Kimheang | Component + manual | Dialog focus trap/return, labels, live-region status, keyboard-only OCR flow |
+| TT-12 | Human review | Kimheang | Unit + component | Review transitions; chip hidden without a result; approve blocked by required-field errors |
+
 ## Quality gates
 - Before W11: core happy-path workflow and authorization demonstration.
 - Before staging: service/API tests, migration validation and absence of known critical auth/data defects.

@@ -1,6 +1,6 @@
 # SmartOCR — Verified Current State
 
-**Snapshot date:** 2026-12-01
+**Snapshot date:** 2026-12-21 (earlier sections dated as recorded)
 **Status:** Repository/issue/document status only — not a software implementation audit
 **Owner:** All members; keep up to date after each reviewed milestone
 
@@ -20,6 +20,20 @@
 - Repository skeleton created but **NOT implemented**: `backend/` (module plan only), `backend/worker/`, `backend/alembic/`, `backend/tests/`, `infrastructure/` (no Compose/Nginx configs), root `scripts/`, root `.env.example` (placeholders only).
 - Root `.gitignore`, `AGENTS.md` (remote version preserved + layout pointer) and `README.md` (remote version preserved + structure/quick-start sections) updated.
 - Repairs made to the relocated frontend (debugging, pre-existing WIP defects — not path-migration issues): corrupted `configs/tables/users.json` first line (`openc{` → `{`), zod v4 `.default({})` → `.prefault({})` in `lib/data-table/schema.ts`, `maxHeight` schema now `min(0)` (0 = unbounded), missing/typo imports and identifiers in the JSON DataTable (`components/shared/json-data-table/*`, `lib/data-table/*`), conditional-hook order fix in `table-footer.tsx`, effect-setState patterns converted to the adjusted-state-during-render pattern (`use-table-controller.ts`, `use-table-preferences.ts`), ref-in-render removed (`use-url-state.ts`).
+
+## Verified 2026-12-21 — branch sync, design decisions, CI
+- **PR #66 merged** into `develop` as merge commit `c93a41b` (parents `28fa3ff` develop, `ec9bddf` sync of `main` `c8487f5`). `develop` now holds the full `frontend/` (tree identical to `main`) plus the PR #65 console docs.
+- **PR #62** was auto-marked *merged* by GitHub because all its commits became reachable from `develop`; its only content difference (README team section) carries `main`'s newer text from `8f2412a`. Verification comment posted on #62.
+- Checks on `develop` `c93a41b` (Windows, Node 24.11.0, pnpm 11.9.0): `pnpm install --frozen-lockfile` exit 0; `pnpm typecheck` exit 0; `pnpm lint` exit 0 (0 errors, 8 pre-existing warnings); `pnpm build` exit 0, 23 routes.
+- PR #64 (backend foundation, Vongvechika) still open and unmodified at `7680238`; it adds models, migrations and repositories but **no HTTP routes**. `staging` unchanged at `28ba5a8`.
+- **PR #67** (open): first CI workflow and Vitest configuration. **Zero automated tests exist**; the test step passes vacuously.
+- **Branch protection and rulesets are unavailable** (GitHub HTTP 403: private repository without GitHub Pro). No required checks can be enforced.
+- Design decisions AD-01–AD-28 recorded in [DECISIONS.md](../01-project/DECISIONS.md) (approved, not implemented).
+
+## Blocked (2026-12-21)
+- Interactive sign-in: Keycloak proposed, but self-hosting is a sixth container (PD-01) — needs approval.
+- Result versioning, per-result review status and the trash guard need schema changes in Vongvechika's backend work (PR #64 or a follow-up) — coordinate before implementation.
+- Public deployment: blocked until sign-in, negative authorization tests, private R2, licence review and end-to-end OCR are verified.
 
 ## NOT verified
 - Any backend, worker, database schema, migration, Docker deployment or OCR model is implemented or working (backend/ and infrastructure/ contain planning documentation only).

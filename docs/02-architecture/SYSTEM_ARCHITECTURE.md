@@ -31,8 +31,17 @@ Kimheang: frontend, API endpoints/contracts, API security, inference gateway, TL
 5. Job state/result saved transactionally, then retrieved by authenticated owner.
 6. Corrections, exports and developer usage remain tenant/account scoped.
 
-## Design decisions pending
-OIDC provider; worker/broker choice; OCR model support for Khmer; model serving auth; PDF rendering limits; data retention; multi-tenant/account schema; GPU outbound/inbound connectivity; backup RPO/RTO. Record decisions with evidence and responsible owner.
+## Technology decisions (2026-12-21, [DECISIONS](../01-project/DECISIONS.md))
+| Area | Decision | Status | Container impact |
+|---|---|---|---|
+| Queue | PostgreSQL `ocr_jobs` table claimed by the OCR worker (`FOR UPDATE SKIP LOCKED`, PR #64 lease and idempotency rules); no Redis or Celery | Approved (AD-27) | None: worker + PostgreSQL already in the five |
+| Database | PostgreSQL | Approved | Existing container 5 |
+| Storage | Private Cloudflare R2 | Approved | External service |
+| OCR inference | dots.mOCR on vLLM (Vast.ai GPU) | Approved; capabilities limited to what is verified | External service |
+| Frontend | Existing Next.js app | Approved | Existing container 2 |
+| Identity | Keycloak (OAuth 2.0 / OIDC) | **Proposed — blocked (PD-01)** | Self-hosted = a **sixth container** (`quay.io/keycloak/keycloak`; Keycloak's container guide recommends a 2 GB memory limit for small production deployments; supports PostgreSQL 14–18; runs behind Nginx with edge TLS using `http-enabled` and `proxy-headers`). Needs approval of a sixth container on the VPS, or hosting outside it |
+
+Still pending: model serving auth, PDF rendering limits, data retention, GPU connectivity, backup RPO/RTO. Record decisions with evidence and responsible owner.
 
 ## Quality
 No secrets in source control; TLS in transit, RBAC in API and data layers, bounded retries, job idempotency, restricted document access and measured OCR outcomes. Maintain separate staging and production environments.
@@ -51,7 +60,7 @@ The [five-container Eraser architecture](https://app.eraser.io/workspace/h1FVCoC
 4. **OCR Worker** — job processing, PDF/image preparation, bounded retry, secure inference dispatch (worker/service: Vongvechika; GPU integration: Kimheang).
 5. **PostgreSQL** — user/document/job/results/usage data, migrations and backup plan (Vongvechika).
 
-**Not Docker containers in this design:** Cloudflare R2, Vast.ai with vLLM/dots.mOCR, and an external OIDC provider (still TBD). They are external managed/inference/identity services and connect securely to the five containers. The queue/broker implementation is **TBD**; choose an approach that fits the five-container limit or explicitly approve a design change before introducing any sixth service. This is a design proposal, not evidence of deployed Compose services. Detailed functional diagrams remain available separately.
+**Not Docker containers in this design:** Cloudflare R2, Vast.ai with vLLM/dots.mOCR, and the OIDC provider. They are external managed/inference/identity services and connect securely to the five containers. The queue is the PostgreSQL job table worked by container 4 (AD-27), so it adds no container. Keycloak is the proposed OIDC provider; running it on this VPS would be a sixth container and needs explicit approval first (PD-01). This is a design proposal, not evidence of deployed Compose services. Detailed functional diagrams remain available separately.
 
 ## Editable Freeform deployment architecture (2026-12-01)
 
