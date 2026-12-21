@@ -7,6 +7,7 @@ import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { AuthMediaPanel } from "@/components/auth-media-panel";
 import {
   Field,
   FieldDescription,
@@ -55,7 +56,7 @@ export function SignupForm({
   const handleOAuthSignup = () => {
     toast.info("Provider not connected", {
       description:
-        "OAuth providers are not connected yet. Use the form instead.",
+        "OAuth providers (Apple/Google/Meta) are not connected yet. Use the form instead.",
     });
   };
 
@@ -140,7 +141,7 @@ export function SignupForm({
                       fill="currentColor"
                     />
                   </svg>
-                  <span className="sr-only">Sign up with Google (not connected)</span>
+                  <span className="sr-only">Sign up with Apple (not connected)</span>
                 </Button>
                 <Button variant="outline" type="button" onClick={handleOAuthSignup}>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -149,7 +150,7 @@ export function SignupForm({
                       fill="currentColor"
                     />
                   </svg>
-                  <span className="sr-only">Sign up with Microsoft (not connected)</span>
+                  <span className="sr-only">Sign up with Google (not connected)</span>
                 </Button>
                 <Button variant="outline" type="button" onClick={handleOAuthSignup}>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -166,17 +167,7 @@ export function SignupForm({
               </FieldDescription>
             </FieldGroup>
           </form>
-          <div className="relative hidden bg-muted md:block">
-            <div className="flex h-full flex-col justify-center gap-3 p-8">
-              <h2 className="text-sm font-medium">What you get</h2>
-              <ul className="list-inside list-disc space-y-1 text-sm text-muted-foreground">
-                <li>Drive-like document library with folders and OCR statuses</li>
-                <li>Simulated OCR jobs with editable extracted fields</li>
-                <li>Deterministic AI assistant over fixture data</li>
-                <li>Developer console with API keys</li>
-              </ul>
-            </div>
-          </div>
+          <AuthMediaPanel />
         </CardContent>
       </Card>
       <FieldDescription className="px-6 text-center">

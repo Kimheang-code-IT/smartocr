@@ -76,21 +76,6 @@ export function formatPercentage(value: number, fractionDigits = 1): string {
   }).format(value / 100);
 }
 
-export function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(settings.locale, {
-    dateStyle: settings.dateStyle,
-    timeZone: settings.timezone === "system" ? undefined : settings.timezone,
-  }).format(date);
-}
-
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(settings.locale, {
-    dateStyle: settings.dateStyle,
-    timeStyle: settings.timeStyle,
-    timeZone: settings.timezone === "system" ? undefined : settings.timezone,
-  }).format(date);
-}
+// Date cells follow the signed-in user's Language & Region preferences
+// (time zone, date format, 12/24 h) — the same formatter as the rest of the app.
+export { formatDate, formatDateTime } from "@/lib/formatters";

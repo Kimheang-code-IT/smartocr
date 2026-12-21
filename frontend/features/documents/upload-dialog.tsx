@@ -13,8 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Upload01Icon, Cancel01Icon, Alert02Icon, File02Icon } from "@hugeicons/core-free-icons";
+import { Upload, X, CircleAlert, File } from "lucide-react";
 import { UPLOAD_LIMITS } from "@/lib/config/env";
 import { getApi } from "@/lib/api/api-client";
 import { fileExtension, formatBytes } from "@/lib/formatters";
@@ -49,35 +48,55 @@ function validateFile(file: File): string | undefined {
   return undefined;
 }
 
+function toPending(files: File[]): PendingFile[] {
+  return files.map((file) => ({
+    id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
+    file,
+    objectUrl: URL.createObjectURL(file),
+    error: validateFile(file),
+    progress: 0,
+  }));
+}
+
 export function UploadDialog({
   open,
   onOpenChange,
   parentId,
   defaultAutoRun,
+  initialFiles,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   parentId: string | null;
   defaultAutoRun: boolean;
+  /** Files dropped onto the Documents page; remount (key) to apply new ones. */
+  initialFiles?: File[];
 }) {
-  const [pendingFiles, setPendingFiles] = React.useState<PendingFile[]>([]);
+  const [pendingFiles, setPendingFiles] = React.useState<PendingFile[]>(() =>
+    initialFiles?.length
+      ? toPending(initialFiles.slice(0, UPLOAD_LIMITS.maxFilesPerBatch))
+      : [],
+  );
   const [autoRun, setAutoRun] = React.useState(defaultAutoRun);
   const [uploading, setUploading] = React.useState(false);
   const [dragActive, setDragActive] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const addFiles = React.useCallback((files: FileList | File[]) => {
-    const incoming = Array.from(files).map((file) => {
-      const error = validateFile(file);
-      return {
-        id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
-        file,
-        objectUrl: URL.createObjectURL(file),
-        error,
-        progress: 0,
-      } satisfies PendingFile;
+    setPendingFiles((prev) => {
+      const remaining = UPLOAD_LIMITS.maxFilesPerBatch - prev.length;
+      if (remaining <= 0) {
+        toast.warning(`Up to ${UPLOAD_LIMITS.maxFilesPerBatch} files per batch (demo limit).`);
+        return prev;
+      }
+      const incoming = Array.from(files);
+      if (incoming.length > remaining) {
+        toast.warning(
+          `Showing the first ${remaining} file(s) — up to ${UPLOAD_LIMITS.maxFilesPerBatch} files per batch (demo limit).`,
+        );
+      }
+      return [...prev, ...toPending(incoming.slice(0, remaining))];
     });
-    setPendingFiles((prev) => [...prev, ...incoming]);
   }, []);
 
   // Reset the queue each time the dialog opens (state adjusted during render).
@@ -196,7 +215,7 @@ export function UploadDialog({
             }
           }}
         >
-          <HugeiconsIcon icon={Upload01Icon} strokeWidth={2} className="size-6 text-muted-foreground" />
+          <Upload className="size-6 text-muted-foreground" />
           <p className="text-sm font-medium">Drop files here or click to browse</p>
           <p className="text-xs text-muted-foreground">
             Sample documents stay available after refresh; device files are session-only.
@@ -221,7 +240,7 @@ export function UploadDialog({
             {pendingFiles.map((entry) => (
               <div key={entry.id} className="rounded-xl border p-2.5">
                 <div className="flex items-center gap-2">
-                  <HugeiconsIcon icon={File02Icon} strokeWidth={2} className="size-4 shrink-0 text-muted-foreground" />
+                  <File className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate text-sm">{entry.file.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {formatBytes(entry.file.size)}
@@ -237,13 +256,13 @@ export function UploadDialog({
                       aria-label={`Remove ${entry.file.name}`}
                       onClick={() => removeFile(entry.id)}
                     >
-                      <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3" />
+                      <X className="size-3" />
                     </Button>
                   )}
                 </div>
                 {entry.error ? (
                   <p className="mt-1 flex items-start gap-1 text-xs text-red-600 dark:text-red-400">
-                    <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="mt-0.5 size-3 shrink-0" />
+                    <CircleAlert className="mt-0.5 size-3 shrink-0" />
                     {entry.error}
                   </p>
                 ) : (
@@ -280,3 +299,4 @@ export function UploadDialog({
     </Dialog>
   );
 }
+

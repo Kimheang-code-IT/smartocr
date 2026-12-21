@@ -82,7 +82,7 @@ export function useTableController(config: TableConfig): UseTableControllerResul
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
   const [nonce, setNonce] = React.useState(0);
 
-  const prefsApi = useTablePreferences(config, pagination.pageSize);
+  const prefsApi = useTablePreferences(config);
   const pageSize = prefsApi.prefs.pageSize ?? pagination.pageSize;
 
   const debouncedSearch = useDebouncedValue(searchInput, config.search.debounceMs);

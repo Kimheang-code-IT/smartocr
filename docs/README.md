@@ -86,3 +86,12 @@
 6. University academic formatting: supervisor's approved instruction overrides unresolved proposal conflicts.
 
 **Academic AI restriction:** All three students retain authorship and technical understanding. Per provided FST guidance, AI may assist debugging and grammar, but must not generate entire project or full thesis.
+
+## Console completion proposal (2026-12-21)
+- [System completion plan](01-project/CONSOLE_COMPLETION_PLAN.md) — FR traceability and delivery order.
+- [Console UI specification](03-development/CONSOLE_UI_SPEC.md) — navigation and OCR workspace.
+- [Integration review](02-architecture/CONSOLE_INTEGRATION_REVIEW.md) — API, data, inference, security and deployment.
+- [Acceptance checklist](06-testing/CONSOLE_ACCEPTANCE.md) — test and evidence gates.
+- [Reusable review prompt](07-agent/CONSOLE_REVIEW_PROMPT.md) — policy-compliant AI review workflow.
+
+These are proposed supplements, not approved requirements or implementation evidence.

@@ -16,8 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { MoreVerticalCircle01Icon, Folder01Icon, File02Icon } from "@hugeicons/core-free-icons";
+import { EllipsisVertical, Folder } from "lucide-react";
 import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
 import { formatBytes, formatRelative } from "@/lib/formatters";
@@ -53,23 +52,42 @@ export function DocumentGrid({
   onAfterMutate: () => void;
   trashed?: boolean;
 }) {
+  // Drive layout: folders first as compact tiles, then files as preview cards.
+  const folders = items.filter((i) => i.kind === "folder");
+  const files = items.filter((i) => i.kind !== "folder");
+  const card = (item: FileSystemItem) => (
+    <GridCard
+      key={item.id}
+      item={item}
+      checked={selected.has(item.id)}
+      onToggleSelect={onToggleSelect}
+      onPreview={onPreview}
+      onRename={onRename}
+      onMove={onMove}
+      onTrash={onTrash}
+      onDestroyForever={onDestroyForever}
+      onAfterMutate={onAfterMutate}
+      trashed={trashed}
+    />
+  );
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-      {items.map((item) => (
-        <GridCard
-          key={item.id}
-          item={item}
-          checked={selected.has(item.id)}
-          onToggleSelect={onToggleSelect}
-          onPreview={onPreview}
-          onRename={onRename}
-          onMove={onMove}
-          onTrash={onTrash}
-          onDestroyForever={onDestroyForever}
-          onAfterMutate={onAfterMutate}
-          trashed={trashed}
-        />
-      ))}
+    <div className="space-y-6">
+      {folders.length ? (
+        <section aria-label="Folders">
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Folders</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            {folders.map(card)}
+          </div>
+        </section>
+      ) : null}
+      {files.length ? (
+        <section aria-label="Files">
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Files</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            {files.map(card)}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -111,78 +129,105 @@ function GridCard({
     onAfterMutate,
   });
 
+  const openItem = () => {
+    if (trashed) return;
+    if (isFolder) router.push(`${ROUTES.documents}?folderId=${item.id}`);
+    else onPreview(item);
+  };
+
+  const select = (
+    <Checkbox
+      checked={checked}
+      onCheckedChange={(c) => onToggleSelect(item.id, c === true)}
+      aria-label={`Select ${item.name}`}
+      className={cn(
+        "shrink-0 transition-opacity",
+        !checked && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+      )}
+    />
+  );
+
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 rounded-full"
+            aria-label={`Actions for ${item.name}`}
+          />
+        }
+      >
+        <EllipsisVertical className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <ItemMenuItems actions={actions} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const name = (
+    <span className="min-w-0 flex-1 truncate text-sm font-medium" lang="und" title={item.name}>
+      {item.name}
+    </span>
+  );
+
   return (
     <ContextMenu>
       <ContextMenuTrigger
         render={
           <div
             className={cn(
-              "group relative flex flex-col gap-2 rounded-xl border bg-card p-3 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring",
-              checked && "border-primary bg-primary/5",
+              "group relative rounded-xl bg-muted/50 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+              checked && "bg-primary/10 ring-1 ring-primary hover:bg-primary/15",
             )}
-            onDoubleClick={() => {
-              if (trashed) return;
-              if (isFolder) router.push(`${ROUTES.documents}?folderId=${item.id}`);
-              else onPreview(item);
-            }}
+            onDoubleClick={openItem}
           />
         }
       >
-        <div className="flex items-start gap-2">
-          <Checkbox
-            checked={checked}
-            onCheckedChange={(c) => onToggleSelect(item.id, c === true)}
-            aria-label={`Select ${item.name}`}
-            className="mt-0.5"
-          />
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 group-data-focus-visible:opacity-100 aria-expanded:opacity-100"
-                  aria-label={`Actions for ${item.name}`}
-                />
-              }
-            >
-              <HugeiconsIcon icon={MoreVerticalCircle01Icon} strokeWidth={2} className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <ItemMenuItems actions={actions} />
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        <div className="flex min-h-[64px] flex-col items-center justify-center gap-1.5 py-1">
-          {isFolder ? (
+        {isFolder ? (
+          // Compact folder tile, like Drive.
+          <div className="flex items-center gap-2.5 py-2 pr-1.5 pl-3">
+            {select}
             <Link
               href={`${ROUTES.documents}?folderId=${item.id}`}
-              className="flex flex-col items-center gap-1.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} className="size-10 text-amber-500 dark:text-amber-400" />
+              <Folder className="size-5 shrink-0 fill-amber-400/30 text-amber-500 dark:text-amber-400" />
+              {name}
             </Link>
-          ) : (
-            <button
-              type="button"
-              className="flex flex-col items-center gap-1.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => onPreview(item)}
-            >
-              <HugeiconsIcon icon={File02Icon} strokeWidth={2} className="hidden size-10 text-muted-foreground" />
-              <FileTypeIcon mimeType={doc?.mimeType} name={doc?.name} className="size-10" />
-            </button>
-          )}
-        </div>
-
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium" lang="und" title={item.name}>
-            {item.name}
-          </p>
-          <p className="text-[11px] text-muted-foreground">
-            {isFolder ? "Folder" : formatBytes(doc?.sizeBytes ?? 0)} · {formatRelative(item.updatedAt)}
-          </p>
-        </div>
-        {doc ? <DocumentStatusBadge status={doc.ocrStatus} className="w-fit text-[10px]" /> : null}
+            {menu}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 p-2">
+            <div className="flex items-center gap-2 pl-1">
+              <FileTypeIcon mimeType={doc?.mimeType} name={doc?.name} className="size-4 shrink-0" />
+              {name}
+              {menu}
+            </div>
+            <div className="relative aspect-[4/3] rounded-lg bg-background">
+              <button
+                type="button"
+                onClick={() => onPreview(item)}
+                aria-label={`Preview ${item.name}`}
+                className="absolute inset-0 flex items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <FileTypeIcon mimeType={doc?.mimeType} name={doc?.name} className="size-12 opacity-80" />
+              </button>
+              <span className="absolute top-2 left-2 flex">{select}</span>
+              {doc ? (
+                <DocumentStatusBadge
+                  status={doc.ocrStatus}
+                  className="pointer-events-none absolute right-2 bottom-2 text-[10px]"
+                />
+              ) : null}
+            </div>
+            <p className="px-1 text-[11px] text-muted-foreground">
+              {formatBytes(doc?.sizeBytes ?? 0)} · {formatRelative(item.updatedAt)}
+            </p>
+          </div>
+        )}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-56">
         <ContextMenuItems actions={actions} />
@@ -190,3 +235,4 @@ function GridCard({
     </ContextMenu>
   );
 }
+

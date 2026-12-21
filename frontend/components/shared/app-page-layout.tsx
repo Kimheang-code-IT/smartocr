@@ -31,7 +31,7 @@ export function AppPageLayout({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         className={cn(
-          "min-h-0 min-w-0 flex-1 px-4 py-4 md:px-6",
+          "min-h-0 min-w-0 flex-1 px-4 py-5 md:px-8 md:py-6",
           // Full-height pages: direct children stretch to the viewport height,
           // and grow beyond it when content is taller (no dead space below).
           scroll === "page"

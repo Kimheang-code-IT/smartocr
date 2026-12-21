@@ -28,15 +28,31 @@ export type DocumentCategory =
 
 export type UserRole = "owner" | "member" | "viewer";
 
+/**
+ * Platform-level role (SmartOCR staff), separate from the workspace role:
+ * workspace owners do NOT get platform access. super_admin can also grant
+ * or revoke platform roles; admin can use the portal but not change roles.
+ */
+export type PlatformRole = "super_admin" | "admin";
+
 export interface User {
   id: Id;
   name: string;
   email: string;
   role: UserRole;
+  /** Absent/null for everyone except platform administrators. */
+  platformRole?: PlatformRole | null;
   /** Admin module extras — absent on the minimal session user fixtures. */
   disabled?: boolean;
   lastLoginAt?: string | null;
   position?: string;
+  /** Profile extras (Settings › Profile). */
+  displayName?: string | null;
+  phone?: string | null;
+  organization?: string | null;
+  avatarUrl?: string | null;
+  createdAt?: string | null;
+  emailVerified?: boolean;
 }
 
 // ── Administration module (User Management / Roles / Audit) ────────────────
@@ -68,6 +84,13 @@ export interface RoleDefinition {
 
 export type AuditSeverity = "info" | "warning" | "critical";
 
+/** One changed field of an audit entry (values omitted when sensitive). */
+export interface AuditChange {
+  field: string;
+  from?: string | null;
+  to?: string | null;
+}
+
 export interface AuditLogEntry {
   id: Id;
   at: string;
@@ -77,12 +100,24 @@ export interface AuditLogEntry {
   doctype: string;
   details: string;
   severity: AuditSeverity;
+  /** Name of the changed record, e.g. a file name or user email. */
+  resource?: string;
+  /** Field-level changes; the UI falls back to `details` when absent. */
+  changes?: AuditChange[];
+  /**
+   * `platform` = admin-portal actions (only visible in /admin/audit-logs);
+   * absent/`workspace` = workspace events (visible to workspace members).
+   */
+  scope?: "workspace" | "platform";
 }
 
 export interface Session {
   user: User;
   signInAt: string;
-  demo: true;
+  /** true = mock/demo sign-in, never a real account. */
+  demo: boolean;
+  /** Mock mode: id of the session record (for revocation). */
+  sessionId?: string;
 }
 
 export interface Folder {
@@ -145,6 +180,19 @@ export type OcrJob = {
   durationMs?: number;
   errorCode?: string;
   errorMessage?: string;
+  /** Options the job ran with (the user's document preferences by default). */
+  options?: OcrJobOptions;
+};
+
+export type OcrJobOptions = {
+  language: "auto" | "km" | "en";
+  autoDetectLanguage: boolean;
+  /** "" = the workspace's primary model. */
+  modelId: string;
+  outputFormat: "text" | "markdown" | "json";
+  preprocess: boolean;
+  autoRotate: boolean;
+  preserveLayout: boolean;
 };
 
 export type DocumentTypeFilter =
@@ -255,13 +303,72 @@ export type ActivityEvent = {
   documentId?: Id;
 };
 
-export type Preferences = {
-  defaultDocumentsView: "list" | "grid";
-  emailNotifications: boolean;
-  ocrAutoRunOnUpload: boolean;
-  locale: "en" | "km";
-  timezone: string;
-  showSampleCaptions: boolean;
+// Personal preferences: shape, defaults and validation live in one module.
+export type { Preferences, PreferencesPatch } from "@/lib/preferences-schema";
+
+// ── Account (self-service settings) ────────────────────────────────────────────────────
+
+/** The signed-in user's own profile (never another user's). */
+export type AccountProfile = {
+  id: Id;
+  name: string;
+  displayName: string | null;
+  email: string;
+  emailVerified: boolean;
+  /** New address waiting for verification; the old one stays active until then. */
+  pendingEmail: string | null;
+  phone: string | null;
+  position: string | null;
+  organization: string | null;
+  /** Small data URL (mock) or short-lived signed URL (backend). */
+  avatarUrl: string | null;
+  createdAt: string | null;
+};
+
+export type ProfileUpdate = {
+  name: string;
+  displayName: string | null;
+  phone: string | null;
+  position: string | null;
+  organization: string | null;
+};
+
+/** A feature the current auth provider may not support yet. */
+export type AccountCapability = { available: boolean; reason: string | null };
+
+export type AccountSession = {
+  id: Id;
+  device: string;
+  createdAt: string;
+  lastActiveAt: string;
+  current: boolean;
+};
+
+export type LoginEvent = {
+  id: Id;
+  at: string;
+  device: string;
+  success: boolean;
+  reason?: string;
+};
+
+export type SecurityOverview = {
+  emailVerified: boolean;
+  pendingEmail: string | null;
+  passwordChange: AccountCapability;
+  twoFactor: AccountCapability & { enabled: boolean };
+  providers: { id: string; name: string; connected: boolean; available: boolean }[];
+  sessions: AccountSession[];
+  loginHistory: LoginEvent[];
+};
+
+/** Proof of a recent password check, required for sensitive changes. */
+export type ReauthGrant = { token: string; expiresAt: string };
+
+export type EmailChangeResult = {
+  pendingEmail: string;
+  /** Mock mode only: the code that would have been emailed. */
+  demoCode?: string;
 };
 
 export type ReportRange = {
@@ -299,6 +406,56 @@ export type DashboardMetrics = {
   accuracy: { label: "Not evaluated"; detail: string };
 };
 
+// ── Platform administration (admin portal) ──────────────────────────────────────
+
+export type PlatformDailyJobs = { date: string; completed: number; failed: number; pages: number };
+
+export type PlatformOverview = {
+  users: { total: number; active: number; suspended: number; admins: number };
+  workspaces: number;
+  documents: number;
+  storageBytes: number;
+  ocr: { total: number; completed: number; failed: number; inFlight: number; pages: number };
+  apiRequests: number;
+  jobsByDay: PlatformDailyJobs[];
+};
+
+export type PlatformWorkspace = {
+  id: Id;
+  name: string;
+  owners: { id: Id; name: string; email: string }[];
+  memberCount: number;
+  plan: string;
+  status: "active" | "suspended";
+  documents: number;
+  storageBytes: number;
+  ocrJobs: number;
+  createdAt: string;
+};
+
+export type PlatformUserUsage = {
+  userId: Id;
+  name: string;
+  email: string;
+  documents: number;
+  storageBytes: number;
+  ocrJobs: number;
+  pages: number;
+};
+
+export type PlatformUsage = {
+  byDay: PlatformDailyJobs[];
+  byUser: PlatformUserUsage[];
+  totals: { ocrJobs: number; pages: number; apiRequests: number; storageBytes: number };
+};
+
+export type PlatformSystemStatus = {
+  jobs: { queued: number; processing: number; failed: number; completed: number };
+  recentFailures: { jobId: Id; documentName: string; at: string; error: string }[];
+  apiErrors: number;
+  apiRequests: number;
+};
+
 export type MockApiErrorCode =
   | "not_found"
   | "validation"
@@ -311,6 +468,7 @@ export type MockApiErrorCode =
   | "unauthorized"
   | "forbidden"
   | "invalid_credentials"
+  | "reauth_required"
   | "not_implemented";
 
 export class MockApiError extends Error {

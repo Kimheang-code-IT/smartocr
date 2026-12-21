@@ -14,8 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Folder01Icon, FolderClosedIcon, FolderOpenIcon } from "@hugeicons/core-free-icons";
+import { Folder as FolderIcon, FolderClosed, FolderOpen } from "lucide-react";
 import { getApi, errorCodeOf, useMockQuery } from "@/lib/api/api-client";
 import { isFolderDescendant } from "@/lib/mock/db";
 import type { FileSystemItem, Folder } from "@/lib/types";
@@ -237,9 +236,7 @@ function FolderTreeNode({
           )}
           onClick={() => setExpanded((v) => !v)}
         >
-          <HugeiconsIcon
-            icon={FolderOpenIcon}
-            strokeWidth={2}
+          <FolderOpen
             className={cn("size-3 transition-transform", expanded && "rotate-90")}
           />
         </button>
@@ -249,7 +246,7 @@ function FolderTreeNode({
           disabled={disabled}
           onClick={() => onSelect(folder.id)}
         >
-          <HugeiconsIcon icon={FolderClosedIcon} strokeWidth={2} className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <FolderClosed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <span className="truncate">{folder.name}</span>
           {disabled ? (
             <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">not allowed</span>
@@ -362,7 +359,7 @@ export function MoveDialog({
                 target === null && "bg-primary/10",
               )}
             >
-              <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} className="size-4 text-muted-foreground" />
+              <FolderIcon className="size-4 text-muted-foreground" />
               <button
                 type="button"
                 className="flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -406,3 +403,5 @@ function useFolders(): { data?: Folder[] } {
   const query = useMockQuery(() => getApi().documents.listAllFolders(), []);
   return { data: query.data };
 }
+
+

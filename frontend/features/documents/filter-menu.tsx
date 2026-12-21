@@ -16,8 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { FilterHorizontalIcon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ListFilter, X } from "lucide-react";
 import { OCR_STATUS_LABEL } from "@/lib/formatters";
 import type { FileBrowserQuery, OcrStatus } from "@/lib/types";
 import type { DocumentTypeFilter } from "@/lib/types";
@@ -71,7 +70,7 @@ export function DocumentsFilterMenu({
       <PopoverTrigger
         render={
           <Button variant="outline" size="sm">
-            <HugeiconsIcon icon={FilterHorizontalIcon} strokeWidth={2} className="size-4" />
+            <ListFilter className="size-4" />
             <span className="hidden sm:inline">Filters</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
@@ -192,7 +191,7 @@ export function DocumentsFilterMenu({
           </label>
 
           <Button variant="ghost" size="sm" onClick={() => onFiltersChange({ modified: "any" })}>
-            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-4" />
+            <X className="size-4" />
             Clear filters
           </Button>
         </div>
@@ -200,3 +199,4 @@ export function DocumentsFilterMenu({
     </Popover>
   );
 }
+

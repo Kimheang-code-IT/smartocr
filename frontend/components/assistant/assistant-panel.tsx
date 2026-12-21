@@ -14,8 +14,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { PromptInput, PromptInputFooter, PromptInputSubmit, PromptInputTextarea, PromptInputTools } from "@/components/ai-elements/prompt-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Cancel01Icon, MessageIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { X, MessageSquare, Plus } from "lucide-react";
 import { useAssistant } from "@/components/assistant/assistant-context";
 import { useSession } from "@/lib/session";
 
@@ -70,7 +69,7 @@ export function AssistantPanel({ className }: { className?: string }) {
         </div>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={newChat}>
-            <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+            <Plus className="size-4" />
             New chat
           </Button>
         </div>
@@ -89,7 +88,7 @@ export function AssistantPanel({ className }: { className?: string }) {
                 className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setContextDocument(null)}
               >
-                <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3" />
+                <X className="size-3" />
               </button>
             </Badge>
           </div>
@@ -107,7 +106,7 @@ export function AssistantPanel({ className }: { className?: string }) {
               className="px-4"
               title={`Hello, ${userName}!`}
               description="Answers are generated from the workspace data. Select a document for contextual answers."
-              icon={<HugeiconsIcon icon={MessageIcon} strokeWidth={2} className="size-8 opacity-40" />}
+              icon={<MessageSquare className="size-8 opacity-40" />}
             />
           ) : (
             messages.map((message) => (
@@ -180,3 +179,4 @@ export function AssistantPanel({ className }: { className?: string }) {
     </div>
   );
 }
+

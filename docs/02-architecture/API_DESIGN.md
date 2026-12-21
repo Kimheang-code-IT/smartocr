@@ -35,6 +35,28 @@
 ## Mandatory contracts per route
 Specify authentication mode, scopes/roles, request schema, file limit, response status and JSON schema, validation errors, object ownership, pagination, rate limit, idempotency, logging, examples and required tests. Do not allow API-key issuance using an unprivileged OCR API key.
 
+## Administration, support and subscription API — Proposed (2026-12-22)
+Status: **Proposed**, not approved or implemented. The typed contract is `frontend/lib/api/admin-contracts.ts` (wire types + `ADMIN_ENDPOINTS` registry with method, path, required role, extra rules and error codes). Summary:
+- **Auth:** `GET /api/v1/auth/session`, `POST /api/v1/auth/login|signup|logout`. Session in an HttpOnly, Secure, SameSite cookie; the browser stores no token and no role.
+- **Platform admin** (`/api/v1/admin/...`): `overview`, `users` (+ `{id}`, `{id}/status`, `{id}/platform-role`), `workspaces` (+ `{id}/status`), `roles`, `permissions`, `plans`, `subscriptions`, `payments`, `invoices`, `usage`, `quotas`, `system/health`, `audit-logs`, `settings`. Requires a platform role (`admin` or `super_admin`); workspace roles never grant access.
+- **Support:** `/api/v1/support/tickets` — users see their own tickets, platform admins all.
+- **Workspace billing:** `/api/v1/workspaces/{workspace_id}/subscription` (+ `change`, `cancel`, `resume`), `/quota`, `/invoices`. Workspace id in the path so membership is checked before any data access.
+- **Pagination:** `?page=1&page_size=25` (max 100) → `{items, page, page_size, total}`; filters are query params; unknown filters → 422.
+- **Errors:** the unified body above; 401 unauthenticated, 403 role/rule violation (e.g. `last_super_admin`), 404 not found/not visible, 409 conflict, 422 validation.
+- **Rules the backend must enforce** (mirrored for UX in `frontend/lib/permissions.ts`): admins can't modify other administrators (super admin only); nobody suspends or re-roles themselves; the last active super admin can't be demoted or suspended; only super admins change platform roles; platform-admin accounts can't be changed by workspace owners; suspension revokes sessions and API keys; every mutation is audited in the same transaction.
+- **Subscriptions:** plans with monthly/annual prices (minor units), limits (OCR pages, API requests, storage, members, file size) and entitlements; statuses `trialing → active → past_due/canceled → expired`; upgrades effective now (prorated), downgrades at period end; no card data stored.
+- **Tenant isolation:** frontend filtering is not isolation. Every repository query must be scoped by `workspace_id` from the authenticated membership, never from a client-supplied filter alone.
+
+## Personal account and preferences API — Proposed (2026-12-22)
+Status: **Proposed**, not approved or implemented. Typed in `frontend/lib/api/admin-contracts.ts` (`ADMIN_ENDPOINTS`, DTOs `ProfileDto`, `SecurityDto`, …); the mock in `frontend/lib/api/adapters/mock-account.ts` shows the expected behaviour and is covered by `frontend/tests/integration/account-settings.test.ts`.
+- **Scope:** every route acts on the authenticated user only (`/api/v1/me/...`); no user id is ever taken from the client. Personal preferences are separate from workspace settings (`/workspaces/{id}/...`) and platform settings (`/admin/settings`).
+- **Preferences:** `GET /api/v1/me/preferences` (defaults when nothing is stored; a read never writes), `PATCH /api/v1/me/preferences` (partial; nested sections `appearance`, `region`, `notifications`, `documents`, `privacy`). Any invalid or unknown field → 422 listing the fields, and nothing is saved. Mandatory notification channels (security; email for payment and subscription renewal) can't be turned off. Folder and model ids are checked against the workspace. Suggested storage for review by the database owner: table `user_preferences (user_id PK/FK users, version int, data jsonb, updated_at)` with server-side validation of the JSON.
+- **Profile:** `GET|PATCH /api/v1/me/profile`, `PUT|DELETE /api/v1/me/avatar` (PNG/JPEG/WebP only, content-sniffed and re-encoded server-side, max 2 MB, private object storage).
+- **Reauthentication:** `POST /api/v1/auth/reauthenticate` (rate limited) → short-lived token (5 min), sent as `X-Reauth-Token`. Required for email change, password change, revoking other sessions, clearing OCR history, deleting own documents and deleting the account; missing/expired → 401 `reauth_required`.
+- **Email change:** `POST /api/v1/me/email` (reauth; 409 if the address is taken) sends a code to the new address; `POST /api/v1/me/email/confirm` swaps it; `DELETE /api/v1/me/email` cancels. The old address stays active until confirmed.
+- **Security:** `GET /api/v1/me/security` (verification state, capabilities such as password change and 2FA with `available` + reason, providers, sessions, recent sign-ins), `POST /api/v1/me/password` (reauth; revokes other sessions; the demo answers 501 because no auth provider supports it yet), `DELETE /api/v1/me/sessions/{session_id}` (422 for the current session), `DELETE /api/v1/me/sessions` (reauth; all sessions except the calling one).
+- **Privacy:** `GET /api/v1/me/export` (own data only; no passwords, key secrets or other members' data), `DELETE /api/v1/me/ocr-history` and `DELETE /api/v1/me/documents` (reauth; documents the user owns only; audited), `DELETE /api/v1/me` (reauth + typed email; 409 for the last workspace owner or last super admin; revokes sessions; audited). Legal, billing and security records are retained.
+
 ## API/service separation
 Kimheang controls routers and security dependencies; Vongvechika controls database/services/workers. Validate both boundaries and avoid returning raw ORM entities or private object URLs.
 

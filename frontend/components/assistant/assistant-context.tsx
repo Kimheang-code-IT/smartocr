@@ -147,6 +147,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }
 
+/** For shared shells (e.g. settings) that also render outside the workspace, like /admin. */
+export function useOptionalAssistant(): AssistantContextValue | null {
+  return React.useContext(AssistantContext);
+}
+
 export function useAssistant(): AssistantContextValue {
   const ctx = React.useContext(AssistantContext);
   if (!ctx) throw new Error("useAssistant must be used inside AssistantProvider");

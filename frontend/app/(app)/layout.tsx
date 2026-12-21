@@ -12,6 +12,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session";
+import { usePreferences } from "@/lib/preferences";
 import { ROUTES } from "@/lib/config/env";
 
 /**
@@ -20,7 +21,10 @@ import { ROUTES } from "@/lib/config/env";
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { session, loading } = useSession();
+  const { prefs, status: prefsStatus } = usePreferences();
   const router = useRouter();
+  // The saved sidebar state is the default; toggling only changes this visit.
+  const [sidebarOpen, setSidebarOpen] = React.useState<boolean | null>(null);
 
   React.useEffect(() => {
     if (!loading && !session) {
@@ -28,7 +32,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [loading, session, router]);
 
-  if (loading) {
+  // Preferences always settle (ready, or error with safe defaults), so this
+  // never waits forever; it just avoids a flash of the wrong theme/sidebar.
+  if (loading || (session && prefsStatus === "loading")) {
     return (
       <div className="flex min-h-svh items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
@@ -59,9 +65,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <AssistantProvider>
       <SettingsProvider>
-        <SidebarProvider className="h-dvh overflow-hidden">
+        <SidebarProvider
+          className="h-dvh overflow-hidden"
+          open={sidebarOpen ?? prefs.appearance.sidebar === "expanded"}
+          onOpenChange={setSidebarOpen}
+        >
           <AppSidebar />
-          <SidebarInset className="min-h-0 min-w-0 flex-col overflow-hidden">
+          <SidebarInset className="min-h-0 min-w-0 flex-col overflow-hidden md:rounded-[12px]!">
             <SiteHeader />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
           </SidebarInset>

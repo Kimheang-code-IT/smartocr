@@ -19,7 +19,6 @@ import {
   getCellRenderer,
   validateRegistryUsage,
 } from "@/lib/data-table/registries";
-import { hasPermission } from "@/lib/data-table/permissions";
 import { useTableController } from "@/lib/data-table/use-table-controller";
 import { TablePageHeader } from "@/components/shared/json-data-table/table-page-header";
 import { TableToolbar } from "@/components/shared/json-data-table/table-toolbar";
@@ -235,7 +234,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
 
       <section
         className={cn(
-          "mx-3 my-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card shadow-xs md:mx-4",
+          "mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-background md:mx-8 md:mb-6",
         )}
         aria-label={config.header.title}
       >
@@ -284,7 +283,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
             />
           ) : (
             <table
-              className="w-full caption-bottom text-sm"
+              className="w-full caption-bottom text-sm tabular-nums"
               style={{ width: Math.max(totalWidth, 0) || undefined, minWidth: "100%" }}
             >
               {/* colgroup keeps header/body/footer cells aligned */}
@@ -295,7 +294,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
               </colgroup>
 
               <TableHeader
-                className={cn(config.features.stickyHeader && "sticky top-0 z-20 bg-background")}
+                className={cn("bg-background border-b", config.features.stickyHeader && "sticky top-0 z-20")}
               >
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id} className="hover:bg-transparent">
@@ -317,7 +316,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
                             sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : canSort ? "none" : undefined
                           }
                           className={cn(
-                            "relative h-10 px-3 text-xs font-semibold text-foreground",
+                            "relative h-10 px-4 text-sm font-normal text-muted-foreground",
                             meta?.configColumn?.align === "right" && "text-right",
                             meta?.configColumn?.align === "center" && "text-center",
                             meta?.actionsColumn && "text-right",
@@ -329,7 +328,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
                             <button
                               type="button"
                               className={cn(
-                                "flex h-full w-full items-center gap-1 text-xs font-semibold",
+                                "flex h-full w-full items-center gap-1 text-xs font-medium",
                                 meta?.configColumn?.align === "right" && "justify-end",
                                 meta?.configColumn?.align === "center" && "justify-center",
                               )}
@@ -373,7 +372,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
                       key={row.id}
                       data-state={row.getIsSelected() ? "selected" : undefined}
                       className={cn(
-                        density === "compact" ? "h-9" : "h-11",
+                        density === "compact" ? "h-10" : "h-12",
                         config.layout.striped && "odd:bg-muted/30",
                         config.features.rowHref && "cursor-pointer",
                       )}
@@ -391,7 +390,7 @@ function ConfiguredDataTable({ config, className }: { config: TableConfig; class
                             key={cell.id}
                             style={{ width: cell.column.getSize() }}
                             className={cn(
-                              "px-3 text-sm",
+                              "px-4 text-sm",
                               meta?.configColumn?.align === "right" && "text-right",
                               meta?.configColumn?.align === "center" && "text-center",
                               meta?.actionsColumn && "text-right",

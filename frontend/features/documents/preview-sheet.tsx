@@ -9,8 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Download01Icon, ComputerTerminalIcon, PlayIcon, RoboticIcon, Alert02Icon, File02Icon } from "@hugeicons/core-free-icons";
+import { Download, SquareTerminal, Play, Bot, CircleAlert, File } from "lucide-react";
 import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
 import { ErrorState } from "@/components/shared/states";
@@ -94,7 +93,7 @@ export function DocumentPreviewSheet({
               size="sm"
               onClick={() => documentId && openAssistant({ documentId, documentName: (query.data as Document)?.name })}
             >
-              <HugeiconsIcon icon={RoboticIcon} strokeWidth={2} className="size-4" />
+              <Bot className="size-4" />
               Ask AI
             </Button>
             <Button
@@ -108,7 +107,7 @@ export function DocumentPreviewSheet({
                 )
               }
             >
-              <HugeiconsIcon icon={ComputerTerminalIcon} strokeWidth={2} className="size-4" />
+              <SquareTerminal className="size-4" />
               OCR Workspace
             </Button>
           </div>
@@ -149,7 +148,7 @@ function DocumentPreviewBody({ doc, onRunOcr }: { doc: Document; onRunOcr: () =>
           </pre>
         ) : (
           <div className="flex flex-col items-center gap-2 p-6 text-center">
-            <HugeiconsIcon icon={File02Icon} strokeWidth={2} className="size-8 text-muted-foreground" />
+            <File className="size-8 text-muted-foreground" />
             <p className="text-sm font-medium">No inline preview available</p>
             <p className="text-xs text-muted-foreground">
               {doc.mimeType} files render as metadata + download in the demo.
@@ -168,7 +167,7 @@ function DocumentPreviewBody({ doc, onRunOcr }: { doc: Document; onRunOcr: () =>
       </div>
       {latestJob?.errorMessage ? (
         <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300">
-          <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="mt-0.5 size-3.5 shrink-0" />
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <div>
             <p className="font-medium">Last OCR attempt failed</p>
             <p>{latestJob.errorMessage}</p>
@@ -227,14 +226,15 @@ function DocumentPreviewBody({ doc, onRunOcr }: { doc: Document; onRunOcr: () =>
 
       <div className="grid grid-cols-2 gap-2">
         <Button size="sm" onClick={onRunOcr} disabled={["queued", "processing"].includes(doc.ocrStatus)}>
-          <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />
+          <Play className="size-4" />
           {doc.ocrStatus === "not_processed" ? "Run OCR" : "Re-run OCR"}
         </Button>
         <Button size="sm" variant="outline" onClick={() => void downloadDocument(doc)}>
-          <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />
+          <Download className="size-4" />
           Download
         </Button>
       </div>
     </div>
   );
 }
+

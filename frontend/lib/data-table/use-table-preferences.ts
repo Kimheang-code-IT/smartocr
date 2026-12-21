@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type { ColumnPinningState, ColumnOrderState, VisibilityState } from "@tanstack/react-table";
+import type { ColumnOrderState, VisibilityState } from "@tanstack/react-table";
 import type { TableConfig } from "@/lib/data-table/schema";
 
 /**
@@ -55,7 +55,6 @@ export function writePreferences(tableId: string, prefs: DataTablePreferences): 
 
 export function useTablePreferences(
   config: TableConfig,
-  pageSize: number,
 ): {
   prefs: DataTablePreferences;
   setVisibility: React.Dispatch<React.SetStateAction<VisibilityState>>;
