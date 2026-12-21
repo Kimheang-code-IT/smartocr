@@ -6,6 +6,7 @@
 - [Agent workflow](docs/07-agent/AGENT_WORKFLOW.md) and [Agent handoff](docs/07-agent/AGENT_HANDOFF.md) for session steps.
 - [Requirements](docs/01-project/REQUIREMENTS.md), [system architecture](docs/02-architecture/SYSTEM_ARCHITECTURE.md), [API design](docs/02-architecture/API_DESIGN.md), and [team roles](docs/01-project/TEAM_ROLES.md) for authoritative scope.
 - For technical tasks, read only relevant module design, source code and GitHub issue; don't load every document by default.
+- Frontend lives in `frontend/` (standalone pnpm app); Next.js-specific agent rules are in `frontend/AGENTS.md`, the backend module plan in `backend/README.md`.
 
 This repository belongs to **AUB Faculty of Science and Technology, Group 11**, a 3-student academic thesis project.
 **Thesis:** Design and Development of an AI-Powered Multilingual Document Processing and Management System Using Optical Character Recognition (OCR).

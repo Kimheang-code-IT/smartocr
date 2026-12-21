@@ -1,0 +1,172 @@
+{
+  "id": "users",
+  "header": {
+    "title": "Team Members",
+    "description": "Workspace directory managed by the same DataTable system.",
+    "actions": [
+      {
+        "id": "refresh",
+        "icon": "RefreshCw",
+        "variant": "secondary",
+        "handler": "refresh"
+      },
+      {
+        "id": "create",
+        "label": "New User",
+        "icon": "Plus",
+        "variant": "default",
+        "handler": "navigate",
+        "href": "/directory/new"
+      }
+    ]
+  },
+  "dataSource": {
+    "mode": "client",
+    "adapter": "mock-client",
+    "dataset": "users",
+    "rowId": "id"
+  },
+  "features": {
+    "rowSelection": false,
+    "columnVisibility": true,
+    "columnResizing": true,
+    "stickyHeader": true,
+    "stickyFooter": true,
+    "persistPreferences": true,
+    "urlSync": true,
+    "sensitiveFilters": ["email"]
+  },
+  "search": {
+    "enabled": true,
+    "placeholder": "Search members...",
+    "debounceMs": 200,
+    "fields": ["name", "email", "position"]
+  },
+  "filters": [
+    {
+      "id": "role",
+      "label": "Role",
+      "type": "select",
+      "options": [
+        { "label": "Owner", "value": "owner" },
+        { "label": "Member", "value": "member" },
+        { "label": "Viewer", "value": "viewer" }
+      ]
+    },
+    {
+      "id": "status",
+      "label": "Status",
+      "type": "status",
+      "options": [
+        { "label": "Active", "value": "active" },
+        { "label": "Disabled", "value": "disabled" }
+      ]
+    },
+    {
+      "id": "position",
+      "label": "Position",
+      "type": "multi-select",
+      "options": [
+        { "label": "Operations Manager", "value": "Operations Manager" },
+        { "label": "Data Analyst", "value": "Data Analyst" },
+        { "label": "Finance Officer", "value": "Finance Officer" },
+        { "label": "OCR Reviewer", "value": "OCR Reviewer" },
+        { "label": "External Auditor", "value": "External Auditor" },
+        { "label": "Support Agent", "value": "Support Agent" }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "name",
+      "label": "Name",
+      "type": "avatar",
+      "sortable": true,
+      "width": 220
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "type": "email",
+      "width": 230
+    },
+    {
+      "key": "position",
+      "label": "Position",
+      "type": "text",
+      "width": 180
+    },
+    {
+      "key": "role",
+      "label": "Role",
+      "type": "badge",
+      "tones": {
+        "owner": "danger",
+        "member": "info",
+        "viewer": "neutral"
+      },
+      "width": 110
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "type": "status",
+      "tones": {
+        "active": "success",
+        "disabled": "danger"
+      },
+      "width": 110
+    },
+    {
+      "key": "lastLoginAt",
+      "label": "Last Login",
+      "type": "datetime",
+      "sortable": true,
+      "width": 170
+    }
+  ],
+  "rowActions": [
+    {
+      "id": "view",
+      "label": "View profile",
+      "icon": "Eye",
+      "handler": "view"
+    },
+    {
+      "id": "disable",
+      "label": "Disable account",
+      "icon": "Ban",
+      "handler": "edit",
+      "destructive": true,
+      "confirmation": true
+    }
+  ],
+  "bulkActions": [],
+  "summary": {
+    "enabled": true,
+    "showRecordCount": true,
+    "scope": "filtered",
+    "aggregates": []
+  },
+  "pagination": {
+    "enabled": true,
+    "defaultPageSize": 10,
+    "pageSizeOptions": [10, 20, 50, 100]
+  },
+  "sorting": {
+    "default": [
+      { "field": "name", "direction": "asc" }
+    ]
+  },
+  "layout": {
+    "density": "compact",
+    "maxHeight": 0,
+    "striped": true
+  },
+  "emptyState": {
+    "title": "No team members",
+    "description": "Invite collaborators to build your workspace team.",
+    "noResultsTitle": "No matching members",
+    "noResultsDescription": "No members match the current search or filters."
+  }
+}

@@ -15,18 +15,21 @@ git pull origin develop
 ```
 These commands run in PowerShell after installing Git and authentication. Use `git status` to verify the branch and existing modifications.
 
-## Proposed app layout — only create when approved
+## App layout (updated 2026-12-02)
+
 ```text
-frontend/        # Next.js app
-backend/app/     # FastAPI routers, services, DB models
-backend/tests/   # Pytest
-infrastructure/  # Docker Compose, Nginx, deployment
+frontend/        # Next.js app — implemented demo, standalone pnpm app
+backend/app/     # FastAPI routers, services, DB models — planned, NOT implemented
+backend/worker/  # separate OCR worker entrypoint — planned, NOT implemented
+backend/tests/   # Pytest — planned, NOT implemented
+infrastructure/  # Docker Compose, Nginx, deployment — planned, NOT implemented
 docs/            # Architecture and academic evidence
 ```
-The project currently contains planning documents and issues; **do not assume these application directories exist**.
+
+The frontend is a real, working demo (`pnpm install --frozen-lockfile`, then `pnpm dev` inside `frontend/`). The backend, worker, migrations, tests and infrastructure contain **only planning documentation** — do not assume any backend feature, Compose file or database schema exists until verified in [current state](../07-agent/CURRENT_STATE.md).
 
 ## Configuration
-Copy a future `.env.example` into an ignored local `.env`. Expected categories: DB connection, R2 endpoint/bucket/credentials, OIDC issuer/client, inference endpoint/token, API signing/credential settings. Never commit real values.
+`.env.example` now exists at the repository root: copy it to an ignored local `.env` and fill values per environment. Expected categories: frontend API URL, DB connection, R2 endpoint/bucket/credentials, OIDC issuer/client, inference endpoint/token, worker service authentication, logging. Never commit real values. The current frontend demo reads no environment variables.
 
 ## Once application code exists
 1. Install dependencies from committed lockfiles using documented commands.
