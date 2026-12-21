@@ -17,16 +17,15 @@ import {
   type SortingState,
   type VisibilityState,
 } from "@tanstack/react-table";
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Search01Icon,
-  Cancel01Icon,
-  ArrowUpDownIcon,
-  ArrowUp01Icon,
-  ArrowDown01Icon,
-  RefreshIcon,
-  EyeIcon,
-} from "@hugeicons/core-free-icons";
+  Search,
+  X,
+  ArrowUpDown,
+  ArrowUp,
+  ChevronDown,
+  RefreshCw,
+  Eye,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -307,7 +306,7 @@ export function DataTable<TData>({
 
   const visibleColumns = table.getAllLeafColumns().filter((c) => c.id !== "__select");
   const densityRowClass =
-    density === "compact" ? "[&_td]:py-1.5 [&_th]:py-2" : "[&_td]:py-2.5 [&_th]:py-2.5";
+    density === "compact" ? "[&_td]:py-1.5 [&_th]:py-2" : "[&_td]:py-3.5 [&_th]:py-3";
   const columnCount = table.getAllLeafColumns().length;
 
   // Toolbar sort toggle: cycles asc → desc → cleared, mirroring the header
@@ -340,11 +339,7 @@ export function DataTable<TData>({
       {/* Section A — fixed toolbar */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
         <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            strokeWidth={2}
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={rawSearch}
             onChange={(e) => handleSearchChange(e.currentTarget.value)}
@@ -360,7 +355,7 @@ export function DataTable<TData>({
               className="absolute top-1/2 right-1 -translate-y-1/2"
               onClick={() => handleSearchChange("")}
             >
-              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3.5" />
+              <X className="size-3.5" />
             </Button>
           ) : null}
         </div>
@@ -369,7 +364,7 @@ export function DataTable<TData>({
 
         {activeFilterCount > 0 && onFiltersReset ? (
           <Button variant="ghost" size="sm" onClick={onFiltersReset}>
-            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-4" />
+            <X className="size-4" />
             Reset filters ({activeFilterCount})
           </Button>
         ) : null}
@@ -380,7 +375,7 @@ export function DataTable<TData>({
               <TooltipTrigger
                 render={<Button variant="outline" size="icon" aria-label="Refresh" onClick={onRefresh} />}
               >
-                <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} className="size-4" />
+                <RefreshCw className="size-4" />
               </TooltipTrigger>
               <TooltipContent>Refresh</TooltipContent>
             </Tooltip>
@@ -393,7 +388,7 @@ export function DataTable<TData>({
                 <Button variant="outline" size="icon" aria-label="Toggle sort direction" onClick={toggleSortDirection} />
               }
             >
-              <HugeiconsIcon icon={ArrowUpDownIcon} strokeWidth={2} className="size-4" />
+              <ArrowUpDown className="size-4" />
             </TooltipTrigger>
             <TooltipContent>Toggle sort direction</TooltipContent>
           </Tooltip>
@@ -403,7 +398,7 @@ export function DataTable<TData>({
               <DropdownMenuTrigger
                 render={<Button variant="outline" size="icon" aria-label="Toggle columns" />}
               >
-                <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-4" />
+                <Eye className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
                 <DropdownMenuGroup>
@@ -431,9 +426,13 @@ export function DataTable<TData>({
       {banner}
 
       {/* Section B — scrollable body with sticky header */}
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto rounded-xl border" data-slot="data-table-scroll">
-        <Table className="min-w-[640px]">
-          <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--border)]">
+      <div
+        className="min-h-0 min-w-0 flex-1 overflow-auto rounded-lg border bg-background"
+        data-slot="data-table-scroll"
+      >
+        {/* Console table style: muted header band, roomy rows, 16px side padding. */}
+        <Table className={cn("min-w-[640px] [&_td]:px-4 [&_th]:px-4", densityRowClass)}>
+          <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_0_var(--border)] [&_th]:font-normal [&_th]:text-muted-foreground">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="hover:bg-transparent">
                 {headerGroup.headers.map((header) => {
@@ -456,9 +455,9 @@ export function DataTable<TData>({
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {sorted === "asc" ? (
-                            <HugeiconsIcon icon={ArrowUp01Icon} strokeWidth={2} className="size-3.5" />
+                            <ArrowUp className="size-3.5" />
                           ) : sorted === "desc" ? (
-                            <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} className="size-3.5" />
+                            <ChevronDown className="size-3.5" />
                           ) : null}
                         </button>
                       ) : (
@@ -629,3 +628,4 @@ export function DataTable<TData>({
     </div>
   );
 }
+

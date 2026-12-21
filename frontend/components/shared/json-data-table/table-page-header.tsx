@@ -51,7 +51,7 @@ export function TablePageHeader({ config, onAction }: TablePageHeaderProps) {
   };
 
   return (
-    <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-3 py-2 md:px-4">
+    <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 pt-5 pb-4 md:px-8 md:pt-6">
       <div className="flex min-w-0 items-center gap-2">
         {config.header.showSidebarToggle ? (
           <>
@@ -60,9 +60,9 @@ export function TablePageHeader({ config, onAction }: TablePageHeaderProps) {
           </>
         ) : null}
         <div className="min-w-0">
-          <h1 className="truncate text-base font-semibold">{config.header.title}</h1>
+          <h1 className="truncate text-lg font-semibold tracking-tight">{config.header.title}</h1>
           {config.header.description ? (
-            <p className="truncate text-xs text-muted-foreground">{config.header.description}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{config.header.description}</p>
           ) : null}
         </div>
       </div>

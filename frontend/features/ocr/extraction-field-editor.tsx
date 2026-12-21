@@ -5,8 +5,7 @@ import * as React from "react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Alert02Icon } from "@hugeicons/core-free-icons";
+import { CircleAlert } from "lucide-react";
 import { checkCalculatorConsistency, fieldsForDocument, type FieldDefinition } from "@/features/ocr/field-schemas";
 import { formatFieldLabel } from "@/features/documents/field-labels";
 import type { Document, DocumentCategory, ExtractedFieldValue } from "@/lib/types";
@@ -37,7 +36,7 @@ export function ExtractionFieldEditor({
     <div className="flex flex-col gap-3">
       {consistencyError ? (
         <Alert variant="destructive">
-          <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-4" />
+          <CircleAlert className="size-4" />
           <AlertTitle>Amounts do not add up</AlertTitle>
           <AlertDescription>{consistencyError} Fix the values before exporting.</AlertDescription>
         </Alert>
@@ -94,3 +93,4 @@ function FieldInput({
     </div>
   );
 }
+

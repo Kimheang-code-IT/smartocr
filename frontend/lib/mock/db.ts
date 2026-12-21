@@ -13,7 +13,6 @@ import type {
   Id,
   OcrJob,
   Paginated,
-  Preferences,
   RoleDefinition,
   User,
 } from "@/lib/types";
@@ -52,8 +51,16 @@ export function useResetToken(): number {
   return version;
 }
 
+const resetListeners = new Set<() => void>();
+
+/** Lets the mock API re-apply per-user data (saved profiles) after a reset. */
+export function onDemoReset(listener: () => void): void {
+  resetListeners.add(listener);
+}
+
 export function resetDemoData(): void {
   data = createSeedData();
+  for (const listener of resetListeners) listener();
   notifyDataChanged();
 }
 
@@ -317,26 +324,8 @@ export function removeUser(id: Id): void {
 
 // ── Preferences ────────────────────────────────────────────────────────────
 
-const DEFAULT_PREFERENCES: Preferences = {
-  defaultDocumentsView: "list",
-  emailNotifications: false,
-  ocrAutoRunOnUpload: false,
-  locale: "en",
-  timezone: "UTC",
-  showSampleCaptions: true,
-};
-
-let preferences: Preferences = { ...DEFAULT_PREFERENCES };
-
-export function getPreferences(): Preferences {
-  return { ...preferences };
-}
-
-export function setPreferences(next: Preferences): Preferences {
-  preferences = { ...next };
-  notifyDataChanged();
-  return { ...preferences };
-}
+// Personal preferences are stored per user by the mock account store
+// (lib/mock/account-store.ts), not in this shared workspace store.
 
 // ── Query helpers (single implementation shared by every screen) ───────────
 

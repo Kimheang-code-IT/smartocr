@@ -26,6 +26,8 @@ export const OWNER_USER: User = {
   name: "Alex Chen",
   email: "demo@smartocr.local",
   role: "owner",
+  emailVerified: true,
+  createdAt: "2026-09-01T02:00:00.000Z",
 };
 
 export const TEAMMATE_USER: User = {
@@ -33,11 +35,31 @@ export const TEAMMATE_USER: User = {
   name: "Sokha Chen",
   email: "sokha@smartocr.local",
   role: "member",
+  emailVerified: true,
+  createdAt: "2026-09-15T03:00:00.000Z",
+};
+
+/**
+ * Demo platform administrator (SmartOCR staff). Sign in with this email to
+ * open the admin portal; every other demo account is a regular user —
+ * including the workspace owners.
+ */
+export const PLATFORM_ADMIN_USER: User = {
+  id: "u-platform-admin",
+  name: "Platform Admin",
+  email: "admin@smartocr.local",
+  role: "member",
+  platformRole: "super_admin",
+  position: "Platform administrator",
+  lastLoginAt: "2026-12-20T08:30:00.000Z",
+  emailVerified: true,
+  createdAt: "2026-08-20T01:00:00.000Z",
 };
 
 export const SEED_USERS: User[] = [
   OWNER_USER,
   TEAMMATE_USER,
+  PLATFORM_ADMIN_USER,
   {
     id: "u-manager-vida",
     name: "Vida Pich",
@@ -148,6 +170,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Create",
     doctype: "Document",
     details: "receipt_hotel-deposit.pdf uploaded to Receipts",
+    resource: "receipt_hotel-deposit.pdf",
+    changes: [{ field: "Folder", to: "Receipts" }],
     severity: "info",
   },
   {
@@ -158,6 +182,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Start",
     doctype: "OCR Job",
     details: "OCR started for survey_response_03.svg",
+    resource: "survey_response_03.svg",
+    changes: [{ field: "Status", from: "Queued", to: "Processing" }],
     severity: "info",
   },
   {
@@ -168,6 +194,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Update",
     doctype: "Role",
     details: "Granted submit permission to Finance on Document",
+    resource: "Finance",
+    changes: [{ field: "Submit on Document", from: "Off", to: "On" }],
     severity: "warning",
   },
   {
@@ -178,6 +206,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Fail",
     doctype: "OCR Job",
     details: "OCR failed for unreadable_scan_handwritten-form.png",
+    resource: "unreadable_scan_handwritten-form.png",
+    changes: [{ field: "Status", from: "Processing", to: "Failed" }],
     severity: "critical",
   },
   {
@@ -188,6 +218,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Create",
     doctype: "User",
     details: "Invited Lim Ratana (ratana@smartocr.local) as Member",
+    resource: "ratana@smartocr.local",
+    changes: [{ field: "Role", to: "Member" }],
     severity: "info",
   },
   {
@@ -198,6 +230,13 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Review",
     doctype: "Document",
     details: "Extraction corrections saved for invoice_acme-hosting_november.pdf",
+    resource: "invoice_acme-hosting_november.pdf",
+    changes: [
+      { field: "Invoice number" },
+      { field: "Total" },
+      { field: "Due date" },
+      { field: "Vendor" },
+    ],
     severity: "info",
   },
   {
@@ -208,6 +247,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Archive",
     doctype: "Document",
     details: "3 expired 2025 receipts moved to the archive",
+    resource: "3 receipts from 2025",
+    changes: [{ field: "Location", from: "Receipts", to: "Archive" }],
     severity: "warning",
   },
   {
@@ -218,6 +259,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Disable",
     doctype: "User",
     details: "Disabled account Pich Nita (nita@smartocr.local) after the internship ended",
+    resource: "nita@smartocr.local",
+    changes: [{ field: "Status", from: "Active", to: "Disabled" }],
     severity: "warning",
   },
   {
@@ -228,6 +271,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Create",
     doctype: "API Key",
     details: "API key \"Thesis demo client\" created (demo)",
+    resource: "Thesis demo client",
+    changes: [{ field: "Name" }, { field: "Scopes" }, { field: "Expires at" }],
     severity: "warning",
   },
   {
@@ -238,6 +283,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     action: "Revoke",
     doctype: "API Key",
     details: "API key \"Mobile prototype (old)\" revoked (demo)",
+    resource: "Mobile prototype (old)",
+    changes: [{ field: "Status", from: "Active", to: "Revoked" }],
     severity: "critical",
   },
 ];

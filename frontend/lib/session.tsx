@@ -21,6 +21,10 @@ interface SessionContextValue {
   login: (email: string, password: string) => Promise<string | undefined>;
   signup: (name: string, email: string, password: string) => Promise<string | undefined>;
   logout: () => Promise<void>;
+  /** Re-reads the session (after profile changes, or to notice a revoked session). */
+  refresh: () => Promise<void>;
+  /** Clears the local session after the server already ended it (account deleted). */
+  endLocally: () => void;
 }
 
 const SessionContext = React.createContext<SessionContextValue | null>(null);
@@ -37,6 +41,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       .then((value) => {
         if (alive) setSession(value);
       })
+      .catch(() => {
+        // API unreachable or not configured: treat as signed out (fail
+        // closed). Protected layouts then redirect to the login page.
+        if (alive) setSession(null);
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
@@ -50,13 +59,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const next = await getApi().auth.login({ email, password });
         setSession(next);
-        router.push(ROUTES.dashboard);
+        // Navigation is the caller's job (the login form honours `?next=`).
         return undefined;
       } catch (error) {
         return errorMessageOf(error);
       }
     },
-    [router],
+    [],
   );
 
   const signup = React.useCallback(
@@ -79,9 +88,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     router.push(ROUTES.login);
   }, [router]);
 
+  const refresh = React.useCallback(async () => {
+    try {
+      setSession(await getApi().auth.getSession());
+    } catch {
+      // Keep the current session on a transient failure; protected calls
+      // still fail with 401 if it really ended.
+    }
+  }, []);
+
+  const endLocally = React.useCallback(() => {
+    setSession(null);
+    router.push(ROUTES.login);
+  }, [router]);
+
   const value = React.useMemo(
-    () => ({ session, loading, login, signup, logout }),
-    [session, loading, login, signup, logout],
+    () => ({ session, loading, login, signup, logout, refresh, endLocally }),
+    [session, loading, login, signup, logout, refresh, endLocally],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

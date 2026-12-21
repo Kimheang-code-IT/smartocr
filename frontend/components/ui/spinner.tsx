@@ -1,15 +1,12 @@
-import { cn } from "cn"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Loading03Icon } from "@hugeicons/core-free-icons"
+import { Classic } from "@/components/classic"
 
-function Spinner({
-  className,
-  strokeWidth = 2,
-  ...props
-}: React.ComponentProps<"svg"> & { strokeWidth?: number }) {
-  return (
-    <HugeiconsIcon icon={Loading03Icon} strokeWidth={strokeWidth} data-slot="spinner" role="status" aria-label="Loading" className={cn("size-4 animate-spin", className)} {...props} />
-  )
+/**
+ * App-wide loading indicator — the Loading UI "classic" spinner
+ * (`npx shadcn add @loading-ui/classic`). Kept under the shadcn `Spinner`
+ * name so every existing import keeps working.
+ */
+function Spinner({ className, ...props }: React.ComponentProps<typeof Classic>) {
+  return <Classic data-slot="spinner" className={className ?? "size-4"} {...props} />
 }
 
 export { Spinner }

@@ -2,14 +2,13 @@ import type { OcrStatus } from "@/lib/types";
 import { OCR_STATUS_LABEL } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 import {
-  Tick02Icon,
-  Loading03Icon,
-  Clock01Icon,
-  Alert02Icon,
-  MultiplicationSignIcon,
-} from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+  Check,
+  Clock,
+  CircleAlert,
+  X,
+} from "lucide-react";
 
 /**
  * One status mapping utility for every screen (Documents table/grid, OCR
@@ -27,12 +26,12 @@ const TONE: Record<OcrStatus, string> = {
 };
 
 const ICON: Record<OcrStatus, React.ReactNode> = {
-  not_processed: <HugeiconsIcon icon={MultiplicationSignIcon} strokeWidth={2} className="size-3" />,
-  queued: <HugeiconsIcon icon={Clock01Icon} strokeWidth={2} className="size-3" />,
-  processing: <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} className="size-3 animate-spin" />,
-  needs_review: <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-3" />,
-  completed: <HugeiconsIcon icon={Tick02Icon} strokeWidth={2} className="size-3" />,
-  failed: <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-3" />,
+  not_processed: <X className="size-3" />,
+  queued: <Clock className="size-3" />,
+  processing: <Spinner className="size-3" />,
+  needs_review: <CircleAlert className="size-3" />,
+  completed: <Check className="size-3" />,
+  failed: <CircleAlert className="size-3" />,
 };
 
 export function DocumentStatusBadge({
@@ -49,3 +48,4 @@ export function DocumentStatusBadge({
     </Badge>
   );
 }
+

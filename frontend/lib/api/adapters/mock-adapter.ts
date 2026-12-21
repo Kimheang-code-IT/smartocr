@@ -5,8 +5,26 @@ import {
   stableHash,
 } from "@/lib/formatters";
 import * as db from "@/lib/mock/db";
+import { deviceLabel, readAccount, recordLogin, updateAccount } from "@/lib/mock/account-store";
 import { OWNER_USER } from "@/lib/mock/fixtures";
-import type { Api, ApiKeyService, AdminService, AssistantService, AuthService, DocumentRepository, OcrService, PreferencesService, ReportsService } from "@/lib/api/contracts";
+import {
+  applyAccountOverlays,
+  applyRetention,
+  createMockAccountService,
+  createMockPreferencesService,
+  loadPreferences,
+} from "@/lib/api/adapters/mock-account";
+import { readEnabledModels, resolveJobOptions } from "@/lib/ocr-options";
+import { normalizePreferences } from "@/lib/preferences-schema";
+import {
+  isPlatformAdmin,
+  memberActionDenial,
+  platformActionDenial,
+  platformRoleLabel,
+  type MemberAction,
+  type PlatformAction,
+} from "@/lib/permissions";
+import type { Api, ApiKeyService, AdminService, AssistantService, AuthService, DocumentRepository, OcrService, PlatformService, ReportsService } from "@/lib/api/contracts";
 import {
   MockApiError,
   type ActivityEvent,
@@ -21,8 +39,10 @@ import {
   type Folder,
   type Id,
   type OcrJob,
+  type OcrJobOptions,
   type Paginated,
-  type Preferences,
+  type PlatformDailyJobs,
+  type PlatformWorkspace,
   type ReportData,
   type RoleDefinition,
   type Session,
@@ -446,7 +466,27 @@ function scheduleJobProgress(jobId: Id, documentId: Id, attempt: number): void {
   }, MOCK_CONFIG.ocrQueuedMs + MOCK_CONFIG.ocrProcessingMs);
 }
 
-function startJob(documentId: Id, attempt: number): OcrJob {
+/**
+ * Options for a new job: explicit options win, then the signed-in user's
+ * document preferences, limited to what the chosen model supports.
+ */
+function jobOptionsFor(overrides: Partial<OcrJobOptions> = {}): { options: OcrJobOptions; saveHistory: boolean } {
+  const user = currentUser();
+  const prefs = user ? loadPreferences(user.id) : normalizePreferences(undefined);
+  return {
+    options: resolveJobOptions(prefs.documents, overrides, readEnabledModels()),
+    saveHistory: prefs.documents.saveHistory,
+  };
+}
+
+function startJob(documentId: Id, attempt: number, overrides?: Partial<OcrJobOptions>): OcrJob {
+  const { options, saveHistory } = jobOptionsFor(overrides);
+  if (!saveHistory) {
+    // "Save OCR history" off: keep only the newest run of this document.
+    for (const old of db.listJobs().filter((j) => j.documentId === documentId)) {
+      if (!(["queued", "processing"] as string[]).includes(old.status)) db.removeJob(old.id);
+    }
+  }
   const job: OcrJob = {
     id: newId("job"),
     documentId,
@@ -454,6 +494,7 @@ function startJob(documentId: Id, attempt: number): OcrJob {
     createdAt: nowIso(),
     updatedAt: nowIso(),
     attempt,
+    options,
   };
   db.insertJob(job);
   db.mutateDocument(documentId, (d) => {
@@ -465,7 +506,7 @@ function startJob(documentId: Id, attempt: number): OcrJob {
 }
 
 const ocrService: OcrService = {
-  async start(documentId) {
+  async start(documentId, options) {
     await delay(MOCK_CONFIG.mutationLatencyMs);
     const doc = requireDocument(documentId);
     if (doc.trashedAt) {
@@ -479,7 +520,7 @@ const ocrService: OcrService = {
         409,
       );
     }
-    return startJob(documentId, 1);
+    return startJob(documentId, 1, options);
   },
   async getJob(jobId) {
     await delay();
@@ -520,7 +561,8 @@ const ocrService: OcrService = {
         409,
       );
     }
-    return startJob(doc.id, job.attempt + 1);
+    // A retry repeats the failed run with the same options.
+    return startJob(doc.id, job.attempt + 1, job.options);
   },
 };
 
@@ -749,6 +791,74 @@ const keysService: ApiKeyService = {
 
 const authUsers = () => db.getUsers();
 
+/** Looks the stored session identity up in the user store (by id, then email). */
+function resolveStoredUser(stored: Pick<User, "id" | "email">): User | undefined {
+  return (
+    db.getUserById(stored.id) ??
+    authUsers().find((u) => u.email.toLowerCase() === stored.email.toLowerCase())
+  );
+}
+
+/**
+ * The stored session, validated: the user is re-read from the store (role,
+ * suspension), and the session record must not have been revoked.
+ */
+function readValidSession(): { session: Session; user: User } | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(MOCK_CONFIG.sessionStorageKey);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Session;
+    if (!parsed?.user?.email) return null;
+    const user = resolveStoredUser(parsed.user);
+    if (!user || user.disabled) return null;
+    if (parsed.sessionId && !readAccount(user.id).sessions.some((s) => s.id === parsed.sessionId)) {
+      return null; // revoked from another device (Settings › Account & Security)
+    }
+    return { session: parsed, user };
+  } catch {
+    return null;
+  }
+}
+
+/** The signed-in user, re-resolved from the store (never from storage alone). */
+function currentUser(): User | null {
+  return readValidSession()?.user ?? null;
+}
+
+function clearStoredSession(): void {
+  if (typeof window !== "undefined") window.localStorage.removeItem(MOCK_CONFIG.sessionStorageKey);
+}
+
+/** Starts a session record for the user and stores the browser session. */
+function startSession(user: User): Session {
+  const now = nowIso();
+  const sessionId = newId("sess");
+  updateAccount(user.id, (r) => {
+    r.sessions = [...r.sessions, { id: sessionId, device: deviceLabel(), createdAt: now, lastActiveAt: now }].slice(-10);
+  });
+  recordLogin(user.id, { at: now, device: deviceLabel(), success: true });
+  const session: Session = { user, signInAt: now, demo: true, sessionId };
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(MOCK_CONFIG.sessionStorageKey, JSON.stringify(session));
+  }
+  applyRetention(user.id);
+  return session;
+}
+
+/**
+ * Guard for every platform-admin call: 401 without a session, 403 unless
+ * the user holds a platform role. Workspace owners are NOT admins.
+ */
+function requirePlatformAdmin(): User {
+  const user = currentUser();
+  if (!user) throw new MockApiError("unauthorized", "Sign in to continue.", 401);
+  if (!isPlatformAdmin(user)) {
+    throw new MockApiError("forbidden", "You don't have access to platform administration.", 403);
+  }
+  return user;
+}
+
 const authService: AuthService = {
   async listUsers() {
     await delay(60);
@@ -756,15 +866,21 @@ const authService: AuthService = {
   },
   async getSession() {
     await delay(80);
-    const raw =
-      typeof window !== "undefined" ? window.localStorage.getItem(MOCK_CONFIG.sessionStorageKey) : null;
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(raw) as Session;
-      return parsed?.user?.email ? parsed : null;
-    } catch {
+    // Never trust the role saved in localStorage: the user record (workspace
+    // role, platform role, suspension) is re-read and revocation checked.
+    const valid = readValidSession();
+    if (!valid) {
+      clearStoredSession();
       return null;
     }
+    const { session, user } = valid;
+    if (session.sessionId) {
+      updateAccount(user.id, (r) => {
+        const record = r.sessions.find((s) => s.id === session.sessionId);
+        if (record) record.lastActiveAt = nowIso();
+      });
+    }
+    return { ...session, user: JSON.parse(JSON.stringify(user)) as User };
   },
   async login({ email, password }) {
     await delay(400);
@@ -774,13 +890,19 @@ const authService: AuthService = {
     if (password.length < 8) {
       throw new MockApiError("invalid_credentials", "Password must be at least 8 characters (demo requirement).");
     }
-    const match =
-      authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase()) ?? OWNER_USER;
-    const session: Session = { user: match, signInAt: nowIso(), demo: true };
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(MOCK_CONFIG.sessionStorageKey, JSON.stringify(session));
+    const match = authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    if (!match) {
+      throw new MockApiError(
+        "invalid_credentials",
+        "No demo account uses this email. Try demo@smartocr.local or admin@smartocr.local.",
+        401,
+      );
     }
-    return session;
+    if (match.disabled) {
+      recordLogin(match.id, { at: nowIso(), device: deviceLabel(), success: false, reason: "Account suspended" });
+      throw new MockApiError("forbidden", "This account is suspended. Contact your administrator.", 403);
+    }
+    return startSession(match);
   },
   async signup({ name, email, password }) {
     await delay(450);
@@ -791,19 +913,22 @@ const authService: AuthService = {
     if (password.length < 8) {
       throw new MockApiError("invalid_credentials", "Password must be at least 8 characters (demo requirement).");
     }
+    // Demo signup: an existing email signs in; new emails use the demo owner
+    // (the mock has no user creation).
     const existing = authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    const user = existing ?? OWNER_USER;
-    const session: Session = { user, signInAt: nowIso(), demo: true };
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(MOCK_CONFIG.sessionStorageKey, JSON.stringify(session));
-    }
-    return session;
+    const user = existing ?? db.getUserById(OWNER_USER.id) ?? OWNER_USER;
+    if (user.disabled) throw new MockApiError("forbidden", "This account is suspended. Contact your administrator.", 403);
+    return startSession(user);
   },
   async logout() {
     await delay(150);
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(MOCK_CONFIG.sessionStorageKey);
+    const valid = readValidSession();
+    if (valid?.session.sessionId) {
+      updateAccount(valid.user.id, (r) => {
+        r.sessions = r.sessions.filter((s) => s.id !== valid.session.sessionId);
+      });
     }
+    clearStoredSession();
   },
 };
 
@@ -926,46 +1051,56 @@ const reportsService: ReportsService = {
 
 // ── Preferences ────────────────────────────────────────────────────────────
 
-const preferencesService: PreferencesService = {
-  async get() {
-    await delay(60);
-    if (typeof window === "undefined") return db.getPreferences();
-    try {
-      const raw = window.localStorage.getItem(MOCK_CONFIG.preferencesStorageKey);
-      if (raw) {
-        return db.setPreferences({ ...db.getPreferences(), ...(JSON.parse(raw) as Preferences) });
-      }
-    } catch {
-      // Corrupt demo preferences fall back to defaults.
-    }
-    return db.getPreferences();
-  },
-  async set(next) {
-    await delay(120);
-    const saved = db.setPreferences(next);
-    try {
-      window.localStorage.setItem(MOCK_CONFIG.preferencesStorageKey, JSON.stringify(saved));
-    } catch {
-      // Storage may be unavailable (private mode); demo continues in-memory.
-    }
-    return saved;
-  },
+// Preferences + self-service account live in mock-account.ts. Note: get()
+// never writes to the shared store — doing so bumped the data version, which
+// made useMockQuery refetch forever ("Loading preferences…" never ended).
+const accountDeps = {
+  requireSession,
+  currentSessionId: () => readValidSession()?.session.sessionId ?? null,
+  endSession: clearStoredSession,
+  delay,
 };
+const preferencesService = createMockPreferencesService(accountDeps);
+const accountService = createMockAccountService(accountDeps);
 
 // ── Administration (User Management / Roles / Archive / Audit) ─────────────
 
 /** Current demo actor — the owner fixture acts as the admin in the mock. */
 function auditActor(): { userId: Id; userName: string } {
-  const user = db.getUsers().find((u) => u.id === OWNER_USER.id) ?? OWNER_USER;
+  // The signed-in user when there is one (falls back to the demo owner for
+  // background events such as seeded jobs).
+  const user = currentUser() ?? db.getUsers().find((u) => u.id === OWNER_USER.id) ?? OWNER_USER;
   return { userId: user.id, userName: user.name };
+}
+
+/** 401 unless someone is signed in (re-resolved from the store). */
+function requireSession(): User {
+  const user = currentUser();
+  if (!user) throw new MockApiError("unauthorized", "Sign in to continue.", 401);
+  return user;
+}
+
+/**
+ * Workspace membership changes: 401 without a session, 404 for an unknown
+ * target, 403 with the shared rule's reason (lib/permissions) otherwise.
+ */
+function assertMemberAction(action: MemberAction, targetId?: Id): { actor: User; target: User } {
+  const actor = requireSession();
+  const target = targetId ? db.getUserById(targetId) : undefined;
+  if (targetId && !target) throw new MockApiError("not_found", "User was not found.", 404);
+  const denial = memberActionDenial(actor, target ?? null, action, db.getUsers());
+  if (denial) throw new MockApiError("forbidden", denial, 403);
+  return { actor, target: target! };
 }
 
 const adminService: AdminService = {
   async listUsers() {
+    requireSession();
     await delay(80);
     return JSON.parse(JSON.stringify(db.getUsers())) as User[];
   },
   async inviteUser({ name, email, role, position }) {
+    assertMemberAction({ kind: "invite" });
     await delay(MOCK_CONFIG.mutationLatencyMs);
     const trimmedName = name.trim();
     const trimmedEmail = email.trim().toLowerCase();
@@ -996,11 +1131,14 @@ const adminService: AdminService = {
       action: "Create",
       doctype: "User",
       details: `Invited ${user.name} (${user.email}) as ${role}`,
+      resource: user.email,
+      changes: [{ field: "Role", to: role }],
       severity: "info",
     });
     return JSON.parse(JSON.stringify(user)) as User;
   },
   async updateRole(userId, role) {
+    assertMemberAction({ kind: "change_role", next: role }, userId);
     await delay(MOCK_CONFIG.mutationLatencyMs);
     const user = db.updateUser(userId, (u) => {
       u.role = role;
@@ -1012,10 +1150,13 @@ const adminService: AdminService = {
       action: "Update",
       doctype: "User",
       details: `Changed role of ${user.name} (${user.email}) to ${role}`,
+      resource: user.email,
+      changes: [{ field: "Role", to: role }],
       severity: "warning",
     });
   },
   async setDisabled(userId, disabled) {
+    assertMemberAction({ kind: disabled ? "disable" : "enable" }, userId);
     await delay(MOCK_CONFIG.mutationLatencyMs);
     const user = db.updateUser(userId, (u) => {
       u.disabled = disabled;
@@ -1027,20 +1168,20 @@ const adminService: AdminService = {
       action: disabled ? "Disable" : "Enable",
       doctype: "User",
       details: `${disabled ? "Disabled" : "Enabled"} account ${user.name} (${user.email})`,
+      resource: user.email,
+      changes: [
+        {
+          field: "Status",
+          from: disabled ? "Active" : "Disabled",
+          to: disabled ? "Disabled" : "Active",
+        },
+      ],
       severity: "warning",
     });
   },
   async removeUser(userId) {
+    const { target: user } = assertMemberAction({ kind: "remove" }, userId);
     await delay(MOCK_CONFIG.mutationLatencyMs);
-    const user = db.getUsers().find((u) => u.id === userId);
-    if (!user) throw new MockApiError("not_found", "User was not found.", 404);
-    if (user.role === "owner") {
-      throw new MockApiError(
-        "forbidden",
-        "Owners cannot be removed in the demo — change their role first.",
-        403,
-      );
-    }
     db.removeUser(userId);
     const actor = auditActor();
     db.logAudit({
@@ -1048,14 +1189,19 @@ const adminService: AdminService = {
       action: "Delete",
       doctype: "User",
       details: `Removed user ${user.name} (${user.email})`,
+      resource: user.email,
+      changes: [{ field: "Name" }, { field: "Email" }, { field: "Role" }],
       severity: "critical",
     });
   },
   async listRoles() {
+    requireSession();
     await delay(80);
     return JSON.parse(JSON.stringify(db.listRoles())) as RoleDefinition[];
   },
   async updateRolePermissions(roleId, permissions) {
+    // Role templates are platform-wide — platform administrators only.
+    requirePlatformAdmin();
     await delay(MOCK_CONFIG.mutationLatencyMs);
     const role = db.listRoles().find((r) => r.id === roleId);
     if (!role) throw new MockApiError("not_found", "Role was not found.", 404);
@@ -1074,26 +1220,268 @@ const adminService: AdminService = {
       action: "Update",
       doctype: "Role",
       details: `Updated permissions for role "${role.name}"`,
+      resource: role.name,
+      changes: [{ field: "Permissions" }],
       severity: "warning",
     });
     return JSON.parse(JSON.stringify(next)) as RoleDefinition;
   },
-  async listArchive() {
-    await delay(80);
-    return JSON.parse(JSON.stringify(db.listTrashedItems())) as (Folder | Document)[];
-  },
   async listAuditLogs() {
+    requireSession();
     await delay(80);
-    return JSON.parse(JSON.stringify(db.listAudit())) as AuditLogEntry[];
+    // Workspace members only see workspace events; platform-admin actions
+    // (role grants, suspensions) stay in the admin portal's audit log.
+    return JSON.parse(
+      JSON.stringify(db.listAudit().filter((entry) => entry.scope !== "platform")),
+    ) as AuditLogEntry[];
   },
 };
 
 // ── Adapter bootstrap: advance stale seeded jobs once per load ─────────────
 
+// ── Platform administration (admin portal) ─────────────────────────────────
+//
+// Every method calls requirePlatformAdmin() first, so a regular user (incl.
+// a workspace owner) gets 403 even when calling getApi().platform directly.
+// The demo has exactly one workspace; multi-workspace data needs the backend.
+
+const DEMO_WORKSPACE = { id: "ws-demo", name: "SmartOCR Demo workspace", createdAt: "2026-10-12T08:00:00.000Z" };
+
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function liveDocuments(): Document[] {
+  return db.listDocuments().filter((d) => !d.trashedAt);
+}
+
+function jobsByDay(days: number): PlatformDailyJobs[] {
+  const pagesByDoc = new Map(db.listDocuments().map((d) => [d.id, d.pageCount ?? 1]));
+  const today = new Date();
+  const out: PlatformDailyJobs[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
+    const key = day.toISOString().slice(0, 10);
+    const jobs = db.listJobs().filter((j) => j.createdAt.startsWith(key));
+    out.push({
+      date: key,
+      completed: jobs.filter((j) => j.status === "completed").length,
+      failed: jobs.filter((j) => j.status === "failed").length,
+      pages: jobs
+        .filter((j) => j.status === "completed")
+        .reduce((sum, j) => sum + (pagesByDoc.get(j.documentId) ?? 1), 0),
+    });
+  }
+  return out;
+}
+
+/** Platform user actions: 401/403 from requirePlatformAdmin, 404, then the shared rule. */
+function assertPlatformAction(action: PlatformAction, targetId: Id): { actor: User; target: User } {
+  const actor = requirePlatformAdmin();
+  const target = db.getUserById(targetId);
+  if (!target) throw new MockApiError("not_found", "User was not found.", 404);
+  const denial = platformActionDenial(actor, target, action, db.getUsers());
+  if (denial) throw new MockApiError("forbidden", denial, 403);
+  return { actor, target };
+}
+
+const platformService: PlatformService = {
+  async getOverview() {
+    requirePlatformAdmin();
+    await delay();
+    const users = db.getUsers();
+    const docs = liveDocuments();
+    const jobs = db.listJobs();
+    const pagesByDoc = new Map(db.listDocuments().map((d) => [d.id, d.pageCount ?? 1]));
+    return {
+      users: {
+        total: users.length,
+        active: users.filter((u) => !u.disabled).length,
+        suspended: users.filter((u) => u.disabled).length,
+        admins: users.filter((u) => u.platformRole).length,
+      },
+      workspaces: 1,
+      documents: docs.length,
+      storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
+      ocr: {
+        total: jobs.length,
+        completed: jobs.filter((j) => j.status === "completed").length,
+        failed: jobs.filter((j) => j.status === "failed").length,
+        inFlight: jobs.filter((j) => j.status === "queued" || j.status === "processing").length,
+        pages: jobs
+          .filter((j) => j.status === "completed")
+          .reduce((sum, j) => sum + (pagesByDoc.get(j.documentId) ?? 1), 0),
+      },
+      apiRequests: db.listUsageEvents().length,
+      jobsByDay: jobsByDay(14),
+    };
+  },
+  async listUsers() {
+    requirePlatformAdmin();
+    await delay(80);
+    return clone(db.getUsers());
+  },
+  async updateUser(userId, { name, position }) {
+    const { actor, target: before } = assertPlatformAction({ kind: "edit" }, userId);
+    await delay(MOCK_CONFIG.mutationLatencyMs);
+    const trimmed = name.trim();
+    if (!trimmed) throw new MockApiError("empty_name", "Name cannot be empty.");
+    if (trimmed.length > 80) throw new MockApiError("validation", "Name must be 80 characters or fewer.");
+    const changes = [
+      before.name !== trimmed ? { field: "Name", from: before.name, to: trimmed } : null,
+      (before.position ?? "") !== (position?.trim() ?? "")
+        ? { field: "Position", from: before.position ?? "—", to: position?.trim() || "—" }
+        : null,
+    ].filter((c): c is { field: string; from: string; to: string } => c !== null);
+    const user = db.updateUser(userId, (u) => {
+      u.name = trimmed;
+      u.position = position?.trim() || undefined;
+    })!;
+    if (changes.length) {
+      db.logAudit({
+        userId: actor.id,
+        userName: actor.name,
+        action: "Update",
+        doctype: "User",
+        details: `Updated profile of ${user.email}`,
+        resource: user.email,
+        changes,
+        severity: "info",
+        scope: "platform",
+      });
+    }
+    return clone(user);
+  },
+  async setUserSuspended(userId, suspended) {
+    const { actor, target } = assertPlatformAction({ kind: suspended ? "suspend" : "reactivate" }, userId);
+    await delay(MOCK_CONFIG.mutationLatencyMs);
+    db.updateUser(userId, (u) => {
+      u.disabled = suspended;
+    });
+    db.logAudit({
+      userId: actor.id,
+      userName: actor.name,
+      action: suspended ? "Disable" : "Enable",
+      doctype: "User",
+      details: `${suspended ? "Suspended" : "Reactivated"} ${target.email}`,
+      resource: target.email,
+      changes: [{ field: "Status", from: suspended ? "Active" : "Suspended", to: suspended ? "Suspended" : "Active" }],
+      severity: suspended ? "warning" : "info",
+      scope: "platform",
+    });
+  },
+  async setPlatformRole(userId, role) {
+    const { actor, target } = assertPlatformAction({ kind: "set_role", next: role }, userId);
+    await delay(MOCK_CONFIG.mutationLatencyMs);
+    const label = platformRoleLabel;
+    const from = label(target.platformRole);
+    db.updateUser(userId, (u) => {
+      u.platformRole = role;
+    });
+    db.logAudit({
+      userId: actor.id,
+      userName: actor.name,
+      action: "Update",
+      doctype: "Platform role",
+      details: `Platform role of ${target.email}: ${from} → ${label(role)}`,
+      resource: target.email,
+      changes: [{ field: "Platform role", from, to: label(role) }],
+      severity: "warning",
+      scope: "platform",
+    });
+  },
+  async listWorkspaces() {
+    requirePlatformAdmin();
+    await delay();
+    const users = db.getUsers();
+    const docs = liveDocuments();
+    const workspace: PlatformWorkspace = {
+      ...DEMO_WORKSPACE,
+      owners: users
+        .filter((u) => u.role === "owner")
+        .map((u) => ({ id: u.id, name: u.name, email: u.email })),
+      memberCount: users.filter((u) => !u.disabled).length,
+      plan: "Demo (free)",
+      status: "active",
+      documents: docs.length,
+      storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
+      ocrJobs: db.listJobs().length,
+    };
+    return [workspace];
+  },
+  async getUsage(days) {
+    requirePlatformAdmin();
+    await delay();
+    const span = Math.min(90, Math.max(1, Math.round(days)));
+    const docs = liveDocuments();
+    const jobs = db.listJobs();
+    const docOwner = new Map(db.listDocuments().map((d) => [d.id, d]));
+    const byUser = db.getUsers().map((u) => {
+      const own = docs.filter((d) => d.ownerId === u.id);
+      const ownJobs = jobs.filter((j) => docOwner.get(j.documentId)?.ownerId === u.id);
+      return {
+        userId: u.id,
+        name: u.name,
+        email: u.email,
+        documents: own.length,
+        storageBytes: own.reduce((sum, d) => sum + d.sizeBytes, 0),
+        ocrJobs: ownJobs.length,
+        pages: ownJobs
+          .filter((j) => j.status === "completed")
+          .reduce((sum, j) => sum + (docOwner.get(j.documentId)?.pageCount ?? 1), 0),
+      };
+    });
+    const byDay = jobsByDay(span);
+    return {
+      byDay,
+      byUser,
+      totals: {
+        ocrJobs: byDay.reduce((sum, d) => sum + d.completed + d.failed, 0),
+        pages: byDay.reduce((sum, d) => sum + d.pages, 0),
+        apiRequests: db.listUsageEvents().length,
+        storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
+      },
+    };
+  },
+  async getSystemStatus() {
+    requirePlatformAdmin();
+    await delay(120);
+    const jobs = db.listJobs();
+    const names = new Map(db.listDocuments().map((d) => [d.id, d.name]));
+    const events = db.listUsageEvents();
+    return {
+      jobs: {
+        queued: jobs.filter((j) => j.status === "queued").length,
+        processing: jobs.filter((j) => j.status === "processing").length,
+        failed: jobs.filter((j) => j.status === "failed").length,
+        completed: jobs.filter((j) => j.status === "completed").length,
+      },
+      recentFailures: jobs
+        .filter((j) => j.status === "failed")
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 10)
+        .map((j) => ({
+          jobId: j.id,
+          documentName: names.get(j.documentId) ?? "Deleted document",
+          at: j.updatedAt,
+          error: j.errorMessage ?? j.errorCode ?? "Unknown error",
+        })),
+      apiErrors: events.filter((e) => e.responseStatus >= 400).length,
+      apiRequests: events.length,
+    };
+  },
+  async listAuditLogs() {
+    requirePlatformAdmin();
+    await delay(80);
+    return clone(db.listAudit());
+  },
+};
+
 let bootstrapped = false;
 function bootstrapStaleJobs(): void {
   if (bootstrapped || typeof window === "undefined") return;
   bootstrapped = true;
+  // Saved profile edits / deleted accounts survive reloads and demo resets.
+  applyAccountOverlays();
+  db.onDemoReset(applyAccountOverlays);
   for (const job of db.listJobs()) {
     if (job.status === "queued" || job.status === "processing") {
       scheduleJobProgress(job.id, job.documentId, job.attempt);
@@ -1112,7 +1500,9 @@ export function createMockApi(): Api {
     auth: authService,
     reports: reportsService,
     preferences: preferencesService,
+    account: accountService,
     admin: adminService,
+    platform: platformService,
   };
 }
 

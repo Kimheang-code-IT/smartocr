@@ -21,13 +21,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  MoreVerticalCircle01Icon,
-  ExternalLinkIcon,
-  RefreshIcon,
-  ChartBarBigIcon,
-} from "@hugeicons/core-free-icons";
+  EllipsisVertical,
+  ExternalLink,
+  RefreshCw,
+  ChartColumn,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -64,18 +63,18 @@ export function SummaryCard({
             <DropdownMenuTrigger
               render={<Button variant="ghost" size="icon-xs" aria-label={`${title} actions`} />}
             >
-              <HugeiconsIcon icon={MoreVerticalCircle01Icon} strokeWidth={2} className="size-4" />
+              <EllipsisVertical className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {onViewAll ? (
                 <DropdownMenuItem onSelect={onViewAll}>
-                  <HugeiconsIcon icon={ExternalLinkIcon} strokeWidth={2} className="size-4" />
+                  <ExternalLink className="size-4" />
                   View all
                 </DropdownMenuItem>
               ) : null}
               {onRefresh ? (
                 <DropdownMenuItem onSelect={onRefresh}>
-                  <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} className="size-4" />
+                  <RefreshCw className="size-4" />
                   Refresh
                 </DropdownMenuItem>
               ) : null}
@@ -135,18 +134,18 @@ export function ChartCard({
               <DropdownMenuTrigger
                 render={<Button variant="outline" size="icon-sm" aria-label={`${title} actions`} />}
               >
-                <HugeiconsIcon icon={MoreVerticalCircle01Icon} strokeWidth={2} className="size-4" />
+                <EllipsisVertical className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {onViewAll ? (
                   <DropdownMenuItem onSelect={onViewAll}>
-                    <HugeiconsIcon icon={ExternalLinkIcon} strokeWidth={2} className="size-4" />
+                    <ExternalLink className="size-4" />
                     View all
                   </DropdownMenuItem>
                 ) : null}
                 {onRefresh ? (
                   <DropdownMenuItem onSelect={onRefresh}>
-                    <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} className="size-4" />
+                    <RefreshCw className="size-4" />
                     Refresh
                   </DropdownMenuItem>
                 ) : null}
@@ -165,7 +164,7 @@ export function ChartEmptyState({ label = "No data to display." }: { label?: str
   return (
     <div className="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
       <span className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <HugeiconsIcon icon={ChartBarBigIcon} strokeWidth={2} className="size-4" />
+        <ChartColumn className="size-4" />
       </span>
       {label}
     </div>
@@ -261,3 +260,4 @@ export function DailyJobsChart({
     </div>
   );
 }
+

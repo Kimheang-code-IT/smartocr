@@ -4,28 +4,29 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 
 import { createMockApi } from "@/lib/api/adapters/mock-adapter";
 import { httpApi } from "@/lib/api/adapters/http-adapter";
-import { getDataVersion, subscribeData } from "@/lib/mock/db";
+import { getDataVersion, notifyDataChanged, subscribeData } from "@/lib/mock/db";
 import type { Api } from "@/lib/api/contracts";
+import { ApiHttpError } from "@/lib/api/http-client";
+import { RUNTIME, type ApiMode } from "@/lib/config/runtime";
 import { MockApiError } from "@/lib/types";
 
 /**
  * Single injected API provider (spec §12.1).
  *
- * `getApi()` returns the active transport. The mock adapter is the default;
- * switching to FastAPI later means flipping the constant here only — no
- * screen ever imports fixtures or the mock adapter directly.
+ * `getApi()` returns the transport chosen by `lib/config/runtime.ts`: the
+ * in-browser mock in development (or an explicit demo build), otherwise the
+ * FastAPI HTTP adapter. No screen imports fixtures or adapters directly, and
+ * a failed HTTP request is never retried against mock data.
  */
 
-const USE_MOCK = true; // Frontend-only milestone (spec §1). Flip after FastAPI exists.
-
-const mockApi = createMockApi();
+const api: Api = RUNTIME.mode === "mock" ? createMockApi() : httpApi;
 
 export function getApi(): Api {
-  return USE_MOCK ? mockApi : httpApi;
+  return api;
 }
 
-export function apiMode(): "mock" | "http" {
-  return USE_MOCK ? "mock" : "http";
+export function apiMode(): ApiMode {
+  return RUNTIME.mode;
 }
 
 // ── Shared-store reactivity ────────────────────────────────────────────────
@@ -35,14 +36,34 @@ export function useDataVersion(): number {
   return useSyncExternalStore(subscribeData, getDataVersion, getDataVersion);
 }
 
+/**
+ * Re-runs every `useMockQuery` (in both modes — the version counter is a
+ * plain client-side signal). Used when display settings change so dates and
+ * numbers re-render in the new format.
+ */
+export function refreshQueries(): void {
+  notifyDataChanged();
+}
+
 export function errorMessageOf(error: unknown): string {
+  if (error instanceof ApiHttpError) {
+    // The reference lets support find the request in server logs.
+    return error.requestId ? `${error.message} (ref ${error.requestId})` : error.message;
+  }
   if (error instanceof MockApiError) return error.message;
   if (error instanceof Error) return error.message;
-  return "Something went wrong in the demo. Try again.";
+  return "Something went wrong. Try again.";
 }
 
 export function errorCodeOf(error: unknown): string | undefined {
-  return error instanceof MockApiError ? error.code : undefined;
+  if (error instanceof ApiHttpError || error instanceof MockApiError) return error.code;
+  return undefined;
+}
+
+/** HTTP status of a failed call (401, 403, 404…), when known. */
+export function errorStatusOf(error: unknown): number | undefined {
+  if (error instanceof ApiHttpError || error instanceof MockApiError) return error.status;
+  return undefined;
 }
 
 export type MockQueryState<T> = {

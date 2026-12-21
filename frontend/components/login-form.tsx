@@ -17,10 +17,10 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { AuthMediaPanel } from "@/components/auth-media-panel";
+import { RUNTIME } from "@/lib/config/runtime";
 import { useSession } from "@/lib/session";
-import { ROUTES } from "@/lib/config/env";
+import { APP_NAME, ROUTES } from "@/lib/config/env";
 
 /**
  * Login screen adapted from the installed `login-04` block: SmartOCR
@@ -33,7 +33,9 @@ export function LoginForm({
 }: React.ComponentProps<"div">) {
   const { login } = useSession();
   const router = useRouter();
-  const [email, setEmail] = React.useState("demo@smartocr.local");
+  // Demo accounts are only pre-filled/advertised when demo auth is enabled
+  // (development, or an explicit NEXT_PUBLIC_SMARTOCR_DEMO=true build).
+  const [email, setEmail] = React.useState(RUNTIME.demoAuth ? "demo@smartocr.local" : "");
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | undefined>(undefined);
   const [pending, setPending] = React.useState(false);
@@ -49,13 +51,17 @@ export function LoginForm({
       return;
     }
     toast.success("Signed in to SmartOCR");
-    router.push(ROUTES.dashboard);
+    // Return to the page that sent the user here; only same-site paths
+    // ("/x", never "//host" or "https://…") to avoid an open redirect.
+    const next = new URLSearchParams(window.location.search).get("next");
+    const safeNext = next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : null;
+    router.push(safeNext ?? ROUTES.dashboard);
   };
 
   const handleOAuthLogin = () => {
     toast.info("Provider not connected", {
       description:
-        "OAuth (Google/Microsoft) is not connected yet. Use your email and password on this screen.",
+        "OAuth (Apple/Google/Meta) is not connected yet. Use your email and password on this screen.",
     });
   };
 
@@ -68,7 +74,7 @@ export function LoginForm({
               <div className="flex flex-col items-center gap-2 text-center">
                 <h1 className="text-2xl font-bold">Welcome back</h1>
                 <p className="text-balance text-muted-foreground">
-                  Sign in to your SmartOCR workspace
+                  Sign in to your {APP_NAME} workspace
                 </p>
               </div>
               <Field>
@@ -104,7 +110,16 @@ export function LoginForm({
                   required
                   aria-invalid={!!error}
                 />
-                {error ? <FieldError>{error}</FieldError> : null}
+                {error ? (
+                  <FieldError>{error}</FieldError>
+                ) : RUNTIME.configError ? (
+                  <FieldError>{RUNTIME.configError}</FieldError>
+                ) : RUNTIME.demoAuth ? (
+                  <FieldDescription>
+                    Demo mode — not real authentication. Any password of 8+ characters works.
+                    Platform admin demo account: admin@smartocr.local
+                  </FieldDescription>
+                ) : null}
               </Field>
               <Field>
                 <Button type="submit" disabled={pending} className="w-full">
@@ -122,7 +137,7 @@ export function LoginForm({
                       fill="currentColor"
                     />
                   </svg>
-                  <span className="sr-only">Login with Google (not connected)</span>
+                  <span className="sr-only">Login with Apple (not connected)</span>
                 </Button>
                 <Button variant="outline" type="button" onClick={handleOAuthLogin}>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -131,7 +146,7 @@ export function LoginForm({
                       fill="currentColor"
                     />
                   </svg>
-                  <span className="sr-only">Login with Microsoft (not connected)</span>
+                  <span className="sr-only">Login with Google (not connected)</span>
                 </Button>
                 <Button variant="outline" type="button" onClick={handleOAuthLogin}>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -148,16 +163,7 @@ export function LoginForm({
               </FieldDescription>
             </FieldGroup>
           </form>
-          <div className="relative hidden flex-col justify-center gap-3 bg-muted p-8 md:flex">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <HugeiconsIcon icon={InformationCircleIcon} strokeWidth={2} className="size-4" />
-              Account hint
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Use <span className="font-mono">demo@smartocr.local</span> with any password of
-              8+ characters to explore the workspace.
-            </p>
-          </div>
+          <AuthMediaPanel />
         </CardContent>
       </Card>
       <FieldDescription className="px-6 text-center">

@@ -3,19 +3,17 @@
 import * as React from "react";
 import { toast } from "sonner";
 import {
-  createColumnHelper,
-  
-} from "@tanstack/react-table";
+  CircleAlert,
+  Copy,
+  Ellipsis,
+  KeyRound,
+  ListFilter,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -35,32 +33,54 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Copy01Icon, Add01Icon, Alert02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
-import { DataTable, type DataTableColumns, type DataTableMeta } from "@/components/shared/data-table";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
+import { PageHeader } from "@/components/shared/page-header";
 import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client";
-import { formatDateTime, formatRelative } from "@/lib/formatters";
+import { formatDate, formatRelative } from "@/lib/formatters";
 import type { ApiKeyCreateResult, ApiKeySummary } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import {
+  LogTable,
+  StackedCell,
+  StatusDot,
+  type LogColumn,
+} from "@/features/logs/log-table";
 
 /**
- * API keys on the shared DataTable (spec §6/§12): create-once demo flow,
- * masked list, status/date filters, revoke and rotate. The full secret is
- * shown exactly once and is an obviously fake `demo_…` token.
+ * API keys (API › API keys): the shared bordered list table with a key
+ * tile, owner, last used and expiry, plus a per-row ⋯ menu for copy prefix,
+ * rotate and revoke. Create-once demo flow: the full secret is shown exactly
+ * once and is an obviously fake `demo_…` token.
  */
 
-const columnHelper = createColumnHelper<ApiKeySummary>();
+type StatusFilter = "active" | "all" | "revoked";
 
 export function ApiKeysPage() {
   const version = useDataVersion();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const keysQuery = useMockQuery(() => getApi().keys.list(), [version, refreshKey]);
+  // Keys belong to the signed-in demo user — used for the Owner column.
+  const sessionQuery = useMockQuery(() => getApi().auth.getSession(), [version]);
+  const owner = sessionQuery.data?.user.name ?? "You";
 
-  const [statusFilter, setStatusFilter] = React.useState("all");
-  const [createdFrom, setCreatedFrom] = React.useState("");
-  const [createdTo, setCreatedTo] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("active");
+  // Name + Owner + Last used + Expires match the reference layout; Created
+  // and Scopes are opt-in from View.
+  const [hidden, setHidden] = React.useState<Set<string>>(
+    () => new Set(["created", "scopes"]),
+  );
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [label, setLabel] = React.useState("");
@@ -73,11 +93,11 @@ export function ApiKeysPage() {
   const create = async () => {
     const trimmed = label.trim();
     if (!trimmed) {
-      setLabelError("Key label cannot be empty.");
+      setLabelError("Key name cannot be empty.");
       return;
     }
     if (trimmed.length > 64) {
-      setLabelError("Key label must be 64 characters or fewer.");
+      setLabelError("Key name must be 64 characters or fewer.");
       return;
     }
     setCreating(true);
@@ -94,12 +114,12 @@ export function ApiKeysPage() {
     }
   };
 
-  const copySecret = async (secret: string) => {
+  const copyText = async (text: string, what: string) => {
     try {
-      await navigator.clipboard.writeText(secret);
-      toast.success("Token copied to the clipboard.");
+      await navigator.clipboard.writeText(text);
+      toast.success(`${what} copied to the clipboard.`);
     } catch {
-      toast.error("Copy failed — select the token manually.");
+      toast.error("Copy failed — select the text manually.");
     }
   };
 
@@ -127,161 +147,190 @@ export function ApiKeysPage() {
     }
   };
 
-  const rows = React.useMemo(() => {
-    let list = [...(keysQuery.data ?? [])];
-    if (statusFilter !== "all") list = list.filter((k) => k.status === statusFilter);
-    if (createdFrom) list = list.filter((k) => k.createdAt.slice(0, 10) >= createdFrom);
-    if (createdTo) list = list.filter((k) => k.createdAt.slice(0, 10) <= createdTo);
-    return list;
-  }, [keysQuery.data, statusFilter, createdFrom, createdTo]);
+  const allKeys = keysQuery.data ?? [];
+  const activeCount = allKeys.filter((k) => k.status === "active").length;
+  const rows = allKeys
+    .filter((k) => statusFilter === "all" || k.status === statusFilter)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  const activeFilterCount =
-    (statusFilter !== "all" ? 1 : 0) + (createdFrom ? 1 : 0) + (createdTo ? 1 : 0);
-
-  const columns = React.useMemo<DataTableColumns<ApiKeySummary>>(
-    () => [
-      columnHelper.accessor("label", {
-        header: "Label",
-        cell: (info) => <span className="font-medium">{info.getValue()}</span>,
-        meta: { headerName: "Label" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("prefix", {
-        header: "Key (masked)",
-        cell: (info) => (
-          <code className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{info.getValue()}…</code>
-        ),
-        meta: { headerName: "Key (masked)" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("createdAt", {
-        header: "Created",
-        cell: (info) => (
-          <span className="whitespace-nowrap text-xs">{formatDateTime(info.getValue())}</span>
-        ),
-        meta: { headerName: "Created" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor((row) => row.lastUsedAt ?? "", {
-        id: "lastUsedAt",
-        header: "Last used",
-        cell: ({ row }) => (
-          <span className="whitespace-nowrap text-xs">
-            {row.original.lastUsedAt ? formatRelative(row.original.lastUsedAt) : "Never"}
+  const columns: LogColumn<ApiKeySummary>[] = [
+    {
+      id: "name",
+      header: "Name",
+      required: true,
+      cell: (key) => (
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground">
+            <KeyRound className="size-4" />
           </span>
+          <StackedCell
+            primary={<span className="font-medium">{key.label}</span>}
+            secondary={<span className="font-mono">{key.prefix}…</span>}
+          />
+        </span>
+      ),
+    },
+    {
+      id: "owner",
+      header: "Owner",
+      className: "w-1/5",
+      cell: () => <span className="block truncate text-muted-foreground">{owner}</span>,
+    },
+    {
+      id: "lastUsed",
+      header: "Last used",
+      className: "w-1/5 whitespace-nowrap text-muted-foreground",
+      cell: (key) => (key.lastUsedAt ? formatRelative(key.lastUsedAt) : "Never"),
+    },
+    {
+      id: "created",
+      header: "Created",
+      className: "w-36 whitespace-nowrap text-muted-foreground",
+      cell: (key) => formatDate(key.createdAt),
+    },
+    {
+      id: "scopes",
+      header: "Scopes",
+      className: "w-48",
+      cell: (key) => (
+        <span className="block truncate font-mono text-xs text-muted-foreground" title={key.scopes.join(", ")}>
+          {key.scopes.join(", ")}
+        </span>
+      ),
+    },
+    {
+      id: "expires",
+      header: "Expires",
+      className: "w-1/5 whitespace-nowrap",
+      cell: (key) =>
+        key.status === "revoked" ? (
+          <StatusDot tone="danger" colorText>
+            Revoked
+          </StatusDot>
+        ) : (
+          <span className="text-muted-foreground">No expiry</span>
         ),
-        meta: { headerName: "Last used" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("status", {
-        header: "Status",
-        cell: (info) => (
-          <Badge
-            variant="outline"
-            className={cn(
-              "border-transparent font-normal",
-              info.getValue() === "active"
-                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "bg-red-500/15 text-red-700 dark:text-red-300",
-            )}
+    },
+    {
+      id: "actions",
+      header: "",
+      required: true,
+      align: "right",
+      className: "w-16",
+      cell: (key) => (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${key.label}`} />
+            }
           >
-            {info.getValue()}
-          </Badge>
-        ),
-        meta: { searchable: false, headerName: "Status" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor((row) => row.scopes.join(", "), {
-        id: "scopes",
-        header: "Scopes",
-        cell: (info) => <span className="font-mono text-[11px] text-muted-foreground">{info.getValue()}</span>,
-        meta: { headerName: "Scopes", headerClassName: "hidden lg:table-cell", cellClassName: "hidden lg:table-cell" } satisfies DataTableMeta,
-      }),
-      columnHelper.display({
-        id: "actions",
-        header: "Actions",
-        meta: { searchable: false, headerName: "Actions" } satisfies DataTableMeta,
-        cell: ({ row }) => {
-          const key = row.original;
-          return (
-            <div className="flex justify-end gap-1">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={key.status === "revoked" || rotating === key.id}
-                onClick={() => void rotate(key)}
-              >
-                <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} className="size-3.5" />
-                Rotate
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={key.status === "revoked"}
-                onClick={() => setRevokeTarget(key)}
-              >
-                Revoke
-              </Button>
-            </div>
-          );
-        },
-      }),
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+            <Ellipsis className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onClick={() => void copyText(key.prefix, "Key prefix")}>
+              <Copy className="size-3.5" />
+              Copy prefix
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={key.status === "revoked" || rotating === key.id}
+              onClick={() => void rotate(key)}
+            >
+              <RefreshCw className="size-3.5" />
+              Rotate key
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={key.status === "revoked"}
+              onClick={() => setRevokeTarget(key)}
+            >
+              <Trash2 className="size-3.5" />
+              Revoke key
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ),
+    },
+  ];
 
   return (
-    <AppPageLayout>
+    <AppPageLayout scroll="fill">
       <div className="flex min-h-0 flex-1 flex-col">
-        <DataTable<ApiKeySummary>
-          data={rows}
-          columns={columns}
-          loading={keysQuery.loading}
-          error={keysQuery.error}
-          onRefresh={() => setRefreshKey((k) => k + 1)}
-          toolbarActions={
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-4" />
-              Create key
-            </Button>
-          }
-          searchPlaceholder="Search keys by label, prefix, scopes…"
-          filters={
+        <PageHeader
+          title={
             <>
-              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v ?? "all")}>
-                <SelectTrigger className="w-full sm:w-36" aria-label="Filter by status">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="revoked">Revoked</SelectItem>
-                </SelectContent>
-              </Select>
-              <Input
-                type="date"
-                value={createdFrom}
-                max={createdTo || undefined}
-                onChange={(e) => setCreatedFrom(e.currentTarget.value)}
-                aria-label="Created from"
-                className="w-full sm:w-36"
-              />
-              <Input
-                type="date"
-                value={createdTo}
-                min={createdFrom || undefined}
-                onChange={(e) => setCreatedTo(e.currentTarget.value)}
-                aria-label="Created to"
-                className="w-full sm:w-36"
-              />
+              API keys{" "}
+              <span className="font-normal text-muted-foreground tabular-nums">
+                {keysQuery.data ? activeCount : ""}
+              </span>
             </>
           }
-          activeFilterCount={activeFilterCount}
-          onFiltersReset={() => {
-            setStatusFilter("all");
-            setCreatedFrom("");
-            setCreatedTo("");
-          }}
-          density="compact"
-          rowId={(key) => key.id}
-          emptyTitle="No API keys yet"
-          emptyDescription="Create a key to start using the developer console."
+          description="Manage keys for the SmartOCR developer API."
+          actions={
+            <>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button variant="outline" aria-label="View options" />}>
+                  <ListFilter className="size-4" />
+                  View
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Show</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={statusFilter}
+                      onValueChange={(value) => setStatusFilter(value as StatusFilter)}
+                    >
+                      <DropdownMenuRadioItem value="active">Active keys</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="revoked">Revoked keys</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="all">All keys</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Columns</DropdownMenuLabel>
+                    {columns
+                      .filter((column) => column.header)
+                      .map((column) => (
+                        <DropdownMenuCheckboxItem
+                          key={column.id}
+                          disabled={column.required}
+                          checked={!hidden.has(column.id)}
+                          onCheckedChange={(checked) => {
+                            const next = new Set(hidden);
+                            if (checked) next.delete(column.id);
+                            else next.add(column.id);
+                            setHidden(next);
+                          }}
+                        >
+                          {column.header}
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button variant="outline" onClick={() => setCreateOpen(true)}>
+                <Plus className="size-4" />
+                Create API key
+              </Button>
+            </>
+          }
+        />
+        <LogTable
+          variant="flat"
+          columns={columns}
+          rows={rows}
+          rowKey={(key) => key.id}
+          hidden={hidden}
+          loading={keysQuery.loading}
+          error={keysQuery.error}
+          onRetry={() => setRefreshKey((k) => k + 1)}
+          rowClassName={(key) => (key.status === "revoked" ? "opacity-60" : undefined)}
+          emptyTitle={statusFilter === "revoked" ? "No revoked keys" : "No API keys yet"}
+          emptyDescription={
+            statusFilter === "revoked"
+              ? "Keys you revoke will appear here."
+              : "Create a key to call the SmartOCR API from your own app."
+          }
         />
       </div>
 
@@ -295,7 +344,7 @@ export function ApiKeysPage() {
             </DialogDescription>
           </DialogHeader>
           <Field>
-            <FieldLabel htmlFor="key-label">Key label</FieldLabel>
+            <FieldLabel htmlFor="key-label">Name</FieldLabel>
             <Input
               id="key-label"
               value={label}
@@ -318,7 +367,7 @@ export function ApiKeysPage() {
               Cancel
             </Button>
             <Button onClick={() => void create()} disabled={creating}>
-              {creating ? "Creating…" : "Create key"}
+              {creating ? "Creating…" : "Create API key"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -335,7 +384,7 @@ export function ApiKeysPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-            <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+            <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <p className="text-xs text-amber-800 dark:text-amber-300">
               Keep this token private — anyone with it can act on your behalf.
             </p>
@@ -344,8 +393,12 @@ export function ApiKeysPage() {
             <code className="min-w-0 flex-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs">
               {issued?.oneTimeSecret}
             </code>
-            <Button size="sm" variant="outline" onClick={() => issued && void copySecret(issued.oneTimeSecret)}>
-              <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} className="size-4" />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => issued && void copyText(issued.oneTimeSecret, "Token")}
+            >
+              <Copy className="size-4" />
               Copy
             </Button>
           </div>

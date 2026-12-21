@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { DataTable, type DataTableColumns, type DataTableMeta } from "@/components/shared/data-table";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
+import { PageHeader } from "@/components/shared/page-header";
 import { getApi, useApiMutation, useMockQuery, useDataVersion } from "@/lib/api/api-client";
 import type { PermissionAction, RoleDefinition } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -50,7 +51,11 @@ const ACTION_LABEL: Record<PermissionAction, string> = {
 
 const columnHelper = createColumnHelper<RoleDefinition>();
 
-export function RolesPage() {
+/**
+ * Workspace role templates (Owner/Member/Viewer + custom). Rendered inside
+ * the admin portal under a platform-roles section passed as `intro`.
+ */
+export function RolesPage({ intro }: { intro?: React.ReactNode } = {}) {
   const version = useDataVersion();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const rolesQuery = useMockQuery(() => getApi().admin.listRoles(), [version, refreshKey]);
@@ -172,12 +177,17 @@ export function RolesPage() {
   return (
     <AppPageLayout>
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-4">
-          <h1 className="text-lg font-semibold">Roles &amp; Permissions</h1>
-          <p className="text-sm text-muted-foreground">
-            Who can do what: ERPNext-style doctype permission matrix per role. System roles are read-only in the demo.
-          </p>
-        </div>
+        <PageHeader
+          title="Roles & permissions"
+          description="Platform roles control the admin portal; workspace roles control what members can do inside a workspace."
+        />
+        {intro}
+        <h2 className="pt-2 pb-3 text-sm font-semibold">
+          Workspace roles
+          <span className="ml-2 font-normal text-muted-foreground">
+            Doctype permission matrix per role. System roles are read-only.
+          </span>
+        </h2>
         <DataTable<RoleDefinition>
           data={rolesQuery.data ?? []}
           columns={columns}

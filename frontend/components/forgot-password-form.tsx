@@ -39,7 +39,7 @@ export function ForgotPasswordForm({
   };
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
+    <div className={cn("mx-auto flex w-full max-w-sm flex-col gap-6", className)} {...props}>
       <Card className="p-6">
         <CardContent>
           <FieldGroup>
