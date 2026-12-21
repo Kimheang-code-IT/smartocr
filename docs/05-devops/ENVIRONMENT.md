@@ -14,6 +14,9 @@
 | OCR | `OCR_INFERENCE_URL=<url>`, `OCR_INFERENCE_TOKEN=<secret>` | TLS and network restrictions |
 | Logs | `LOG_LEVEL=INFO` | Redact credentials/PII |
 | URLs | `FRONTEND_ORIGIN=<origin>` | Allowlist only |
+| OCR policy | `OCR_MAX_ATTEMPTS=3`, `OCR_RETRY_DELAYS_S=10,30`, `OCR_ATTEMPT_TIMEOUT_S=300`, `OCR_PAGE_TIMEOUT_S=<measure>`, `OCR_LEASE_S=360`, `OCR_MAX_ACTIVE_JOBS_PER_ACCOUNT=2` | Approved defaults (AD-17); confirm after performance tests |
+| Upload policy | `UPLOAD_MAX_FILE_BYTES=20971520`, `UPLOAD_MAX_PDF_PAGES=50`, `UPLOAD_MAX_FILES_PER_BATCH=10`, `UPLOAD_ALLOWED_TYPES=application/pdf,image/png,image/jpeg` | Approved (AD-05); exposed read-only to the frontend |
+| Keycloak (if PD-01 approved) | `OIDC_ISSUER=https://<host>/realms/<realm>`; discovery at `/.well-known/openid-configuration`, JWKS at `/protocol/openid-connect/certs` | Validate issuer, audience, expiry |
 
 **All names are proposed**; do not copy blindly into an unimplemented app.
 

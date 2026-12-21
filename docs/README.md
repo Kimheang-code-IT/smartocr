@@ -17,6 +17,7 @@
 | [Requirements](01-project/REQUIREMENTS.md) | FR IDs, acceptance rules, status, validation | All / Sokry coordinates |
 | [Roadmap](01-project/ROADMAP.md) | University 20-week lifecycle, demos, dependencies | Sokry |
 | [Team Roles](01-project/TEAM_ROLES.md) | Work ownership and review boundaries | Sokry |
+| [Decisions Register](01-project/DECISIONS.md) | Approved engineering decisions (AD), blocked proposals and open decisions | Kimheang |
 
 ## 02 — Architecture
 | File | Purpose | Owner |

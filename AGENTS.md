@@ -47,7 +47,7 @@ Next.js, TypeScript, Tailwind, shadcn/ui, FastAPI, Python, PostgreSQL, dots.mOCR
 - Vongvechika: domain services, query/repository layer and migrations, worker queue & job lifecycle, private object-storage service, transaction/idempotency logic, database unit tests.
 - No leaking storage credentials or API keys; store only salted/hashed or otherwise protected API key verifiers; TLS and role checks for every document/job/result; enforce account ownership at repository/service boundaries as a defense-in-depth measure.
 - Upload checks: allowed file types plus actual content, size, PDF page limits, timeouts, decompression safety, private R2 buckets, no public document URLs by default.
-- Async job states: pending/queued/processing/completed/failed; retries bounded; idempotent processing and recovery; no unverifiable availability/accuracy claims.
+- Async job states: pending/queued/processing/completed/failed; retries bounded; idempotent processing and recovery; no unverifiable availability/accuracy claims. Review status is a separate per-result field (needs_review/in_review/reviewed); approved decisions live in [docs/01-project/DECISIONS.md](docs/01-project/DECISIONS.md).
 - Validate against held-out consented Khmer & English documents; report CER/WER and field extraction metrics with evaluation methodology.
 - Tests: pytest for backend; frontend lint/types/tests as added; PR checks, authorization and failure paths before release.
 
