@@ -1,31 +1,31 @@
-import Link from "next/link";
+"use client";
 
-import { APP_NAME, APP_TAGLINE } from "@/lib/config/env";
+import * as React from "react";
+import { usePathname, useRouter } from "next/navigation";
+
+import { isGuestPath, routeAfterLogin, sessionRoleOf } from "@/lib/auth-routing";
+import { useSession } from "@/lib/session";
 
 /**
- * Auth layout: centered card area with the SmartOCR brand and an explicit
- * demo-mode note (spec §4.1). Login/signup pages render inside this frame.
+ * Auth layout: compact card centred on a muted page.
+ *
+ * Also the single place that moves a signed-in user on from login/sign-up,
+ * to `?next=` when their role may open it, otherwise to their role's home.
  */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
+  const { session } = useSession();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  React.useEffect(() => {
+    if (!session || !isGuestPath(pathname)) return;
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.replace(routeAfterLogin(sessionRoleOf(session.user), next));
+  }, [session, pathname, router]);
+
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
-      <div className="flex flex-col items-center gap-1 text-center">
-        <Link
-          href="/"
-          className="flex items-center gap-2 font-medium"
-        >
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-semibold">
-            S
-          </span>
-          <span className="text-lg">{APP_NAME}</span>
-          
-        </Link>
-        <p className="text-sm text-muted-foreground">{APP_TAGLINE}</p>
-      </div>
+    <main className="flex min-h-svh flex-col items-center justify-center bg-muted p-4">
       <div className="w-full max-w-sm md:max-w-3xl">{children}</div>
-      <p className="max-w-md text-center text-xs text-muted-foreground">
-        Authentication is handled by the SmartOCR identity service. No passwords are stored in the browser.
-      </p>
-    </div>
+    </main>
   );
 }

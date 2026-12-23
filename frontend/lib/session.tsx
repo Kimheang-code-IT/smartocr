@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 
 import { getApi, errorMessageOf } from "@/lib/api/api-client";
+import { sessionRoleOf, writeRoleCookie } from "@/lib/auth-routing";
 import { ROUTES } from "@/lib/config/env";
 import type { Session } from "@/lib/types";
 
@@ -21,14 +22,25 @@ interface SessionContextValue {
   login: (email: string, password: string) => Promise<string | undefined>;
   signup: (name: string, email: string, password: string) => Promise<string | undefined>;
   logout: () => Promise<void>;
+  /** Re-reads the session (after profile changes, or to notice a revoked session). */
+  refresh: () => Promise<void>;
+  /** Clears the local session after the server already ended it (account deleted). */
+  endLocally: () => void;
 }
 
 const SessionContext = React.createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = React.useState<Session | null>(null);
+  const [session, setSessionState] = React.useState<Session | null>(null);
   const [loading, setLoading] = React.useState(true);
   const router = useRouter();
+
+  // The proxy's role hint changes together with the session, before any
+  // navigation, so server redirects never work from a stale role.
+  const setSession = React.useCallback((next: Session | null) => {
+    writeRoleCookie(next ? sessionRoleOf(next.user) : null);
+    setSessionState(next);
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
@@ -37,26 +49,31 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       .then((value) => {
         if (alive) setSession(value);
       })
+      .catch(() => {
+        // API unreachable or not configured: treat as signed out (fail
+        // closed). Protected layouts then redirect to the login page.
+        if (alive) setSession(null);
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [setSession]);
 
   const login = React.useCallback(
     async (email: string, password: string) => {
       try {
         const next = await getApi().auth.login({ email, password });
         setSession(next);
-        router.push(ROUTES.dashboard);
+        // The auth layout routes the user on, by role and `?next=`.
         return undefined;
       } catch (error) {
         return errorMessageOf(error);
       }
     },
-    [router],
+    [setSession],
   );
 
   const signup = React.useCallback(
@@ -64,24 +81,37 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const next = await getApi().auth.signup({ name, email, password });
         setSession(next);
-        router.push(ROUTES.dashboard);
         return undefined;
       } catch (error) {
         return errorMessageOf(error);
       }
     },
-    [router],
+    [setSession],
   );
 
   const logout = React.useCallback(async () => {
     await getApi().auth.logout();
     setSession(null);
     router.push(ROUTES.login);
-  }, [router]);
+  }, [router, setSession]);
+
+  const refresh = React.useCallback(async () => {
+    try {
+      setSession(await getApi().auth.getSession());
+    } catch {
+      // Keep the current session on a transient failure; protected calls
+      // still fail with 401 if it really ended.
+    }
+  }, [setSession]);
+
+  const endLocally = React.useCallback(() => {
+    setSession(null);
+    router.push(ROUTES.login);
+  }, [router, setSession]);
 
   const value = React.useMemo(
-    () => ({ session, loading, login, signup, logout }),
-    [session, loading, login, signup, logout],
+    () => ({ session, loading, login, signup, logout, refresh, endLocally }),
+    [session, loading, login, signup, logout, refresh, endLocally],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

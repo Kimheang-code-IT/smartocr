@@ -10,7 +10,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardTitle,
 } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -39,11 +38,13 @@ export function ForgotPasswordForm({
   };
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
+    <div className={cn("mx-auto flex w-full max-w-sm flex-col gap-6", className)} {...props}>
       <Card className="p-6">
         <CardContent>
           <FieldGroup>
-            <CardTitle className="text-xl">Reset your password</CardTitle>
+            <h1 data-slot="card-title" className="font-heading font-medium text-xl">
+              Reset your password
+            </h1>
             <CardDescription>
               Enter your account email and we would send a reset link. The email service
               is not connected yet.

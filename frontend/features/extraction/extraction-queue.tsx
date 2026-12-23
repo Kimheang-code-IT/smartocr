@@ -18,8 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { RefreshIcon, EyeIcon, Alert02Icon } from "@hugeicons/core-free-icons";
+import { RefreshCw, Eye, CircleAlert } from "lucide-react";
 import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { DataTable, type DataTableColumns, type DataTableMeta } from "@/components/shared/data-table";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
@@ -196,7 +195,7 @@ export function ExtractionQueuePage() {
         cell: ({ row }) =>
           row.original.job.errorMessage ? (
             <p className="flex max-w-[280px] items-start gap-1 text-[11px] text-red-600 dark:text-red-400">
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="mt-0.5 size-3 shrink-0" />
+              <CircleAlert className="mt-0.5 size-3 shrink-0" />
               {row.original.job.errorMessage}
             </p>
           ) : row.original.job.durationMs ? (
@@ -229,11 +228,11 @@ export function ExtractionQueuePage() {
                   aria-label="Open result document"
                   render={<Link href={ROUTES.documentDetail(doc.id)} />}
                 >
-                  <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-3.5" />
+                  <Eye className="size-3.5" />
                 </Button>
               ) : (
                 <Button size="icon-xs" variant="ghost" disabled aria-label="Document deleted">
-                  <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-3.5" />
+                  <Eye className="size-3.5" />
                 </Button>
               )}
               <Button
@@ -242,7 +241,7 @@ export function ExtractionQueuePage() {
                 disabled={busy || job.status === "completed"}
                 onClick={() => void retry(row.original)}
               >
-                <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} className="size-3.5" />
+                <RefreshCw className="size-3.5" />
                 Retry
               </Button>
             </div>
@@ -285,3 +284,4 @@ export function ExtractionQueuePage() {
     </AppPageLayout>
   );
 }
+

@@ -5,22 +5,26 @@ import { useRouter } from "next/navigation";
 
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { SiteHeader } from "@/components/layout/site-header";
-import { AiAssistantSheet } from "@/components/assistant/ai-assistant-sheet";
+import { AssistantHost } from "@/components/assistant/assistant-host";
 import { AssistantProvider } from "@/components/assistant/assistant-context";
 import { SettingsProvider } from "@/components/layout/settings";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session";
+import { usePreferences } from "@/lib/preferences";
 import { ROUTES } from "@/lib/config/env";
 
 /**
- * App shell (spec §4.2): one sidebar-08 layout, one header, shared AI Sheet
+ * App shell (spec §4.2): one sidebar-08 layout, one header, one AI assistant
  * host, Settings dialog host, demo session guard. No page repeats the shell.
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { session, loading } = useSession();
+  const { prefs, status: prefsStatus } = usePreferences();
   const router = useRouter();
+  // The saved sidebar state is the default; toggling only changes this visit.
+  const [sidebarOpen, setSidebarOpen] = React.useState<boolean | null>(null);
 
   React.useEffect(() => {
     if (!loading && !session) {
@@ -28,7 +32,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [loading, session, router]);
 
-  if (loading) {
+  // Preferences always settle (ready, or error with safe defaults), so this
+  // never waits forever; it just avoids a flash of the wrong theme/sidebar.
+  if (loading || (session && prefsStatus === "loading")) {
     return (
       <div className="flex min-h-svh items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
@@ -48,7 +54,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             Your SmartOCR demo session is no longer active. Sign in again to continue — the
             demo keeps all seeded data available.
           </p>
-          <Button className="mt-4" render={<a href={ROUTES.login} />}>
+          <Button className="mt-4" nativeButton={false} render={<a href={ROUTES.login} />}>
             Go to sign in
           </Button>
         </div>
@@ -57,15 +63,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AssistantProvider>
+    // Remounts per workspace so no page keeps state from the previous one.
+    <AssistantProvider key={session.workspace?.id}>
       <SettingsProvider>
-        <SidebarProvider className="h-dvh overflow-hidden">
+        <SidebarProvider
+          className="h-dvh overflow-hidden"
+          open={sidebarOpen ?? prefs.appearance.sidebar === "expanded"}
+          onOpenChange={setSidebarOpen}
+        >
           <AppSidebar />
-          <SidebarInset className="min-h-0 min-w-0 flex-col overflow-hidden">
+          <SidebarInset className="min-h-0 min-w-0 flex-col overflow-hidden md:rounded-[12px]!">
             <SiteHeader />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
           </SidebarInset>
-          <AiAssistantSheet />
+          <AssistantHost />
         </SidebarProvider>
       </SettingsProvider>
     </AssistantProvider>

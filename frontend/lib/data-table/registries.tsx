@@ -29,14 +29,12 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
 import {
   formatCurrency,
   formatDate,
   formatDateTime,
   formatNumber,
   formatPercentage,
-  getFormatSettings,
 } from "@/lib/data-table/format";
 import type { FilterValue, TableQueryResult, TableQuery, TableSummary } from "@/lib/data-table/query-engine";
 import type { TableConfig } from "@/lib/data-table/schema";
@@ -165,15 +163,6 @@ export type CellRendererContext = {
 };
 
 export type CellRenderer = (ctx: CellRendererContext) => React.ReactNode;
-
-function truncateNode(node: React.ReactNode): React.ReactNode {
-  if (node == null || node === "" || node === false) return node;
-  return (
-    <span className="block max-w-full truncate" title={typeof node === "string" ? node : undefined}>
-      {node}
-    </span>
-  );
-}
 
 function statusTone(ctx: CellRendererContext, fallback: string): string {
   const raw = String(ctx.value ?? "");

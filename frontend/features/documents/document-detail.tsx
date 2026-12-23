@@ -9,15 +9,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  ArrowLeft01Icon,
-  PlayIcon,
-  ComputerTerminalIcon,
-  Download01Icon,
-  RoboticIcon,
-  File02Icon,
-} from "@hugeicons/core-free-icons";
+  ArrowLeft,
+  Play,
+  SquareTerminal,
+  Download,
+  Bot,
+  File,
+} from "lucide-react";
 import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
 import { ErrorState, LoadingState } from "@/components/shared/states";
@@ -130,7 +129,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
           aria-label="Back"
           onClick={() => router.push(doc.parentId ? `${ROUTES.documents}?folderId=${doc.parentId}` : ROUTES.documents)}
         >
-          <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} className="size-4" />
+          <ArrowLeft className="size-4" />
         </Button>
         <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground" aria-label="Breadcrumb">
           <Link href={ROUTES.documents} className="rounded-md px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
@@ -170,7 +169,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
               </pre>
             ) : (
               <div className="flex flex-col items-center gap-2 p-10 text-center">
-                <HugeiconsIcon icon={File02Icon} strokeWidth={2} className="size-8 text-muted-foreground" />
+                <File className="size-8 text-muted-foreground" />
                 <p className="text-sm font-medium">No inline preview available</p>
                 <p className="text-xs text-muted-foreground">Use Download to open this file outside the demo.</p>
               </div>
@@ -247,20 +246,20 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
 
             <div className="grid gap-2">
               <Button size="sm" onClick={() => void runOcr()} disabled={["queued", "processing"].includes(doc.ocrStatus)}>
-                <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />
+                <Play className="size-4" />
                 {doc.ocrStatus === "not_processed" ? "Run OCR" : "Re-run OCR"}
               </Button>
               <Button size="sm" variant="outline" render={<Link href={`${ROUTES.ocr}?documentId=${doc.id}`} />}>
-                <HugeiconsIcon icon={ComputerTerminalIcon} strokeWidth={2} className="size-4" />
+                <SquareTerminal className="size-4" />
                 Open in OCR Workspace
               </Button>
               <Button size="sm" variant="outline" onClick={() => openAssistant({ documentId: doc.id, documentName: doc.name })}>
-                <HugeiconsIcon icon={RoboticIcon} strokeWidth={2} className="size-4" />
+                <Bot className="size-4" />
                 Ask AI about this
               </Button>
               <div className="grid grid-cols-2 gap-2">
                 <Button size="sm" variant="outline" onClick={() => void downloadDocument(doc)}>
-                  <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />
+                  <Download className="size-4" />
                   Download
                 </Button>
                 <Button size="sm" variant="outline" onClick={exportJson} disabled={!doc.extractedFields}>
@@ -322,3 +321,4 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
     </div>
   );
 }
+

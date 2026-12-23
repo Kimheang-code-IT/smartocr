@@ -21,29 +21,44 @@ export const ROUTES = {
   apiPlatform: "/api-platform",
   apiKeys: "/api-platform/keys",
   apiUsage: "/api-platform/usage",
+  apiModels: "/api-platform/models",
   apiDocs: "/help?section=api-documentation",
+  rules: "/rules",
+  members: "/members",
+  subscription: "/subscription",
+  billing: "/billing",
+  /** Workspace audit log (Logs › Audit) for workspace members. */
+  auditLog: "/audit",
+  // Platform administration portal — platform administrators only.
+  admin: "/admin",
   adminUsers: "/admin/users",
+  adminWorkspaces: "/admin/workspaces",
   adminRoles: "/admin/roles",
-  adminArchive: "/admin/archive",
+  adminPlans: "/admin/plans",
+  adminSubscriptions: "/admin/subscriptions",
+  adminPayments: "/admin/payments",
+  adminUsage: "/admin/usage",
+  adminSystem: "/admin/system",
   adminAuditLogs: "/admin/audit-logs",
+  adminSupport: "/admin/support",
+  adminSettings: "/admin/settings",
   quotations: "/quotations",
   directory: "/directory",
   systemLogs: "/system-logs",
 } as const;
 
-/** Demo upload limits enforced by the mock service (spec §5.5). */
+/**
+ * Demo upload limits. Values are the approved initial design settings
+ * (PDF/PNG/JPEG, 20 MB, 50 PDF pages, 10 files per batch) — they describe the
+ * intended UX contract for the mock frontend, NOT verified backend
+ * enforcement. Real enforcement arrives with the FastAPI upload endpoint.
+ */
 export const UPLOAD_LIMITS = {
-  maxFileBytes: 10 * 1024 * 1024, // 10 MB
-  acceptedExtensions: ["pdf", "png", "jpg", "jpeg", "webp", "svg", "txt", "csv"],
-  acceptedMime: [
-    "application/pdf",
-    "image/png",
-    "image/jpeg",
-    "image/webp",
-    "image/svg+xml",
-    "text/plain",
-    "text/csv",
-  ],
+  maxFileBytes: 20 * 1024 * 1024, // 20 MB
+  maxPdfPages: 50, // per PDF, mock-enforced only (metadata; no page counting client-side yet)
+  maxFilesPerBatch: 10, // per OCR/upload batch
+  acceptedExtensions: ["pdf", "png", "jpg", "jpeg"],
+  acceptedMime: ["application/pdf", "image/png", "image/jpeg"],
 } as const;
 
 /**

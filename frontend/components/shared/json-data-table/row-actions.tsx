@@ -92,7 +92,7 @@ export function RowActionsMenu({ config, row, disabled, onAction }: RowActionsMe
               <DropdownMenuItem
                 key={action.id}
                 className={action.destructive ? "text-destructive focus:text-destructive" : undefined}
-                onSelect={() => run(action)}
+                onClick={() => run(action)}
               >
                 {Icon ? <Icon className="size-4" aria-hidden="true" /> : null}
                 {action.label}
