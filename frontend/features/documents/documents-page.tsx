@@ -480,11 +480,11 @@ export function DocumentsPage() {
                 New
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onSelect={() => setNewFolderOpen(true)}>
+                <DropdownMenuItem onClick={() => setNewFolderOpen(true)}>
                   <FolderPlus className="size-4" />
                   New folder
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={openUpload}>
+                <DropdownMenuItem onClick={openUpload}>
                   <Upload className="size-4" />
                   Upload files
                 </DropdownMenuItem>
@@ -825,22 +825,22 @@ function DriveHeader({
               <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">
-              <DropdownMenuItem onSelect={onNewFolder}>
+              <DropdownMenuItem onClick={onNewFolder}>
                 <FolderPlus className="size-4" />
                 New folder
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onUpload}>
+              <DropdownMenuItem onClick={onUpload}>
                 <Upload className="size-4" />
                 Upload files
               </DropdownMenuItem>
               {current ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => onRenameFolder(current)}>
+                  <DropdownMenuItem onClick={() => onRenameFolder(current)}>
                     <Pencil className="size-4" />
                     Rename folder
                   </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onSelect={() => onTrashFolder(current)}>
+                  <DropdownMenuItem variant="destructive" onClick={() => onTrashFolder(current)}>
                     <Trash2 className="size-4" />
                     Move folder to trash
                   </DropdownMenuItem>

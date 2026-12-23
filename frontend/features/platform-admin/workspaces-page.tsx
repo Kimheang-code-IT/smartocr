@@ -2,7 +2,6 @@
 
 import * as React from "react";
 
-import { MissingApiNotice } from "@/components/admin/admin-ui";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
 import {
@@ -24,7 +23,7 @@ import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
 import { formatBytes, formatDate } from "@/lib/formatters";
 import type { PlatformWorkspace } from "@/lib/types";
 
-/** /admin/workspaces — the demo has one workspace; tenancy needs the backend. */
+/** /admin/workspaces — workspaces with their owners and usage. */
 export function AdminWorkspacesPage() {
   const version = useDataVersion();
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -88,15 +87,6 @@ export function AdminWorkspacesPage() {
               <RefreshButton label="Refresh workspaces" spinning={query.loading} onClick={() => setRefreshKey((k) => k + 1)} />
             </>
           }
-        />
-        <MissingApiNotice
-          title="Single-workspace demo"
-          description="The mock store has exactly one workspace, so creating, suspending or transferring workspaces is not available. Multi-tenant data and cross-workspace isolation must come from the backend."
-          endpoints={[
-            "GET /api/v1/admin/workspaces",
-            "PATCH /api/v1/admin/workspaces/{id}",
-            "POST /api/v1/admin/workspaces/{id}/suspend",
-          ]}
         />
         <ListTable
           columns={columns}

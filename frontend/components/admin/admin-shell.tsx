@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { ArrowLeft, LogOut, ShieldUser } from "lucide-react"
+import { ShieldUser } from "lucide-react"
 
 import {
   Breadcrumb,
@@ -16,7 +16,6 @@ import { Separator } from "@/components/ui/separator"
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
@@ -28,21 +27,17 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { HeaderUserMenu } from "@/components/layout/site-header"
-import { NotificationsDrawer } from "@/components/layout/notifications-drawer"
+import { AdminNotificationsDrawer } from "@/components/admin/admin-notifications"
 import { ADMIN_NAV, adminPageTitle, isAdminItemActive } from "@/lib/admin-navigation"
 import { ROUTES } from "@/lib/config/env"
-import { platformRoleLabel } from "@/lib/permissions"
-import { useSession } from "@/lib/session"
 
 /** Admin portal sidebar: its own sections, collapsible to icons, Sheet on mobile. */
 export function AdminSidebar() {
   const pathname = usePathname()
-  const { session, logout } = useSession()
   const { isMobile, setOpenMobile } = useSidebar()
   const close = () => {
     if (isMobile) setOpenMobile(false)
   }
-  const user = session?.user
 
   return (
     <Sidebar variant="inset" collapsible="icon">
@@ -88,45 +83,6 @@ export function AdminSidebar() {
         ))}
       </SidebarContent>
 
-      <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip="Back to workspace"
-              render={<Link href={ROUTES.dashboard} onClick={close} />}
-            >
-              <ArrowLeft />
-              <span>Back to Workspace</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          {user ? (
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="lg"
-                tooltip={user.email}
-                render={<div />}
-                className="cursor-default hover:bg-transparent active:bg-transparent"
-              >
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted text-xs font-medium">
-                  {(user.name.trim()[0] ?? "A").toUpperCase()}
-                </span>
-                <span className="grid flex-1 text-left leading-tight">
-                  <span className="truncate text-sm font-medium">{user.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {platformRoleLabel(user.platformRole)}
-                  </span>
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ) : null}
-          <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Sign out" onClick={() => void logout()}>
-              <LogOut />
-              <span>Sign Out</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )
@@ -162,10 +118,7 @@ export function AdminHeader() {
         </BreadcrumbList>
       </Breadcrumb>
       <div className="ml-auto flex items-center gap-2">
-        <span className="hidden rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-700 sm:inline dark:text-amber-400">
-          Demo data · no backend
-        </span>
-        <NotificationsDrawer />
+        <AdminNotificationsDrawer />
         <HeaderUserMenu portal="admin" />
       </div>
     </header>

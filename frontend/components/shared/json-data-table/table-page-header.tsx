@@ -96,7 +96,7 @@ export function TablePageHeader({ config, onAction }: TablePageHeaderProps) {
                       <DropdownMenuItem
                         key={item.id}
                         className={item.destructive ? "text-destructive focus:text-destructive" : undefined}
-                        onSelect={() => dispatch(item.handler, item.id === action.id ? action.href : undefined)}
+                        onClick={() => dispatch(item.handler, item.id === action.id ? action.href : undefined)}
                       >
                         {ItemIcon ? <ItemIcon className="size-4" aria-hidden="true" /> : null}
                         {item.label}

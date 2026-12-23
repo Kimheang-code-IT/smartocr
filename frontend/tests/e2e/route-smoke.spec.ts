@@ -21,14 +21,14 @@ const ADMIN_ROUTES = [
   "/admin/settings",
 ];
 
-const WORKSPACE_ROUTES = ["/dashboard", "/documents", "/ocr", "/members", "/audit", "/billing"];
+const WORKSPACE_ROUTES = ["/dashboard", "/documents", "/ocr", "/members", "/audit", "/billing", "/subscription"];
 
-async function signIn(page: Page, email: string) {
+async function signIn(page: Page, email: string, home: RegExp) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Password", { exact: true }).fill("password123");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page).toHaveURL(home);
 }
 
 async function expectRendered(page: Page, route: string, errors: string[]) {
@@ -47,15 +47,16 @@ function collectErrors(page: Page) {
 
 test("all 12 admin pages render for a super admin", async ({ page }) => {
   const errors = collectErrors(page);
-  await signIn(page, "admin@smartocr.local");
+  await signIn(page, "admin@smartocr.local", /\/admin$/);
   for (const route of ADMIN_ROUTES) {
     await expectRendered(page, route, errors);
-    await expect(page.getByText("Back to workspace").first()).toBeVisible();
+    await expect(page.getByText("SmartOCR Admin").first()).toBeVisible();
+    await expect(page.getByText("Back to workspace")).toHaveCount(0);
   }
 });
 
 test("workspace pages render for an owner", async ({ page }) => {
   const errors = collectErrors(page);
-  await signIn(page, "demo@smartocr.local");
+  await signIn(page, "demo@smartocr.local", /\/dashboard$/);
   for (const route of WORKSPACE_ROUTES) await expectRendered(page, route, errors);
 });

@@ -50,7 +50,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { AppPageLayout } from "@/components/shared/app-page-layout"
-import { useStoredState } from "@/hooks/use-stored-state"
+import { PageHeader } from "@/components/shared/page-header"
+import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
 import { UPLOAD_LIMITS } from "@/lib/config/env"
 import { downloadTextFile, toCsv } from "@/lib/formatters"
@@ -144,9 +145,9 @@ export function describe(rule: Rule): string {
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export function RulesPage() {
-  const [rules, setRules] = useStoredState<Rule[]>(RULES_KEY, SEED_RULES)
-  const [settings] = useStoredState<ModelSettings>(SETTINGS_KEY, DEFAULT_SETTINGS)
-  const [enabled] = useStoredState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
+  const [rules, setRules] = useWorkspaceState<Rule[]>(RULES_KEY, SEED_RULES)
+  const [settings] = useWorkspaceState<ModelSettings>(SETTINGS_KEY, DEFAULT_SETTINGS)
+  const [enabled] = useWorkspaceState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
 
   const version = useDataVersion()
   const targetsQuery = useMockQuery(async () => {
@@ -297,19 +298,13 @@ export function RulesPage() {
 
   return (
     <AppPageLayout scroll="fill">
-      <div className="flex w-full flex-col gap-10 overflow-y-auto xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-16 xl:overflow-hidden">
-        {/* ── Rules list ─────────────────────────────────────────────── */}
-        <section className="flex min-w-0 flex-col xl:min-h-0" aria-labelledby="rules-title">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-6">
-            <div className="min-w-0">
-              <h1 id="rules-title" className="text-lg font-semibold tracking-tight">
-                Rules
-              </h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Who each rule applies to, and what it does.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+      <div className="flex w-full flex-col overflow-y-auto xl:overflow-hidden">
+        {/* Spans both columns so the controls fit beside the title. */}
+        <PageHeader
+          title="Rules"
+          description="Who each rule applies to, and what it does."
+          actions={
+            <>
               <LogSearch value={search} onChange={setSearch} placeholder="Search rules" />
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button variant="outline" aria-label="View options" />}>
@@ -341,26 +336,28 @@ export function RulesPage() {
                 <Download className="size-4" />
                 Export CSV
               </Button>
-            </div>
-          </div>
+            </>
+          }
+        />
 
-          <div className="mt-8 flex flex-col xl:min-h-0 xl:flex-1">
-            <LogTable
-              columns={columns}
-              rows={rows}
-              rowKey={(rule) => rule.id}
-              emptyTitle={rules.length ? "No matching rules" : "No rules yet"}
-              emptyDescription={
-                rules.length
-                  ? "Try a different search or type."
-                  : "Everyone gets the team default. Add a rule to make an exception."
-              }
-            />
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Demo only — rules are saved in this browser and are not enforced yet. Enforcement
-              arrives with the backend role and policy checks.
-            </p>
-          </div>
+        <div className="flex flex-col gap-10 xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-16">
+        {/* ── Rules list ─────────────────────────────────────────────── */}
+        <section className="flex min-w-0 flex-col xl:min-h-0" aria-label="Rules list">
+          <LogTable
+            columns={columns}
+            rows={rows}
+            rowKey={(rule) => rule.id}
+            emptyTitle={rules.length ? "No matching rules" : "No rules yet"}
+            emptyDescription={
+              rules.length
+                ? "Try a different search or type."
+                : "Everyone gets the team default. Add a rule to make an exception."
+            }
+          />
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Demo only — rules are saved in this browser and are not enforced yet. Enforcement
+            arrives with the backend role and policy checks.
+          </p>
         </section>
 
         {/* ── Team default ───────────────────────────────────────────── */}
@@ -405,6 +402,7 @@ export function RulesPage() {
             </dl>
           </div>
         </aside>
+        </div>
       </div>
 
       <RuleDialog

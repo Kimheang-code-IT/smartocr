@@ -333,7 +333,6 @@ function MultiSelectFilter({
             <DropdownMenuCheckboxItem
               key={option.value}
               checked={checked}
-              onSelect={(event) => event.preventDefault()}
               onCheckedChange={(checked) => {
                 const next = checked
                   ? [...value, option.value]
@@ -348,10 +347,7 @@ function MultiSelectFilter({
         {value.length > 0 ? (
           <DropdownMenuCheckboxItem
             checked={false}
-            onSelect={(event) => {
-              event.preventDefault();
-              onChange(null);
-            }}
+            onCheckedChange={() => onChange(null)}
           >
             <span className="text-muted-foreground">Clear selection</span>
           </DropdownMenuCheckboxItem>
@@ -429,7 +425,6 @@ function ColumnVisibilityMenu({
           <DropdownMenuCheckboxItem
             key={column.key}
             checked={columnVisibility[column.key] !== false}
-            onSelect={(event) => event.preventDefault()}
             onCheckedChange={(checked) => {
               onColumnVisibilityChange((prev) => ({ ...prev, [column.key]: checked }));
             }}

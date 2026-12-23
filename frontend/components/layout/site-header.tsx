@@ -5,7 +5,7 @@ import { Suspense } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
-import { BookOpen, ChevronDown, CircleAlert } from "lucide-react"
+import { BookOpen, ChevronDown, CircleAlert, Sparkles } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -41,13 +41,14 @@ import { buildBreadcrumbs, type BreadcrumbSegment } from "@/lib/navigation"
 import { WORKSPACE_ROLE_LABEL, isPlatformAdmin, platformRoleLabel } from "@/lib/permissions"
 import { useSession } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { useAssistant } from "@/components/assistant/assistant-context"
 import { useSettings } from "@/components/layout/settings"
 import { NotificationsDrawer } from "@/components/layout/notifications-drawer"
 
 /**
  * App header:
  * - left: sidebar toggle + breadcrumbs (route metadata + page context)
- * - right: API docs pill, plan pill → Billing, notifications drawer, and the
+ * - right: API docs pill, plan pill → Billing, AI assistant, notifications drawer, and the
  *   account menu (account, workspace, theme, language, support, status,
  *   sign out). Theme moved into the account menu.
  */
@@ -85,10 +86,29 @@ export function SiteHeader() {
           </span>
           Billing
         </Button>
+        <AssistantButton />
         <NotificationsDrawer />
         <HeaderUserMenu />
       </div>
     </header>
+  )
+}
+
+function AssistantButton() {
+  const { open, setOpen } = useAssistant()
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="rounded-full aria-expanded:bg-blue-100 dark:aria-expanded:bg-blue-950"
+      aria-label="AI Assistant"
+      title="AI Assistant"
+      aria-expanded={open}
+      aria-controls="assistant-panel"
+      onClick={() => setOpen(!open)}
+    >
+      <Sparkles className="size-4 text-blue-600 dark:text-blue-400" />
+    </Button>
   )
 }
 

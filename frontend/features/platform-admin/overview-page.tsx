@@ -6,7 +6,6 @@ import Link from "next/link";
 import {
   AdminCard,
   JobsByDayChart,
-  MissingApiNotice,
   StatTile,
   StatTileSkeleton,
 } from "@/components/admin/admin-ui";
@@ -19,7 +18,7 @@ import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
 import { ROUTES } from "@/lib/config/env";
 import { formatBytes } from "@/lib/formatters";
 
-/** /admin — platform-wide numbers from the store; revenue stays "Not connected". */
+/** /admin — platform-wide numbers; revenue stays empty until billing exists. */
 export function AdminOverviewPage() {
   const version = useDataVersion();
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -34,7 +33,7 @@ export function AdminOverviewPage() {
         <PageHeader
           className="pb-0"
           title="Platform overview"
-          description="Every workspace on this SmartOCR deployment. Figures come from the demo store; billing data is not connected."
+          description="Users, documents and OCR activity across all workspaces."
           actions={
             <RefreshButton
               label="Refresh overview"
@@ -64,7 +63,7 @@ export function AdminOverviewPage() {
                   value={number(data.users.total)}
                   hint={`${data.users.active} active · ${data.users.suspended} suspended`}
                 />
-                <StatTile label="Workspaces" value={number(data.workspaces)} hint="Demo has one workspace" />
+                <StatTile label="Workspaces" value={number(data.workspaces)} />
                 <StatTile label="Documents" value={number(data.documents)} hint={`${formatBytes(data.storageBytes)} stored`} />
                 <StatTile
                   label="OCR jobs"
@@ -72,9 +71,9 @@ export function AdminOverviewPage() {
                   hint={`${data.ocr.completed} completed · ${data.ocr.failed} failed · ${data.ocr.inFlight} running`}
                 />
                 <StatTile label="Pages processed" value={number(data.ocr.pages)} hint="Completed jobs only" />
-                <StatTile label="API requests" value={number(data.apiRequests)} hint="Simulated usage events" />
+                <StatTile label="API requests" value={number(data.apiRequests)} hint="All time" />
                 <StatTile label="Platform admins" value={number(data.users.admins)} />
-                <StatTile label="Revenue (MRR)" value={null} hint="Payment provider not connected" />
+                <StatTile label="Revenue (MRR)" value={null} hint="Billing not set up" />
               </>
             )}
           </div>
@@ -119,16 +118,6 @@ export function AdminOverviewPage() {
             )}
           </AdminCard>
         </div>
-
-        <MissingApiNotice
-          title="Billing and system metrics are not connected"
-          description="Revenue, subscriptions, payments and real service health need the FastAPI admin endpoints, a payment provider and monitoring. Until then they are shown as “Not connected” — no sample figures are presented as real."
-          endpoints={[
-            "GET /api/v1/admin/overview",
-            "GET /api/v1/admin/billing/summary",
-            "GET /api/v1/admin/system/health",
-          ]}
-        />
       </div>
     </AppPageLayout>
   );

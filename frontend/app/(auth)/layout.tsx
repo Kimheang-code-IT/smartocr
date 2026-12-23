@@ -1,11 +1,31 @@
+"use client";
+
+import * as React from "react";
+import { usePathname, useRouter } from "next/navigation";
+
+import { isGuestPath, routeAfterLogin, sessionRoleOf } from "@/lib/auth-routing";
+import { useSession } from "@/lib/session";
+
 /**
- * Auth layout from the shadcn `login-04` block: muted page with the form
- * card centred. Sign-in is a mock session (no identity provider yet).
+ * Auth layout: compact card centred on a muted page.
+ *
+ * Also the single place that moves a signed-in user on from login/sign-up,
+ * to `?next=` when their role may open it, otherwise to their role's home.
  */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
+  const { session } = useSession();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  React.useEffect(() => {
+    if (!session || !isGuestPath(pathname)) return;
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.replace(routeAfterLogin(sessionRoleOf(session.user), next));
+  }, [session, pathname, router]);
+
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-muted p-6 md:p-10">
-      <div className="w-full max-w-sm md:max-w-4xl">{children}</div>
-    </div>
+    <main className="flex min-h-svh flex-col items-center justify-center bg-muted p-4">
+      <div className="w-full max-w-sm md:max-w-3xl">{children}</div>
+    </main>
   );
 }

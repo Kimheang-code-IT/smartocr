@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/shared/password-input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useReauth } from "@/components/settings/reauth";
@@ -279,7 +279,7 @@ function ChangePasswordDialog({
               <label htmlFor={id} className="text-sm font-medium">
                 {label}
               </label>
-              <Input id={id} type="password" autoComplete={autoComplete} value={value} onChange={(e) => set(e.target.value)} />
+              <PasswordInput id={id} autoComplete={autoComplete} value={value} onChange={(e) => set(e.target.value)} />
             </div>
           ))}
           {error ? (

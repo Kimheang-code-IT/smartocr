@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
-import { useStoredState } from "@/hooks/use-stored-state"
+import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import {
   CATALOG,
   DEFAULT_ENABLED,
@@ -91,11 +91,11 @@ const MOCK_BASE_URL = "https://smartocr.local/api/v1"
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ModelsPage() {
-  const [settings, setSettings] = useStoredState<ModelSettings>(
+  const [settings, setSettings] = useWorkspaceState<ModelSettings>(
     SETTINGS_KEY,
     DEFAULT_SETTINGS
   )
-  const [enabled, setEnabled] = useStoredState<Record<string, boolean>>(
+  const [enabled, setEnabled] = useWorkspaceState<Record<string, boolean>>(
     ENABLED_KEY,
     DEFAULT_ENABLED
   )
@@ -196,7 +196,7 @@ export default function ModelsPage() {
                   <Ellipsis className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={resetSettings}>
+                  <DropdownMenuItem onClick={resetSettings}>
                     <RotateCcw className="size-3.5" />
                     Reset settings
                   </DropdownMenuItem>

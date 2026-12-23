@@ -93,7 +93,7 @@ function ContextMenuItem({
   inset,
   variant = "default",
   ...props
-}: ContextMenuPrimitive.Item.Props & {
+}: Omit<ContextMenuPrimitive.Item.Props, "onSelect"> & {
   inset?: boolean
   variant?: "default" | "destructive"
 }) {
@@ -160,7 +160,7 @@ function ContextMenuCheckboxItem({
   checked,
   inset,
   ...props
-}: ContextMenuPrimitive.CheckboxItem.Props & {
+}: Omit<ContextMenuPrimitive.CheckboxItem.Props, "onSelect"> & {
   inset?: boolean
 }) {
   return (
@@ -200,7 +200,7 @@ function ContextMenuRadioItem({
   children,
   inset,
   ...props
-}: ContextMenuPrimitive.RadioItem.Props & {
+}: Omit<ContextMenuPrimitive.RadioItem.Props, "onSelect"> & {
   inset?: boolean
 }) {
   return (

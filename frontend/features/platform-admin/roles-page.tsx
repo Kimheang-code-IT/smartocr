@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Check, Minus } from "lucide-react";
 
 import { PlatformRoleBadge } from "@/components/admin/admin-ui";
-import { RolesPage } from "@/features/admin/roles-page";
+import { AppPageLayout } from "@/components/shared/app-page-layout";
+import { PageHeader } from "@/components/shared/page-header";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PermissionMark, WorkspaceRoles } from "@/features/admin/workspace-roles";
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
 import { ROUTES } from "@/lib/config/env";
 import type { PlatformRole } from "@/lib/types";
@@ -22,91 +24,113 @@ const CAPABILITIES: { label: string; admin: boolean; super: boolean }[] = [
   { label: "Edit workspace role templates", admin: true, super: true },
 ];
 
-function Mark({ on }: { on: boolean }) {
-  return on ? (
-    <Check className="mx-auto size-4 text-emerald-600 dark:text-emerald-400" aria-label="Allowed" />
-  ) : (
-    <Minus className="mx-auto size-4 text-muted-foreground" aria-label="Not allowed" />
-  );
-}
-
-function PlatformRolesSection() {
+function PlatformRoles() {
   const version = useDataVersion();
   const users = useMockQuery(() => getApi().platform.listUsers(), [version]);
   const holders = (role: PlatformRole) => (users.data ?? []).filter((u) => u.platformRole === role);
 
   return (
-    <section className="mb-6 rounded-xl border bg-card" aria-labelledby="platform-roles-title">
-      <div className="border-b px-4 py-3">
-        <h2 id="platform-roles-title" className="text-sm font-semibold">
-          Platform roles
-        </h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Granted per user on the{" "}
-          <Link href={ROUTES.adminUsers} className="underline underline-offset-2">
-            Users
-          </Link>{" "}
-          page by a super admin. Workspace owners don&apos;t get these automatically. The last super admin
-          can&apos;t be demoted or suspended.
-        </p>
-      </div>
-      <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left">
-              <tr>
-                <th className="px-3 py-2 font-medium">Capability</th>
-                <th className="w-28 px-3 py-2 text-center font-medium">Admin</th>
-                <th className="w-28 px-3 py-2 text-center font-medium">Super admin</th>
-              </tr>
-            </thead>
-            <tbody>
-              {CAPABILITIES.map((cap) => (
-                <tr key={cap.label} className="border-t">
-                  <td className="px-3 py-2">{cap.label}</td>
-                  <td className="px-3 py-2">
-                    <Mark on={cap.admin} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <Mark on={cap.super} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="space-y-3">
-          {(["super_admin", "admin"] as const).map((role) => (
-            <div key={role} className="rounded-lg border p-3">
-              <div className="flex items-center justify-between">
-                <PlatformRoleBadge role={role} />
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {users.loading && !users.data ? "…" : `${holders(role).length} user${holders(role).length === 1 ? "" : "s"}`}
-                </span>
-              </div>
-              {users.error ? (
-                <p className="mt-2 text-xs text-destructive">{users.error}</p>
-              ) : (
-                <ul className="mt-2 space-y-1 text-sm">
-                  {holders(role).map((u) => (
-                    <li key={u.id} className="flex justify-between gap-2">
-                      <span className="truncate">{u.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">{u.email}</span>
-                    </li>
-                  ))}
-                  {users.data && holders(role).length === 0 ? (
-                    <li className="text-xs text-muted-foreground">Nobody has this role.</li>
-                  ) : null}
-                </ul>
-              )}
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 md:grid-cols-2">
+        {(
+          [
+            ["super_admin", "Full control, including other administrators."],
+            ["admin", "Manages regular users and workspace roles."],
+          ] as const
+        ).map(([role, summary]) => (
+          <section key={role} className="rounded-xl border bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <PlatformRoleBadge role={role} />
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {users.data ? `${holders(role).length} user${holders(role).length === 1 ? "" : "s"}` : "—"}
+              </span>
             </div>
-          ))}
-        </div>
+            <p className="mt-2 text-sm text-muted-foreground">{summary}</p>
+            {users.error ? (
+              <p className="mt-3 text-sm text-destructive">{users.error}</p>
+            ) : (
+              <ul className="mt-3 space-y-2 border-t pt-3 text-sm">
+                {holders(role).map((u) => (
+                  <li key={u.id} className="flex flex-wrap justify-between gap-x-3">
+                    <span className="truncate font-medium">{u.name}</span>
+                    <span className="truncate text-muted-foreground">{u.email}</span>
+                  </li>
+                ))}
+                {users.data && holders(role).length === 0 ? (
+                  <li className="text-muted-foreground">No one has this role yet.</li>
+                ) : null}
+              </ul>
+            )}
+          </section>
+        ))}
       </div>
-    </section>
+
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-xs text-muted-foreground">
+            <tr>
+              <th scope="col" className="px-4 py-2.5 text-left font-medium">
+                What they can do
+              </th>
+              <th scope="col" className="w-20 px-2 py-2.5 text-center font-medium sm:w-32">
+                Super admin
+              </th>
+              <th scope="col" className="w-16 px-2 py-2.5 text-center font-medium sm:w-32">
+                Admin
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {CAPABILITIES.map((cap) => (
+              <tr key={cap.label} className="border-t">
+                <th scope="row" className="px-4 py-3 text-left font-normal">
+                  {cap.label}
+                </th>
+                <td className="px-2 py-3">
+                  <PermissionMark on={cap.super} />
+                </td>
+                <td className="px-2 py-3">
+                  <PermissionMark on={cap.admin} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Super admins assign these roles on the{" "}
+        <Link href={ROUTES.adminUsers} className="text-foreground underline underline-offset-2">
+          Users
+        </Link>{" "}
+        page. The last super admin can&apos;t be demoted or suspended.
+      </p>
+    </div>
   );
 }
 
+/** /admin/roles — workspace role templates and platform (admin portal) roles. */
 export function AdminRolesPage() {
-  return <RolesPage intro={<PlatformRolesSection />} />;
+  return (
+    <AppPageLayout>
+      <Tabs defaultValue="workspace" className="gap-4">
+        <PageHeader
+          className="pb-0"
+          title="Roles & Permissions"
+          description="Control what people can do in workspaces and in this admin portal."
+          actions={
+            <TabsList>
+              <TabsTrigger value="workspace">Workspace roles</TabsTrigger>
+              <TabsTrigger value="platform">Platform roles</TabsTrigger>
+            </TabsList>
+          }
+        />
+        <TabsContent value="workspace">
+          <WorkspaceRoles />
+        </TabsContent>
+        <TabsContent value="platform">
+          <PlatformRoles />
+        </TabsContent>
+      </Tabs>
+    </AppPageLayout>
+  );
 }

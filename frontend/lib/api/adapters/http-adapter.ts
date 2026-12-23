@@ -56,6 +56,9 @@ export function toSession(dto: SessionDto): Session {
     },
     signInAt: dto.signed_in_at,
     demo: false,
+    workspace: dto.user.active_workspace
+      ? { id: dto.user.active_workspace.id, name: dto.user.active_workspace.name }
+      : undefined,
   };
 }
 
@@ -179,6 +182,8 @@ export function makeHttpApi(client: HttpClient = http): Api {
       listThreads: fail("assistant.listThreads"),
       getThread: fail("assistant.getThread"),
       send: fail("assistant.send"),
+      runAction: fail("assistant.runAction"),
+      cancelAction: fail("assistant.cancelAction"),
     },
     keys: {
       list: fail("keys.list"),
@@ -206,6 +211,11 @@ export function makeHttpApi(client: HttpClient = http): Api {
       async logout() {
         await client<void>(endpointPath("logout"), { method: "POST" });
       },
+    },
+    workspaces: {
+      list: fail("workspaces.list"),
+      create: fail("workspaces.create"),
+      switchTo: fail("workspaces.switchTo"),
     },
     reports: {
       getReport: fail("reports.getReport"),

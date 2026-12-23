@@ -7,6 +7,7 @@ import {
 import * as db from "@/lib/mock/db";
 import { deviceLabel, readAccount, recordLogin, updateAccount } from "@/lib/mock/account-store";
 import { OWNER_USER } from "@/lib/mock/fixtures";
+import * as ws from "@/lib/mock/workspaces";
 import {
   applyAccountOverlays,
   applyRetention,
@@ -14,6 +15,7 @@ import {
   createMockPreferencesService,
   loadPreferences,
 } from "@/lib/api/adapters/mock-account";
+import { createMockAssistant } from "@/lib/api/adapters/mock-assistant";
 import { readEnabledModels, resolveJobOptions } from "@/lib/ocr-options";
 import { normalizePreferences } from "@/lib/preferences-schema";
 import {
@@ -24,14 +26,12 @@ import {
   type MemberAction,
   type PlatformAction,
 } from "@/lib/permissions";
-import type { Api, ApiKeyService, AdminService, AssistantService, AuthService, DocumentRepository, OcrService, PlatformService, ReportsService } from "@/lib/api/contracts";
+import type { Api, ApiKeyService, AdminService, AuthService, DocumentRepository, OcrService, PlatformService, ReportsService, WorkspaceService } from "@/lib/api/contracts";
 import {
   MockApiError,
   type ActivityEvent,
   type ApiKeyCreateResult,
   type AuditLogEntry,
-  type ChatMessage,
-  type ChatThread,
   type Document,
   type DocumentCategory,
   type ExtractedFieldValue,
@@ -144,7 +144,7 @@ const documentRepository: DocumentRepository = {
       kind: "folder",
       parentId,
       name: trimmed,
-      ownerId: OWNER_USER.id,
+      ownerId: auditActor().userId,
       createdAt: nowIso(),
       updatedAt: nowIso(),
       trashedAt: null,
@@ -188,7 +188,7 @@ const documentRepository: DocumentRepository = {
       name,
       mimeType: input.mimeType || `application/${ext}`,
       sizeBytes: input.sizeBytes,
-      ownerId: OWNER_USER.id,
+      ownerId: auditActor().userId,
       source: input.source,
       category: "other",
       ocrStatus: "not_processed",
@@ -429,8 +429,11 @@ function scheduleJobProgress(jobId: Id, documentId: Id, attempt: number): void {
   const doc = db.getDocument(documentId);
   if (!doc) return;
   const outcome = resolveOutcome(doc, attempt);
+  // The user may open another workspace before a step runs.
+  const workspaceId = db.getActiveWorkspaceId();
+  const later = (step: () => void, ms: number) => setTimeout(() => db.inWorkspace(workspaceId, step), ms);
 
-  setTimeout(() => {
+  later(() => {
     const job = db.getJob(jobId);
     if (!job || job.status !== "queued") return; // Reset/removed meanwhile.
     db.mutateJob(jobId, (j) => {
@@ -442,7 +445,7 @@ function scheduleJobProgress(jobId: Id, documentId: Id, attempt: number): void {
     });
   }, MOCK_CONFIG.ocrQueuedMs);
 
-  setTimeout(() => {
+  later(() => {
     const job = db.getJob(jobId);
     if (!job || !["queued", "processing"].includes(job.status)) return;
     db.mutateJob(jobId, (j) => {
@@ -566,158 +569,15 @@ const ocrService: OcrService = {
   },
 };
 
-// ── Assistant (deterministic fixture-backed demo replies) ──────────────────
+// ── Assistant ──────────────────────────────────────────────────────────────
 
-function formatFieldLabel(key: string): string {
-  return key
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function describeDocument(doc: Document): string {
-  const fields = doc.extractedFields ?? {};
-  const lines = Object.entries(fields)
-    .slice(0, 8)
-    .map(([key, value]) => `- **${formatFieldLabel(key)}:** ${value === null || value === undefined ? "Not found" : String(value)}`);
-  return [
-    `**${doc.name}**`,
-    doc.extractedText ? `\nExtracted text (demo fixture):\n> ${doc.extractedText.split("\n").slice(0, 6).join("\n> ")}` : "",
-    lines.length ? "\n\nExtracted fields:\n" + lines.join("\n") : "",
-    "\n\n_Demo assistant — generated from mock fixture data, not a live model._",
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
-function buildMockReply(text: string, documentId: Id | null): string {
-  const prompt = text.toLowerCase();
-  const doc = documentId ? db.getDocument(documentId) : undefined;
-
-  if (doc?.trashedAt) {
-    return "This document is in the trash, so its demo content is not available. Restore it first, or ask about another document.";
-  }
-  if (!doc && documentId) {
-    return "The selected document could not be found in the demo data (it may have been deleted). Context was cleared.";
-  }
-
-  if (doc) {
-    const fields = doc.extractedFields ?? {};
-    const pick = (re: RegExp) => {
-      const key = Object.keys(fields).find((k) => re.test(k));
-      return key ? fields[key] : undefined;
-    };
-    if (/\b(total|amount|sum|how much)\b/.test(prompt)) {
-      const total = pick(/total/) ?? pick(/amount/);
-      return total != null
-        ? `The extracted **total** for **${doc.name}** is **${total} ${fields["currency"] ?? ""}**.`
-        : `No total field was found for **${doc.name}**. The mock extraction shows "Not found" — the scan fixture is incomplete.`;
-    }
-    if (/\b(number|invoice no|reference)\b/.test(prompt)) {
-      const number = pick(/number|_no\b/);
-      return number
-        ? `The document number for **${doc.name}** is **${number}**.`
-        : `I could not find a document number field for **${doc.name}**.`;
-    }
-    if (/\b(supplier|merchant|vendor|from whom|who)\b/.test(prompt)) {
-      const who = pick(/supplier|merchant/) ?? pick(/applicant/);
-      return who
-        ? `**${doc.name}** lists **${who}** as the ${fields["supplier"] ? "supplier" : "applicant"}.`
-        : `No supplier/merchant field was extracted for **${doc.name}**.`;
-    }
-    if (/\b(status|state|progress)\b/.test(prompt)) {
-      return `**${doc.name}** is currently **${doc.ocrStatus.replaceAll("_", " ")}** in the demo dataset.`;
-    }
-    if (/\b(summar|what|show|list|field|extract|content)\b/.test(prompt)) {
-      return describeDocument(doc);
-    }
-    return `I have the demo fixture for **${doc.name}** (status: ${doc.ocrStatus.replaceAll("_", " ")}), but I can answer totals, document numbers, suppliers, status and field summaries. Try one of those.`;
-  }
-
-  // No document context: answer from the shared dataset.
-  if (/\b(how many|count|total documents|files)\b/.test(prompt)) {
-    const files = db.listDocuments().filter((d) => !d.trashedAt).length;
-    const folders = db.listFolders().filter((f) => !f.trashedAt).length;
-    return `The demo workspace currently has **${files} documents** across **${folders} folders** (trash excluded).`;
-  }
-  if (/\bfailed\b/.test(prompt)) {
-    const failed = db.listDocuments().filter((d) => !d.trashedAt && d.ocrStatus === "failed");
-    if (!failed.length) return "No documents are currently in a failed OCR state in the demo data.";
-    return `${failed.length} document(s) failed OCR in the demo data:\n${failed.map((d) => `- ${d.name}`).join("\n")}\n\nOpen the Extraction queue to retry them. _Demo assistant (mock data)._`;
-  }
-  if (/\b(help|what can you|capabilit|how do)\b/.test(prompt)) {
-    return [
-      "**Demo assistant capabilities (mock):**",
-      "- With a document selected: totals, document numbers, suppliers, OCR status, extracted-field summaries.",
-      "- Without context: document/folder counts, failed documents, demo guidance.",
-      "- Everything is derived from the shared mock repository — no live AI model is connected.",
-    ].join("\n");
-  }
-  return "Demo assistant: this answer is not available without a connected AI model. The frontend ships with deterministic fixture-based replies only.";
-}
-
-const assistantService: AssistantService = {
-  async listThreads() {
-    await delay();
-    return JSON.parse(JSON.stringify(db.listThreads())) as ChatThread[];
-  },
-  async getThread(threadId) {
-    await delay();
-    const thread = db.getThread(threadId);
-    if (!thread) throw new MockApiError("not_found", "Conversation not found.", 404);
-    return {
-      thread: JSON.parse(JSON.stringify(thread)) as ChatThread,
-      messages: JSON.parse(JSON.stringify(db.listMessages(threadId))) as ChatMessage[],
-    };
-  },
-  async send(input) {
-    await delay(650);
-    const text = input.text.trim();
-    if (!text) {
-      throw new MockApiError("validation", "Message cannot be empty.");
-    }
-    const docId = input.documentId ?? null;
-    let threadId = input.threadId ?? null;
-    if (!threadId) {
-      const thread: ChatThread = {
-        id: newId("thread"),
-        title: text.length > 42 ? `${text.slice(0, 42)}…` : text,
-        createdAt: nowIso(),
-        updatedAt: nowIso(),
-        documentId: docId,
-      };
-      db.insertThread(thread);
-      threadId = thread.id;
-    } else if (!db.getThread(threadId)) {
-      throw new MockApiError("not_found", "Conversation not found.", 404);
-    }
-    db.mutateThread(threadId, (t) => {
-      t.updatedAt = nowIso();
-      if (docId && !t.documentId) t.documentId = docId;
-    });
-    const userMessage: ChatMessage = {
-      id: newId("msg"),
-      threadId: threadId!,
-      role: "user",
-      text,
-      createdAt: nowIso(),
-      documentId: docId,
-      mock: true,
-    };
-    db.insertMessage(userMessage);
-
-    const assistantMessage: ChatMessage = {
-      id: newId("msg"),
-      threadId: threadId!,
-      role: "assistant",
-      text: buildMockReply(text, docId),
-      createdAt: nowIso(),
-      documentId: docId,
-      mock: true,
-    };
-    db.insertMessage(assistantMessage);
-    return { threadId: threadId!, userMessage, assistantMessage };
-  },
-};
+const assistantService = createMockAssistant({
+  delay,
+  newId,
+  requireUser: requireStoredUser,
+  documents: documentRepository,
+  ocr: ocrService,
+});
 
 // ── API keys ───────────────────────────────────────────────────────────────
 
@@ -821,9 +681,10 @@ function readValidSession(): { session: Session; user: User } | null {
   }
 }
 
-/** The signed-in user, re-resolved from the store (never from storage alone). */
+/** The signed-in user from the store (never from storage alone), with their role in the open workspace. */
 function currentUser(): User | null {
-  return readValidSession()?.user ?? null;
+  const user = readValidSession()?.user;
+  return user ? ws.inActiveWorkspace(user) : null;
 }
 
 function clearStoredSession(): void {
@@ -838,7 +699,14 @@ function startSession(user: User): Session {
     r.sessions = [...r.sessions, { id: sessionId, device: deviceLabel(), createdAt: now, lastActiveAt: now }].slice(-10);
   });
   recordLogin(user.id, { at: now, device: deviceLabel(), success: true });
-  const session: Session = { user, signInAt: now, demo: true, sessionId };
+  ws.openLastWorkspace(user);
+  const session: Session = {
+    user: ws.inActiveWorkspace(user),
+    signInAt: now,
+    demo: true,
+    sessionId,
+    workspace: ws.activeSummary(),
+  };
   if (typeof window !== "undefined") {
     window.localStorage.setItem(MOCK_CONFIG.sessionStorageKey, JSON.stringify(session));
   }
@@ -862,7 +730,7 @@ function requirePlatformAdmin(): User {
 const authService: AuthService = {
   async listUsers() {
     await delay(60);
-    return JSON.parse(JSON.stringify(db.getUsers())) as User[];
+    return JSON.parse(JSON.stringify(ws.activeMembers())) as User[];
   },
   async getSession() {
     await delay(80);
@@ -880,7 +748,12 @@ const authService: AuthService = {
         if (record) record.lastActiveAt = nowIso();
       });
     }
-    return { ...session, user: JSON.parse(JSON.stringify(user)) as User };
+    ws.openLastWorkspace(user);
+    return {
+      ...session,
+      user: JSON.parse(JSON.stringify(ws.inActiveWorkspace(user))) as User,
+      workspace: ws.activeSummary(),
+    };
   },
   async login({ email, password }) {
     await delay(400);
@@ -931,6 +804,45 @@ const authService: AuthService = {
     clearStoredSession();
   },
 };
+
+// ── Workspaces ─────────────────────────────────────────────────────────────
+
+const workspaceService: WorkspaceService = {
+  async list() {
+    const user = requireStoredUser();
+    await delay(60);
+    return ws.workspacesFor(user);
+  },
+  async create(name) {
+    const user = requireStoredUser();
+    await delay(MOCK_CONFIG.mutationLatencyMs);
+    const workspace = ws.createWorkspace(user, newId("ws"), name);
+    db.inWorkspace(workspace.id, () =>
+      db.logAudit({
+        userId: user.id,
+        userName: user.name,
+        action: "Create",
+        doctype: "Workspace",
+        details: `Created workspace "${workspace.name}"`,
+        resource: workspace.name,
+        severity: "info",
+      }),
+    );
+    return workspace;
+  },
+  async switchTo(id) {
+    const user = requireStoredUser();
+    await delay(80);
+    ws.switchWorkspace(user, id);
+  },
+};
+
+/** The signed-in account itself, without a workspace role applied. */
+function requireStoredUser(): User {
+  const user = readValidSession()?.user;
+  if (!user) throw new MockApiError("unauthorized", "Sign in to continue.", 401);
+  return user;
+}
 
 // ── Reports / dashboard / usage ────────────────────────────────────────────
 
@@ -1086,9 +998,10 @@ function requireSession(): User {
  */
 function assertMemberAction(action: MemberAction, targetId?: Id): { actor: User; target: User } {
   const actor = requireSession();
-  const target = targetId ? db.getUserById(targetId) : undefined;
+  const members = ws.activeMembers();
+  const target = targetId ? members.find((u) => u.id === targetId) : undefined;
   if (targetId && !target) throw new MockApiError("not_found", "User was not found.", 404);
-  const denial = memberActionDenial(actor, target ?? null, action, db.getUsers());
+  const denial = memberActionDenial(actor, target ?? null, action, members);
   if (denial) throw new MockApiError("forbidden", denial, 403);
   return { actor, target: target! };
 }
@@ -1097,7 +1010,7 @@ const adminService: AdminService = {
   async listUsers() {
     requireSession();
     await delay(80);
-    return JSON.parse(JSON.stringify(db.getUsers())) as User[];
+    return JSON.parse(JSON.stringify(ws.activeMembers())) as User[];
   },
   async inviteUser({ name, email, role, position }) {
     assertMemberAction({ kind: "invite" });
@@ -1108,14 +1021,16 @@ const adminService: AdminService = {
     if (!trimmedEmail || !trimmedEmail.includes("@")) {
       throw new MockApiError("validation", "Enter a valid email address.");
     }
-    if (db.getUsers().some((u) => u.email.toLowerCase() === trimmedEmail)) {
+    if (ws.activeMembers().some((u) => u.email.toLowerCase() === trimmedEmail)) {
       throw new MockApiError(
         "duplicate_name",
         `A user with "${trimmedEmail}" already exists in this workspace.`,
         409,
       );
     }
-    const user: User = {
+    // Someone who already has an account joins with that account.
+    const existing = db.getUsers().find((u) => u.email.toLowerCase() === trimmedEmail);
+    const user: User = existing ? { ...existing, role } : {
       id: newId("u"),
       name: trimmedName,
       email: trimmedEmail,
@@ -1124,7 +1039,8 @@ const adminService: AdminService = {
       disabled: false,
       lastLoginAt: null,
     };
-    db.insertUser(user);
+    if (!existing) db.insertUser(user);
+    ws.addMember(user.id, role, !existing);
     const actor = auditActor();
     db.logAudit({
       ...actor,
@@ -1138,12 +1054,13 @@ const adminService: AdminService = {
     return JSON.parse(JSON.stringify(user)) as User;
   },
   async updateRole(userId, role) {
-    assertMemberAction({ kind: "change_role", next: role }, userId);
+    const { target: user } = assertMemberAction({ kind: "change_role", next: role }, userId);
     await delay(MOCK_CONFIG.mutationLatencyMs);
-    const user = db.updateUser(userId, (u) => {
-      u.role = role;
-    });
-    if (!user) throw new MockApiError("not_found", "User was not found.", 404);
+    if (!ws.updateMember(userId, { role })) {
+      db.updateUser(userId, (u) => {
+        u.role = role;
+      });
+    }
     const actor = auditActor();
     db.logAudit({
       ...actor,
@@ -1156,12 +1073,13 @@ const adminService: AdminService = {
     });
   },
   async setDisabled(userId, disabled) {
-    assertMemberAction({ kind: disabled ? "disable" : "enable" }, userId);
+    const { target: user } = assertMemberAction({ kind: disabled ? "disable" : "enable" }, userId);
     await delay(MOCK_CONFIG.mutationLatencyMs);
-    const user = db.updateUser(userId, (u) => {
-      u.disabled = disabled;
-    });
-    if (!user) throw new MockApiError("not_found", "User was not found.", 404);
+    if (!ws.updateMember(userId, { disabled })) {
+      db.updateUser(userId, (u) => {
+        u.disabled = disabled;
+      });
+    }
     const actor = auditActor();
     db.logAudit({
       ...actor,
@@ -1182,7 +1100,7 @@ const adminService: AdminService = {
   async removeUser(userId) {
     const { target: user } = assertMemberAction({ kind: "remove" }, userId);
     await delay(MOCK_CONFIG.mutationLatencyMs);
-    db.removeUser(userId);
+    if (!ws.removeMember(userId)) db.removeUser(userId);
     const actor = auditActor();
     db.logAudit({
       ...actor,
@@ -1243,24 +1161,22 @@ const adminService: AdminService = {
 //
 // Every method calls requirePlatformAdmin() first, so a regular user (incl.
 // a workspace owner) gets 403 even when calling getApi().platform directly.
-// The demo has exactly one workspace; multi-workspace data needs the backend.
-
-const DEMO_WORKSPACE = { id: "ws-demo", name: "SmartOCR Demo workspace", createdAt: "2026-10-12T08:00:00.000Z" };
+// Numbers cover every workspace opened since the page loaded.
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 function liveDocuments(): Document[] {
-  return db.listDocuments().filter((d) => !d.trashedAt);
+  return db.listAll("documents").filter((d) => !d.trashedAt);
 }
 
 function jobsByDay(days: number): PlatformDailyJobs[] {
-  const pagesByDoc = new Map(db.listDocuments().map((d) => [d.id, d.pageCount ?? 1]));
+  const pagesByDoc = new Map(db.listAll("documents").map((d) => [d.id, d.pageCount ?? 1]));
   const today = new Date();
   const out: PlatformDailyJobs[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
     const key = day.toISOString().slice(0, 10);
-    const jobs = db.listJobs().filter((j) => j.createdAt.startsWith(key));
+    const jobs = db.listAll("jobs").filter((j) => j.createdAt.startsWith(key));
     out.push({
       date: key,
       completed: jobs.filter((j) => j.status === "completed").length,
@@ -1289,8 +1205,8 @@ const platformService: PlatformService = {
     await delay();
     const users = db.getUsers();
     const docs = liveDocuments();
-    const jobs = db.listJobs();
-    const pagesByDoc = new Map(db.listDocuments().map((d) => [d.id, d.pageCount ?? 1]));
+    const jobs = db.listAll("jobs");
+    const pagesByDoc = new Map(db.listAll("documents").map((d) => [d.id, d.pageCount ?? 1]));
     return {
       users: {
         total: users.length,
@@ -1298,7 +1214,7 @@ const platformService: PlatformService = {
         suspended: users.filter((u) => u.disabled).length,
         admins: users.filter((u) => u.platformRole).length,
       },
-      workspaces: 1,
+      workspaces: ws.allWorkspaces().length,
       documents: docs.length,
       storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
       ocr: {
@@ -1310,7 +1226,7 @@ const platformService: PlatformService = {
           .filter((j) => j.status === "completed")
           .reduce((sum, j) => sum + (pagesByDoc.get(j.documentId) ?? 1), 0),
       },
-      apiRequests: db.listUsageEvents().length,
+      apiRequests: db.listAll("usageEvents").length,
       jobsByDay: jobsByDay(14),
     };
   },
@@ -1391,29 +1307,31 @@ const platformService: PlatformService = {
   async listWorkspaces() {
     requirePlatformAdmin();
     await delay();
-    const users = db.getUsers();
-    const docs = liveDocuments();
-    const workspace: PlatformWorkspace = {
-      ...DEMO_WORKSPACE,
-      owners: users
-        .filter((u) => u.role === "owner")
-        .map((u) => ({ id: u.id, name: u.name, email: u.email })),
-      memberCount: users.filter((u) => !u.disabled).length,
-      plan: "Demo (free)",
-      status: "active",
-      documents: docs.length,
-      storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
-      ocrJobs: db.listJobs().length,
-    };
-    return [workspace];
+    return ws.allWorkspaces().map((workspace): PlatformWorkspace => {
+      const members = ws.membersOf(workspace);
+      const content = db.contentOf(workspace.id);
+      const docs = content.documents.filter((d) => !d.trashedAt);
+      return {
+        id: workspace.id,
+        name: workspace.name,
+        createdAt: workspace.createdAt,
+        owners: members.filter((u) => u.role === "owner").map((u) => ({ id: u.id, name: u.name, email: u.email })),
+        memberCount: members.filter((u) => !u.disabled).length,
+        plan: "Free",
+        status: "active",
+        documents: docs.length,
+        storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
+        ocrJobs: content.jobs.length,
+      };
+    });
   },
   async getUsage(days) {
     requirePlatformAdmin();
     await delay();
     const span = Math.min(90, Math.max(1, Math.round(days)));
     const docs = liveDocuments();
-    const jobs = db.listJobs();
-    const docOwner = new Map(db.listDocuments().map((d) => [d.id, d]));
+    const jobs = db.listAll("jobs");
+    const docOwner = new Map(db.listAll("documents").map((d) => [d.id, d]));
     const byUser = db.getUsers().map((u) => {
       const own = docs.filter((d) => d.ownerId === u.id);
       const ownJobs = jobs.filter((j) => docOwner.get(j.documentId)?.ownerId === u.id);
@@ -1436,7 +1354,7 @@ const platformService: PlatformService = {
       totals: {
         ocrJobs: byDay.reduce((sum, d) => sum + d.completed + d.failed, 0),
         pages: byDay.reduce((sum, d) => sum + d.pages, 0),
-        apiRequests: db.listUsageEvents().length,
+        apiRequests: db.listAll("usageEvents").length,
         storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
       },
     };
@@ -1444,9 +1362,9 @@ const platformService: PlatformService = {
   async getSystemStatus() {
     requirePlatformAdmin();
     await delay(120);
-    const jobs = db.listJobs();
-    const names = new Map(db.listDocuments().map((d) => [d.id, d.name]));
-    const events = db.listUsageEvents();
+    const jobs = db.listAll("jobs");
+    const names = new Map(db.listAll("documents").map((d) => [d.id, d.name]));
+    const events = db.listAll("usageEvents");
     return {
       jobs: {
         queued: jobs.filter((j) => j.status === "queued").length,
@@ -1471,7 +1389,7 @@ const platformService: PlatformService = {
   async listAuditLogs() {
     requirePlatformAdmin();
     await delay(80);
-    return clone(db.listAudit());
+    return clone(db.listAll("audit")).sort((a, b) => b.at.localeCompare(a.at));
   },
 };
 
@@ -1498,6 +1416,7 @@ export function createMockApi(): Api {
     assistant: assistantService,
     keys: keysService,
     auth: authService,
+    workspaces: workspaceService,
     reports: reportsService,
     preferences: preferencesService,
     account: accountService,

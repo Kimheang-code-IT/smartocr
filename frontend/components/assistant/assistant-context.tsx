@@ -6,8 +6,7 @@ import { getApi, errorMessageOf, useDataVersion } from "@/lib/api/api-client";
 import type { ChatMessage, ChatThread, Id } from "@/lib/types";
 
 /**
- * Single assistant store shared by the global Sheet and the /assistant page
- * (spec §7). Draft, active thread and document context live here so closing
+ * State of the one assistant panel (spec §7). Draft, active thread and document context live here so closing
  * the drawer never loses unsent content; messages are durable in the shared
  * mock repository across navigation.
  */
@@ -21,7 +20,7 @@ interface AssistantContextValue {
   open: boolean;
   setOpen: (open: boolean) => void;
   activeThreadId: Id | null;
-  setActiveThreadId: (id: Id | null) => void;
+  openThread: (id: Id) => void;
   newChat: () => void;
   contextDocument: AssistantContextDocument;
   setContextDocument: (doc: AssistantContextDocument) => void;
@@ -30,6 +29,8 @@ interface AssistantContextValue {
   threads: ChatThread[];
   messages: ChatMessage[];
   sending: boolean;
+  /** The message being sent, shown until the reply arrives. */
+  pendingText: string;
   sendMessage: (text: string) => Promise<void>;
   openAssistant: (options?: { documentId?: Id; documentName?: string }) => void;
 }
@@ -40,14 +41,15 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const [activeThreadId, setActiveThreadId] = React.useState<Id | null>(null);
   const [contextDocument, setContextDocument] = React.useState<AssistantContextDocument>(null);
   const [draft, setDraft] = React.useState("");
-  const [sending, setSending] = React.useState(false);
+  const [pendingText, setPendingText] = React.useState("");
+  const sending = pendingText !== "";
   const [threads, setThreads] = React.useState<ChatThread[]>([]);
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   const version = useDataVersion();
   const api = getApi();
 
   // Threads and messages reload whenever the shared repository changes or
-  // the active thread switches — the same source the Sheet and page share.
+  // the active thread switches.
   React.useEffect(() => {
     let alive = true;
     api.assistant
@@ -84,12 +86,20 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const newChat = () => {
     // Resets the active conversation; past conversations remain in history.
     setActiveThreadId(null);
+    setContextDocument(null);
+  };
+
+  const openThread = (id: Id) => {
+    if (id === activeThreadId) return;
+    setMessages([]);
+    setActiveThreadId(id);
   };
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
-    setSending(true);
+    setPendingText(trimmed);
+    setDraft("");
     try {
       const result = await api.assistant.send({
         threadId: activeThreadId,
@@ -97,7 +107,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         text: trimmed,
       });
       setActiveThreadId(result.threadId);
-      setMessages((prev) => [...prev, result.userMessage, result.assistantMessage]);
+      setMessages((prev) => [...(activeThreadId ? prev : []), result.userMessage, result.assistantMessage]);
       setThreads((prev) => {
         const existing = prev.find((t) => t.id === result.threadId);
         const updated: ChatThread = existing
@@ -111,12 +121,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
             };
         return [updated, ...prev.filter((t) => t.id !== result.threadId)];
       });
-      setDraft("");
     } catch (error) {
       const { toast } = await import("sonner");
       toast.error(errorMessageOf(error));
+      setDraft(trimmed);
     } finally {
-      setSending(false);
+      setPendingText("");
     }
   };
 
@@ -131,7 +141,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     open,
     setOpen,
     activeThreadId,
-    setActiveThreadId,
+    openThread,
     newChat,
     contextDocument,
     setContextDocument,
@@ -140,6 +150,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     threads,
     messages: activeThreadId ? messages : [],
     sending,
+    pendingText,
     sendMessage,
     openAssistant,
   };

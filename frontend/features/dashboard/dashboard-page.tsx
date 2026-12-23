@@ -192,7 +192,9 @@ export function DashboardPage() {
           </Button>
         </div>
       ) : data ? (
-        <div className="grid w-full gap-10 pb-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        // Sized by the page area, which narrows when the assistant is open.
+        <div className="@container w-full">
+        <div className="grid w-full gap-10 pb-6 @4xl:grid-cols-[minmax(0,1fr)_360px]">
           {/* ── Main column: usage hero + info cards ─────────────────────── */}
           <div className="min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -213,7 +215,7 @@ export function DashboardPage() {
                   )}
                 </p>
               </div>
-              <Button variant="outline" render={<Link href={ROUTES.apiUsage} />}>
+              <Button variant="outline" nativeButton={false} render={<Link href={ROUTES.apiUsage} />}>
                 My usage
                 <ChevronRight className="size-4" />
               </Button>
@@ -395,6 +397,7 @@ export function DashboardPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  nativeButton={false}
                   render={<Link href={ROUTES.systemLogs} />}
                 >
                   Details
@@ -445,6 +448,7 @@ export function DashboardPage() {
               </ul>
             </section>
           </aside>
+        </div>
         </div>
       ) : null}
     </AppPageLayout>

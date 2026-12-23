@@ -3,7 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 
-import { AdminCard, DraftBadge, MissingApiNotice } from "@/components/admin/admin-ui";
+import { AdminCard, DraftBadge } from "@/components/admin/admin-ui";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -83,17 +83,17 @@ export function AdminSettingsPage() {
             return;
           }
           setSaved({ ...form, platformName: form.platformName.trim(), supportEmail: form.supportEmail.trim() });
-          toast.success("Settings saved as a draft in this browser");
+          toast.success("Draft saved");
         }}
       >
         <PageHeader
           className="pb-0"
           title={
             <span className="flex items-center gap-2">
-              Settings <DraftBadge>Not enforced</DraftBadge>
+              Settings <DraftBadge />
             </span>
           }
-          description="Platform-wide defaults. Saved in this browser until the settings API exists."
+          description="Platform-wide defaults. Changes are kept as a draft and don't take effect yet."
           actions={
             <>
               <Button type="button" variant="ghost" disabled={!dirty} onClick={() => setForm(saved)}>
@@ -119,7 +119,7 @@ export function AdminSettingsPage() {
                 id="set-support"
                 type="email"
                 value={form.supportEmail}
-                placeholder="Not published yet"
+                placeholder="support@example.com"
                 onChange={(e) => set("supportEmail", e.currentTarget.value)}
               />
               {touched && errors.supportEmail ? <FieldError>{errors.supportEmail}</FieldError> : null}
@@ -178,12 +178,6 @@ export function AdminSettingsPage() {
             </Field>
           </div>
         </AdminCard>
-
-        <MissingApiNotice
-          title="Settings are not applied"
-          description="Sign-up, invite defaults and maintenance mode must be enforced by the backend. Saving here only keeps a draft in this browser."
-          endpoints={["GET /api/v1/admin/settings", "PUT /api/v1/admin/settings"]}
-        />
       </form>
     </AppPageLayout>
   );

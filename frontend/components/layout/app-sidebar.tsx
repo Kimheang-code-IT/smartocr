@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -14,14 +13,6 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   Collapsible,
   CollapsibleContent,
@@ -50,15 +41,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import {
-  ChevronDown,
   ChevronRight,
   X,
-  Command,
   Folder,
-  LogOut,
   Search,
-  SquarePlus,
-  Check,
 } from "lucide-react"
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
@@ -76,6 +62,7 @@ import { useT } from "@/lib/preferences"
 import { useSession } from "@/lib/session"
 import type { Document, OcrStatus } from "@/lib/types"
 import { useSettings } from "./settings"
+import { WorkspaceSwitcher } from "./workspace-switcher"
 
 /** Nav titles in the user's interface language (English title as fallback). */
 function useNavLabel() {
@@ -94,145 +81,6 @@ function useNavLabel() {
  * - logout action in the workspace switcher menu
  * - `collapsible="icon"` + SidebarRail for icon-only collapse
  */
-
-const WORKSPACES = [
-  {
-    id: "personal",
-    name: "Personal workspace",
-    plan: "Demo workspace",
-    available: true,
-  },
-  {
-    id: "smartocr-team",
-    name: "SmartOCR Team",
-    plan: "Demo workspace",
-    available: true,
-  },
-  {
-    id: "thesis-prod",
-    name: "Thesis Production",
-    plan: "Not connected yet",
-    available: false,
-  },
-] as const
-
-const WORKSPACE_STORAGE_KEY = "smartocr.demo.workspace.v1"
-
-function readStoredWorkspace(): string {
-  if (typeof window === "undefined") return WORKSPACES[0].id
-  try {
-    return (
-      window.localStorage.getItem(WORKSPACE_STORAGE_KEY) ?? WORKSPACES[0].id
-    )
-  } catch {
-    return WORKSPACES[0].id
-  }
-}
-
-function SidebarWorkspaceSwitcher() {
-  const { logout } = useSession()
-  const [workspaceId, setWorkspaceId] = React.useState<string>(() =>
-    readStoredWorkspace()
-  )
-  const workspace =
-    WORKSPACES.find((w) => w.id === workspaceId) ?? WORKSPACES[0]
-
-  const select = (id: string, available: boolean) => {
-    if (!available) {
-      toast.info("This workspace is not connected yet.", {
-        description:
-          "Multi-workspace support arrives with the FastAPI backend.",
-      })
-      return
-    }
-    setWorkspaceId(id)
-    try {
-      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, id)
-    } catch {
-      // Private-mode storage: keep the choice in memory for this session.
-    }
-  }
-
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuButton
-                className="h-10 pr-2 pl-2.5 aria-expanded:bg-sidebar-accent"
-                title={workspace.name}
-              />
-            }
-          >
-            <span
-              aria-hidden="true"
-              className="flex aspect-square size-6 shrink-0 items-center justify-center rounded-md bg-sidebar-accent text-[14px] font-medium text-foreground"
-            >
-              {workspace.name.charAt(0)}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-left">
-              <span className="block truncate text-sm font-medium text-foreground">
-                {workspace.name}
-              </span>
-            </span>
-            <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="w-64 min-w-(--sidebar-width)"
-            side="bottom"
-            align="start"
-            sideOffset={4}
-          >
-            <DropdownMenuGroup>
-              {WORKSPACES.map((w) => (
-                <DropdownMenuItem
-                  key={w.id}
-                  disabled={!w.available}
-                  className="gap-2"
-                  onSelect={() => select(w.id, w.available)}
-                >
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
-                    <Command className="size-3" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{w.name}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {w.plan}
-                    </span>
-                  </span>
-                  {w.id === workspace.id ? (
-                    <Check className="size-4 text-primary" />
-                  ) : null}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onSelect={() =>
-                  toast.info("Workspace creation is not available yet.")
-                }
-              >
-                <SquarePlus className="size-4" />
-                New workspace
-              </DropdownMenuItem>
-              <DropdownMenuItem render={<Link href={ROUTES.dashboard} />}>
-                <Command className="size-4" />
-                Open workspace home
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void logout()}>
-              <LogOut className="size-4" />
-              Log out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
 
 const OCR_BADGE_TONE: Record<OcrStatus, string> = {
   not_processed: "text-muted-foreground",
@@ -583,7 +431,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar variant="inset" collapsible="icon" {...props}>
       <SidebarHeader className="gap-3">
-        <SidebarWorkspaceSwitcher />
+        <WorkspaceSwitcher />
         <SidebarSearch />
       </SidebarHeader>
       <SidebarContent>

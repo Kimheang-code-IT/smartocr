@@ -1,5 +1,5 @@
-import { PaymentPage } from "@/features/billing/payment-page"
+import { BillingPage } from "@/features/billing/billing-page"
 
 export default function Page() {
-  return <PaymentPage />
+  return <BillingPage />
 }

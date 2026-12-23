@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/lib/mock/db";
 import { CATALOG, DEFAULT_ENABLED, ENABLED_KEY, type ModelRow } from "@/lib/models-catalog";
 import {
   OCR_LANGUAGES,
@@ -21,7 +22,7 @@ import type { OcrJobOptions } from "@/lib/types";
 export function readEnabledModels(): Record<string, boolean> {
   if (typeof window === "undefined") return DEFAULT_ENABLED;
   try {
-    const raw = JSON.parse(window.localStorage.getItem(ENABLED_KEY) ?? "null") as unknown;
+    const raw = JSON.parse(window.localStorage.getItem(workspaceKey(ENABLED_KEY)) ?? "null") as unknown;
     return raw && typeof raw === "object" && !Array.isArray(raw)
       ? { ...DEFAULT_ENABLED, ...(raw as Record<string, boolean>) }
       : DEFAULT_ENABLED;

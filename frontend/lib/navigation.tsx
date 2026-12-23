@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import type { LucideIcon } from "lucide-react"
 import {
+  BadgeCheck,
   ChartColumn,
   CircleHelp,
   CodeXml,
@@ -15,6 +16,7 @@ import {
   UsersRound,
 } from "lucide-react"
 import { ROUTES } from "@/lib/config/env"
+import { homeRouteForRole, sessionRoleOf } from "@/lib/auth-routing"
 import { isPlatformAdmin } from "@/lib/permissions"
 import type { User, UserRole } from "@/lib/types"
 
@@ -98,6 +100,13 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         kind: "link",
+        id: "subscription",
+        title: "Subscription",
+        url: ROUTES.subscription,
+        icon: icon(BadgeCheck),
+      },
+      {
+        kind: "link",
         id: "usage",
         title: "Usage",
         url: ROUTES.apiUsage,
@@ -143,14 +152,11 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: icon(ShieldCheck),
       },
       {
-        kind: "group",
+        kind: "link",
         id: "billing",
         title: "Billing",
+        url: ROUTES.billing,
         icon: icon(ReceiptText),
-        items: [
-          { id: "billing-payment", title: "Payment", url: ROUTES.billing },
-          { id: "billing-invoices", title: "Invoices", url: ROUTES.billingInvoices },
-        ],
       },
     ],
   },
@@ -202,6 +208,11 @@ export function visibleNavSections(
     if (s.platformOnly && !isPlatformAdmin(user)) return false
     return !s.roles || (user !== undefined && s.roles.includes(user.role))
   })
+}
+
+/** Landing page after sign-in: admin portal for platform admins, else the workspace. */
+export function homeRouteFor(user: Pick<User, "platformRole" | "disabled">): string {
+  return homeRouteForRole(sessionRoleOf(user))
 }
 
 /** True when `pathname` points at this link's route (incl. nested pages). */
