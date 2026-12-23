@@ -3,11 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Copy } from "lucide-react";
 
+import { useCopy } from "@/hooks/use-copy";
 import { Button } from "@/components/ui/button";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
+import { RUNTIME } from "@/lib/config/runtime";
 import { FUTURE_API_ROUTES, ROUTES, UPLOAD_LIMITS } from "@/lib/config/env";
 import { HELP_SECTIONS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,7 @@ const SECTION_INTRO: Record<SectionId, string> = {
 
 const MAX_MB = Math.round(UPLOAD_LIMITS.maxFileBytes / 1024 / 1024);
 const FORMATS = UPLOAD_LIMITS.acceptedExtensions.map((ext) => ext.toUpperCase()).join(", ");
-const BASE_URL = "https://api.smartocr.example/api/v1";
+const BASE_URL = `${RUNTIME.apiBaseUrl ?? "https://api.smartocr.example"}/api/v1`;
 
 const ENDPOINT_INFO: Record<string, string> = {
   "POST /api/v1/ocr/extract": "Upload a document and start an OCR job",
@@ -48,7 +49,7 @@ const ENDPOINT_INFO: Record<string, string> = {
 };
 
 const METHOD_TONE: Record<string, string> = {
-  GET: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  GET: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400",
   POST: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
   DELETE: "bg-red-500/10 text-red-700 dark:text-red-400",
 };
@@ -83,22 +84,13 @@ export function HelpPage() {
     articleRef.current?.scrollIntoView({ block: "start" });
   };
 
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success("Copied to the clipboard");
-      return true;
-    } catch {
-      toast.error("Copy failed — select the text manually.");
-      return false;
-    }
-  };
+  const { copy } = useCopy();
 
   return (
     <AppPageLayout>
-      <div className="grid w-full gap-6 pb-10 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
+      <div className="grid grid-cols-1 w-full gap-6 pb-10 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
         {/* Section menu: horizontal on small screens, sticky column on desktop */}
-        <nav aria-label="Documentation sections" className="lg:sticky lg:top-0 lg:self-start">
+        <nav aria-label="Documentation sections" className="min-w-0 lg:sticky lg:top-0 lg:self-start">
           <p className="mb-2 hidden px-3 text-xs font-medium text-muted-foreground lg:block">
             Help &amp; Support
           </p>
@@ -240,7 +232,7 @@ function CodeExample({
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <pre className="overflow-x-auto bg-muted/20 p-4 font-mono text-xs leading-relaxed">{code}</pre>
+      <pre tabIndex={0} className="overflow-x-auto bg-muted/20 p-4 font-mono text-xs leading-relaxed">{code}</pre>
     </div>
   );
 }
@@ -269,8 +261,7 @@ function GettingStarted() {
   return (
     <>
       <p className="text-muted-foreground">
-        <strong className="text-foreground">SmartOCR</strong> is an AI-powered document processing
-        platform. In this workspace OCR is simulated with demo data.
+        <strong className="text-foreground">SmartOCR</strong> turns scanned documents into text you can search, correct and export.
       </p>
       <Steps
         items={[
@@ -278,8 +269,8 @@ function GettingStarted() {
             "Upload",
             <>
               Use the Upload button in the header, or Documents → New → Upload files. Accepted
-              formats: {FORMATS}, up to {MAX_MB} MB per file and {UPLOAD_LIMITS.maxFilesPerBatch}{" "}
-              files at a time.
+              formats: PDF, images, Excel, Word, PowerPoint, text, JSON, audio and video, up to {MAX_MB} MB
+              per file and {UPLOAD_LIMITS.maxFilesPerBatch} files at a time. OCR reads {FORMATS} only.
             </>,
           ],
           [
@@ -322,7 +313,7 @@ function OcrGuide() {
         ["Exporting", "JSON and CSV exports include both extracted and corrected values."],
         [
           "Failures",
-          "Demo files named “unreadable…” fail on purpose so you can try the retry flow; retry recovers on attempt 2.",
+          "A job can fail when a scan is too unclear to read. Retry it, or upload a clearer copy.",
         ],
       ]}
     />
@@ -354,13 +345,14 @@ function DocumentGuide() {
 function ApiDocs({ onCopy }: { onCopy: (text: string) => Promise<boolean> }) {
   return (
     <>
-      <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-        <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-        <p className="text-amber-900 dark:text-amber-200">
-          <strong>Planned API.</strong> This is the contract for the upcoming FastAPI backend. It is
-          not connected yet, so these examples can&apos;t be run.
-        </p>
-      </div>
+      {RUNTIME.mode === "mock" ? (
+        <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+          <p className="text-amber-900 dark:text-amber-200">
+            <strong>Coming soon.</strong> The public API isn&apos;t open yet. These examples show how it will work.
+          </p>
+        </div>
+      ) : null}
 
       <Section title="Base URL">
         <div className="flex items-center gap-2 rounded-xl border bg-muted/30 py-1.5 pr-1.5 pl-4">
@@ -385,8 +377,13 @@ function ApiDocs({ onCopy }: { onCopy: (text: string) => Promise<boolean> }) {
       </Section>
 
       <Section title="Endpoints">
-        <div className="overflow-hidden rounded-xl border">
-          <table className="w-full table-fixed text-sm">
+        <div
+          role="group"
+          aria-label="Endpoints"
+          tabIndex={0}
+          className="overflow-x-auto rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <table className="w-full min-w-[36rem] table-fixed text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>
                 <th className="w-24 px-4 py-2.5 font-normal">Method</th>
@@ -486,8 +483,7 @@ if (job.status === "completed") {
           <Link href={ROUTES.apiUsage} className="text-foreground underline underline-offset-4">
             Usage
           </Link>{" "}
-          page shows current usage. The FastAPI backend will publish the full schema at{" "}
-          <Code>/openapi.json</Code>.
+          page shows current usage. The full schema will be at <Code>/openapi.json</Code>.
         </p>
       </Section>
     </>
@@ -498,11 +494,11 @@ function Faq() {
   return (
     <div className="divide-y rounded-xl border">
       <FaqItem question="Which file formats are supported?">
-        {FORMATS}, up to {MAX_MB} MB per file and {UPLOAD_LIMITS.maxFilesPerBatch} files per upload.
+        OCR reads {FORMATS}. Documents can also store and show Excel, Word, PowerPoint, text, JSON, audio and
+        video files. Up to {MAX_MB} MB per file and {UPLOAD_LIMITS.maxFilesPerBatch} files per upload.
       </FaqItem>
       <FaqItem question="Does the system support Khmer OCR?">
-        Khmer filenames and text display and sort correctly. Khmer OCR quality will be measured once
-        the dots.mOCR backend is connected — it is not verified yet.
+        SmartOCR is designed for Khmer and English. Results depend on the quality of the scan, so check them before you use them.
       </FaqItem>
       <FaqItem question="How do I correct extracted text?">
         Open the OCR workspace, edit the fields, then choose Save corrections. The raw extraction is
@@ -513,8 +509,7 @@ function Faq() {
         is stored.
       </FaqItem>
       <FaqItem question="Why did OCR processing fail?">
-        Demo files named “unreadable…” fail on purpose so the failure and retry flows are visible.
-        Retry succeeds with “needs review” on attempt 2.
+        Usually the scan is blurry, tilted or too dark. Retry it, or upload a clearer copy.
       </FaqItem>
       <FaqItem question="How can I download extracted data?">
         Use Export JSON or Export CSV on the document page or in the OCR workspace. Both include
@@ -530,17 +525,13 @@ function Support() {
       items={[
         [
           "Troubleshooting",
-          "If the app looks stuck, open Settings → Developer & API → Reset workspace data, then reload.",
+          "If a page looks stuck, reload it. Your work is saved.",
         ],
         [
           "Report an issue",
-          "Tell the project team which page you were on, what you did and what you expected (thesis repository issue tracker).",
+          "Tell the SmartOCR team which page you were on, what you did and what you expected.",
         ],
-        ["Version", "SmartOCR frontend — frontend-only milestone with a mock API."],
-        [
-          "System",
-          "Next.js App Router, React, TypeScript, shadcn/ui (Base UI), TanStack Table; all data is in-memory demo data.",
-        ],
+        ["Version", "SmartOCR preview release."],
       ]}
     />
   );

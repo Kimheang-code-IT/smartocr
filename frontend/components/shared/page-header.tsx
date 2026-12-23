@@ -4,7 +4,6 @@ import { cn } from "@/lib/utils";
 /**
  * Page title row used inside AppPageLayout: title and description on the
  * left, page actions (filters, date range, export, refresh) on the right.
- * Same type scale as the config-driven json-data-table header.
  */
 export type PageHeaderProps = {
   title: React.ReactNode;

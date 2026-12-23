@@ -51,14 +51,14 @@ const TYPE_META: Record<
   { title: string; icon: LucideIcon; tone: string }
 > = {
   document_uploaded: { title: "Document uploaded", icon: Upload, tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-  folder_created: { title: "Folder created", icon: FolderPlus, tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  folder_created: { title: "Folder created", icon: FolderPlus, tone: "bg-amber-500/10 text-amber-700 dark:text-amber-400" },
   ocr_started: { title: "OCR started", icon: Loader, tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-  ocr_completed: { title: "OCR completed", icon: CircleCheck, tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+  ocr_completed: { title: "OCR completed", icon: CircleCheck, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
   ocr_failed: { title: "OCR failed", icon: CircleAlert, tone: "bg-red-500/10 text-red-600 dark:text-red-400" },
   document_trashed: { title: "Moved to trash", icon: Trash2, tone: "bg-muted text-muted-foreground" },
   document_restored: { title: "Document restored", icon: RotateCcw, tone: "bg-muted text-muted-foreground" },
   extraction_saved: { title: "Corrections saved", icon: FilePen, tone: "bg-violet-500/10 text-violet-600 dark:text-violet-400" },
-  export_created: { title: "Export ready", icon: Download, tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+  export_created: { title: "Export ready", icon: Download, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
   key_created: { title: "API key created", icon: KeyRound, tone: "bg-muted text-muted-foreground" },
   key_revoked: { title: "API key revoked", icon: KeyRound, tone: "bg-red-500/10 text-red-600 dark:text-red-400" },
 }
@@ -181,7 +181,7 @@ export function NotificationsPanel({
           </SheetClose>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-b px-5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-5 py-2.5">
           <div role="group" aria-label="Filter notifications" className="flex rounded-lg bg-muted p-0.5">
             {(["all", "unread"] as const).map((value) => (
               <button
@@ -190,7 +190,7 @@ export function NotificationsPanel({
                 aria-pressed={filter === value}
                 onClick={() => setFilter(value)}
                 className={cn(
-                  "rounded-md px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  "rounded-md px-3 py-1 text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                   filter === value
                     ? "bg-background shadow-sm"
                     : "text-muted-foreground hover:text-foreground"

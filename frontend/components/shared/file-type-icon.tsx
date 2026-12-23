@@ -27,7 +27,7 @@ export function FileTypeIcon({
   if (folder) {
     return (
       <FolderClosed
-        className={cn("size-4 text-amber-600 dark:text-amber-400", className)}
+        className={cn("size-4 text-amber-700 dark:text-amber-400", className)}
       />
     );
   }
@@ -46,7 +46,7 @@ export function FileTypeIcon({
         "size-4 text-muted-foreground",
         bucket === "pdf" && "text-red-500",
         bucket === "image" && "text-violet-500",
-        bucket === "spreadsheet" && "text-emerald-600",
+        bucket === "spreadsheet" && "text-emerald-700",
         className,
       )}
     />

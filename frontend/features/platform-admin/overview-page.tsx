@@ -14,16 +14,18 @@ import { PageHeader } from "@/components/shared/page-header";
 import { RefreshButton, formatLogTime } from "@/components/shared/list-table";
 import { ErrorState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import { ROUTES } from "@/lib/config/env";
+import { formatMoney, isPaying, sumCents } from "@/lib/billing";
 import { formatBytes } from "@/lib/formatters";
 
-/** /admin — platform-wide numbers; revenue stays empty until billing exists. */
+/** /admin — platform-wide numbers. */
 export function AdminOverviewPage() {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const overview = useMockQuery(() => getApi().platform.getOverview(), [version, refreshKey]);
-  const audit = useMockQuery(() => getApi().platform.listAuditLogs(), [version, refreshKey]);
+  const overview = useMockQuery(() => getApi().platform.getOverview(), [version]);
+  const audit = useMockQuery(() => getApi().platform.listAuditLogs(), [version]);
+  const subscriptions = useMockQuery(() => getApi().platform.listSubscriptions(), [version]);
+  const paying = subscriptions.data?.filter(isPaying);
   const data = overview.data;
   const number = (value: number) => value.toLocaleString("en-US");
 
@@ -38,7 +40,7 @@ export function AdminOverviewPage() {
             <RefreshButton
               label="Refresh overview"
               spinning={overview.loading}
-              onClick={() => setRefreshKey((key) => key + 1)}
+              onClick={refreshQueries}
             />
           }
         />
@@ -47,7 +49,7 @@ export function AdminOverviewPage() {
           <ErrorState
             message={overview.error}
             action={
-              <Button variant="outline" onClick={() => setRefreshKey((key) => key + 1)}>
+              <Button variant="outline" onClick={refreshQueries}>
                 Try again
               </Button>
             }
@@ -73,13 +75,17 @@ export function AdminOverviewPage() {
                 <StatTile label="Pages processed" value={number(data.ocr.pages)} hint="Completed jobs only" />
                 <StatTile label="API requests" value={number(data.apiRequests)} hint="All time" />
                 <StatTile label="Platform admins" value={number(data.users.admins)} />
-                <StatTile label="Revenue (MRR)" value={null} hint="Billing not set up" />
+                <StatTile
+                  label="Revenue (MRR)"
+                  value={paying ? formatMoney(sumCents(paying)) : null}
+                  hint={paying ? `${paying.length} paid subscriptions` : "Not available"}
+                />
               </>
             )}
           </div>
         )}
 
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <AdminCard title="OCR jobs · last 14 days" description="By the day each job was created (UTC).">
             {data ? <JobsByDayChart days={data.jobsByDay} /> : <div className="h-44 animate-pulse rounded-lg bg-muted" />}
           </AdminCard>

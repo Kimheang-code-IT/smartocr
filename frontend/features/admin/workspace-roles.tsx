@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { Check, Eye, Minus, PencilLine } from "lucide-react";
-import { toast } from "sonner";
 
 import { ListTable, StackedCell, type ListColumn } from "@/components/shared/list-table";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { getApi, useApiMutation, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { getApi, useApiMutation, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import type { PermissionAction, RoleDefinition } from "@/lib/types";
 
 const ACTIONS: { id: PermissionAction; label: string }[] = [
@@ -44,8 +43,7 @@ const fingerprint = (permissions: RoleDefinition["permissions"]) =>
  */
 export function WorkspaceRoles() {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const roles = useMockQuery(() => getApi().admin.listRoles(), [version, refreshKey]);
+  const roles = useMockQuery(() => getApi().admin.listRoles(), [version]);
   const users = useMockQuery(() => getApi().admin.listUsers(), [version]);
   const [openRole, setOpenRole] = React.useState<RoleDefinition | null>(null);
 
@@ -124,7 +122,7 @@ export function WorkspaceRoles() {
         rowLabel={(role) => role.name}
         loading={roles.loading}
         error={roles.error}
-        onRetry={() => setRefreshKey((k) => k + 1)}
+        onRetry={refreshQueries}
         density="compact"
         onRowClick={setOpenRole}
         emptyTitle="No roles defined"
@@ -165,7 +163,6 @@ function PermissionsDialog({ role, onClose }: { role: RoleDefinition; onClose: (
       ),
     );
     if (saved) {
-      toast.success(`Permissions saved for ${saved.name}`);
       onClose();
     }
   };
@@ -247,7 +244,7 @@ function PermissionsDialog({ role, onClose }: { role: RoleDefinition; onClose: (
 /** Read-only yes/no mark for permission tables. */
 export function PermissionMark({ on }: { on: boolean }) {
   return on ? (
-    <Check role="img" className="mx-auto size-4 text-emerald-600 dark:text-emerald-400" aria-label="Allowed" />
+    <Check role="img" className="mx-auto size-4 text-emerald-700 dark:text-emerald-400" aria-label="Allowed" />
   ) : (
     <Minus role="img" className="mx-auto size-4 text-muted-foreground/50" aria-label="Not allowed" />
   );

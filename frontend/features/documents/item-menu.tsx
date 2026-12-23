@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import {
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -26,7 +26,7 @@ import {
   Play,
 } from "lucide-react";
 import { ROUTES } from "@/lib/config/env";
-import { OCR_STATUS_LABEL } from "@/lib/formatters";
+import { canRunOcr, OCR_STATUS_LABEL } from "@/lib/formatters";
 import type { Document, FileSystemItem } from "@/lib/types";
 import { useAssistant } from "@/components/assistant/assistant-context";
 import { getApi } from "@/lib/api/api-client";
@@ -51,7 +51,7 @@ export type ItemMenuAction = {
 export async function downloadDocument(doc: Document): Promise<void> {
   const source = doc.localObjectUrl ?? doc.previewFixtureUrl;
   if (!source) {
-    toast.error(`No downloadable file is attached to "${doc.name}".`);
+    showProblem(`No downloadable file is attached to "${doc.name}".`);
     return;
   }
   try {
@@ -66,7 +66,7 @@ export async function downloadDocument(doc: Document): Promise<void> {
     link.remove();
     URL.revokeObjectURL(url);
   } catch {
-    toast.error(`Download failed for "${doc.name}".`);
+    showProblem(`Download failed for "${doc.name}".`);
   }
 }
 
@@ -90,13 +90,12 @@ export function useItemActions(options: {
   const busy = doc ? ["queued", "processing"].includes(doc.ocrStatus) : false;
 
   const mutate = React.useCallback(
-    async (fn: () => Promise<unknown>, successMessage?: string) => {
+    async (fn: () => Promise<unknown>) => {
       try {
         await fn();
-        if (successMessage) toast.success(successMessage);
         onAfterMutate?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Action failed in the demo.");
+        showProblem(error instanceof Error ? error.message : "Something went wrong. Try again.");
       }
     },
     [onAfterMutate],
@@ -113,7 +112,6 @@ export function useItemActions(options: {
           onSelect: () =>
             void mutate(
               () => api.documents.restore([item.id]),
-              `Restored "${item.name}"`,
             ),
         },
         {
@@ -155,7 +153,6 @@ export function useItemActions(options: {
         onSelect: () =>
           void mutate(
             () => api.documents.copy(item.id, item.parentId),
-            `Copy of "${item.name}" created`,
           ),
       },
       {
@@ -185,17 +182,17 @@ export function useItemActions(options: {
         id: "run-ocr",
         label: busy ? `OCR ${OCR_STATUS_LABEL[doc?.ocrStatus ?? "not_processed"]}` : "Run OCR",
         icon: <Play className="size-4" />,
-        disabled: busy,
+        disabled: busy || !canRunOcr(item),
         onSelect: () =>
           void mutate(
             () => api.ocr.start(item.id),
-            `OCR queued for "${item.name}"`,
           ),
       },
       {
         id: "ocr-workspace",
         label: "Open in OCR Workspace",
         icon: <SquareTerminal className="size-4" />,
+        disabled: !canRunOcr(item),
         onSelect: () => router.push(`${ROUTES.ocr}?documentId=${item.id}`),
       },
       {

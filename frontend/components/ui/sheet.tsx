@@ -1,5 +1,6 @@
 "use client"
 
+import { ProblemLine } from "@/components/shared/problem-line"
 import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
@@ -59,6 +60,7 @@ function SheetContent({
         {...props}
       >
         {children}
+        <ProblemLine />
         {showCloseButton && (
           <SheetPrimitive.Close
             data-slot="sheet-close"

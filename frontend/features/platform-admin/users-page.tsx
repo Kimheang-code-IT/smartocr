@@ -69,7 +69,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import { downloadTextFile, formatDateTime, formatRelative, toCsv } from "@/lib/formatters";
 import {
   WORKSPACE_ROLE_LABEL as ROLE_LABEL,
@@ -100,8 +100,7 @@ export function AdminUsersPage() {
   const { session } = useSession();
   const me = session?.user;
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const users = useMockQuery(() => getApi().platform.listUsers(), [version, refreshKey]);
+  const users = useMockQuery(() => getApi().platform.listUsers(), [version]);
   const { pending, run } = useAdminAction();
 
   const [search, setSearch] = React.useState("");
@@ -224,6 +223,7 @@ export function AdminUsersPage() {
     {
       id: "name",
       header: "User",
+      className: "w-full max-w-0",
       required: true,
       sortable: true,
       cell: (user) => (
@@ -244,13 +244,13 @@ export function AdminUsersPage() {
     {
       id: "workspaceRole",
       header: "Workspace role",
-      className: "hidden w-36 md:table-cell",
+      className: "hidden w-36 lg:table-cell",
       cell: (user) => <span>{ROLE_LABEL[user.role]}</span>,
     },
     {
       id: "platformRole",
       header: "Platform role",
-      className: "w-36",
+      className: "hidden w-36 md:table-cell",
       cell: (user) => <PlatformRoleBadge role={user.platformRole} />,
     },
     {
@@ -266,7 +266,7 @@ export function AdminUsersPage() {
       id: "lastActive",
       header: "Last active",
       sortable: true,
-      className: "hidden w-36 lg:table-cell",
+      className: "hidden w-36 xl:table-cell",
       cell: (user) => (
         <span className="text-muted-foreground">{user.lastLoginAt ? formatRelative(user.lastLoginAt) : "Never"}</span>
       ),
@@ -326,7 +326,7 @@ export function AdminUsersPage() {
               <RefreshButton
                 label="Refresh users"
                 spinning={users.loading}
-                onClick={() => setRefreshKey((key) => key + 1)}
+                onClick={refreshQueries}
               />
             </>
           }
@@ -338,7 +338,7 @@ export function AdminUsersPage() {
           rowLabel={(user) => user.email}
           loading={users.loading && !users.data}
           error={users.error}
-          onRetry={() => setRefreshKey((key) => key + 1)}
+          onRetry={refreshQueries}
           density="compact"
           sort={sort}
           onSortChange={setSort}
@@ -376,7 +376,7 @@ export function AdminUsersPage() {
         onOpenChange={(open) => !open && setEditing(null)}
         onSave={async (input) => {
           if (!editing) return;
-          const ok = await run("edit", () => getApi().platform.updateUser(editing.id, input), "Profile updated");
+          const ok = await run("edit", () => getApi().platform.updateUser(editing.id, input));
           if (ok) setEditing(null);
         }}
       />
@@ -404,7 +404,6 @@ export function AdminUsersPage() {
                 const ok = await run(
                   "suspend",
                   () => getApi().platform.setUserSuspended(suspendTarget.id, next),
-                  next ? `${suspendTarget.email} suspended` : `${suspendTarget.email} reactivated`,
                 );
                 if (ok) setSuspendTarget(null);
               }}
@@ -426,7 +425,6 @@ export function AdminUsersPage() {
           const ok = await run(
             "role",
             () => getApi().platform.setPlatformRole(roleTarget.id, role),
-            `${roleTarget.email}: platform role set to ${platformRoleLabel(role)}`,
           );
           if (ok) setRoleTarget(null);
         }}

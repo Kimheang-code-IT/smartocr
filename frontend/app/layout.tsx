@@ -1,21 +1,36 @@
 import type { Metadata, Viewport } from "next"
-import { Geist, Geist_Mono } from "next/font/google"
+import { Geist, Geist_Mono, Siemreap } from "next/font/google"
 
 import "./globals.css"
+import dynamic from "next/dynamic"
+
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { Toaster } from "@/components/ui/sonner"
 import { SessionProvider } from "@/lib/session"
 import { PreferencesProvider } from "@/lib/preferences"
 import { APP_NAME } from "@/lib/config/env"
+import { RUNTIME } from "@/lib/config/runtime"
 import { SITE_DESCRIPTION, SITE_URL } from "@/lib/seo"
 import { cn } from "@/lib/utils";
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans", display: "swap" })
+// In the HTML from the start, so it downloads with the page instead of after it.
+const MockPreload = RUNTIME.mode === "mock" ? dynamic(() => import("@/lib/api/adapters/mock-preload")) : null
+
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" })
+
+// The web version of Khmer OS Siemreap. Browsers fetch it only for Khmer text.
+const siemreap = Siemreap({
+  weight: "400",
+  subsets: ["khmer"],
+  variable: "--font-khmer",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+})
 
 const fontMono = Geist_Mono({
   subsets: ["latin"],
-  variable: "--font-mono",
+  variable: "--font-geist-mono",
   preload: false, // only some signed-in pages use it
 })
 
@@ -44,7 +59,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={cn("antialiased", fontMono.variable, "font-sans", geist.variable)}
+      className={cn("antialiased", fontMono.variable, "font-sans", geist.variable, siemreap.variable)}
     >
       <body>
         <ThemeProvider>
@@ -52,7 +67,7 @@ export default function RootLayout({
             <SessionProvider>
               <PreferencesProvider>{children}</PreferencesProvider>
             </SessionProvider>
-            <Toaster position="bottom-right" />
+            {MockPreload ? <MockPreload /> : null}
           </TooltipProvider>
         </ThemeProvider>
       </body>

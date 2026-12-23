@@ -1,6 +1,7 @@
 import type { AccountService, PreferencesService } from "@/lib/api/contracts";
 import { MOCK_CONFIG } from "@/lib/config/env";
 import * as db from "@/lib/mock/db";
+import * as ws from "@/lib/mock/workspaces";
 import {
   allAccounts,
   readAccount,
@@ -27,7 +28,7 @@ export type MockAccountDeps = {
 };
 
 const REAUTH_TTL_MS = 5 * 60 * 1000;
-const EMAIL_CODE_TTL_MS = 15 * 60 * 1000;
+export const EMAIL_CODE_TTL_MS = 15 * 60 * 1000;
 const FINISHED = new Set(["completed", "needs_review", "failed"]);
 
 /** In-memory only: a reauth grant never survives a reload. */
@@ -39,7 +40,7 @@ function randomToken(bytes = 16): string {
   return Array.from(array, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function sixDigitCode(): string {
+export function sixDigitCode(): string {
   const array = new Uint32Array(1);
   crypto.getRandomValues(array);
   return String(array[0] % 1_000_000).padStart(6, "0");
@@ -139,12 +140,12 @@ function saveProfile(user: User, fields: Partial<User>): AccountProfile {
 export function createMockPreferencesService(deps: MockAccountDeps): PreferencesService {
   return {
     async get() {
-      await deps.delay(60);
+      await deps.delay();
       const user = deps.requireSession();
       return loadPreferences(user.id);
     },
     async update(patch) {
-      await deps.delay(120);
+      await deps.delay();
       const user = deps.requireSession();
       const current = loadPreferences(user.id);
       const { value, rejected } = mergePreferences(current, patch);
@@ -182,13 +183,13 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
 
   return {
     async getProfile() {
-      await deps.delay(60);
+      await deps.delay();
       const { user, record } = me();
       return toProfile(user, record);
     },
 
     async updateProfile(input) {
-      await deps.delay(150);
+      await deps.delay();
       const { user } = me();
       const clean = cleanProfile(input);
       const errors = profileErrors(clean);
@@ -204,7 +205,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async setAvatar(dataUrl) {
-      await deps.delay(150);
+      await deps.delay();
       const { user } = me();
       if (!isAvatarDataUrl(dataUrl)) {
         throw new MockApiError("validation", "Upload a PNG, JPEG or WebP image.", 422);
@@ -213,13 +214,13 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async removeAvatar() {
-      await deps.delay(100);
+      await deps.delay();
       const { user } = me();
       return saveProfile(user, { avatarUrl: null });
     },
 
     async reauthenticate(password) {
-      await deps.delay(300);
+      await deps.delay();
       const { user } = me();
       // Demo rule, same as demo sign-in: no passwords are stored in mock mode.
       if (password.length < 8) {
@@ -232,7 +233,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async requestEmailChange(email, reauthToken) {
-      await deps.delay(200);
+      await deps.delay();
       const { user } = me();
       requireReauth(user, reauthToken);
       const next = email.trim().toLowerCase();
@@ -250,7 +251,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async confirmEmailChange(code) {
-      await deps.delay(200);
+      await deps.delay();
       const { user, record } = me();
       const request = record.emailChange;
       if (!request || new Date(request.expiresAt).getTime() < Date.now()) {
@@ -267,7 +268,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async cancelEmailChange() {
-      await deps.delay(100);
+      await deps.delay();
       const { user } = me();
       const record = updateAccount(user.id, (r) => {
         delete r.emailChange;
@@ -277,7 +278,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async getSecurity() {
-      await deps.delay(80);
+      await deps.delay();
       const { user, record } = me();
       const current = deps.currentSessionId();
       return {
@@ -285,12 +286,12 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
         pendingEmail: toProfile(user, record).pendingEmail,
         passwordChange: {
           available: false,
-          reason: "Demo sign-in has no stored password. Password changes need the SmartOCR authentication service.",
+          reason: "Changing your password isn't available yet.",
         },
         twoFactor: {
           available: false,
           enabled: false,
-          reason: "Two-factor authentication needs the SmartOCR authentication service (codes are verified on the server).",
+          reason: "Two-factor authentication isn't available yet.",
         },
         providers: [
           { id: "password", name: "Email and password", connected: true, available: true },
@@ -305,18 +306,18 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async changePassword(_input, reauthToken) {
-      await deps.delay(100);
+      await deps.delay();
       const { user } = me();
       requireReauth(user, reauthToken);
       throw new MockApiError(
         "not_implemented",
-        "Password changes need the SmartOCR authentication service, which isn't connected in demo mode.",
+        "Changing your password isn't available yet.",
         501,
       );
     },
 
     async revokeSession(sessionId) {
-      await deps.delay(120);
+      await deps.delay();
       const { user, record } = me();
       if (sessionId === deps.currentSessionId()) {
         throw new MockApiError("validation", "This is your current session. Use Sign out instead.", 422);
@@ -331,7 +332,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async revokeOtherSessions(reauthToken) {
-      await deps.delay(150);
+      await deps.delay();
       const { user } = me();
       requireReauth(user, reauthToken);
       const current = deps.currentSessionId();
@@ -345,7 +346,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async exportData() {
-      await deps.delay(200);
+      await deps.delay();
       const { user, record } = me();
       const documents = db.listDocuments().filter((d) => d.ownerId === user.id);
       const ids = new Set(documents.map((d) => d.id));
@@ -377,7 +378,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async clearOcrHistory(reauthToken) {
-      await deps.delay(200);
+      await deps.delay();
       const { user } = me();
       requireReauth(user, reauthToken);
       const own = new Set(db.listDocuments().filter((d) => d.ownerId === user.id).map((d) => d.id));
@@ -387,7 +388,7 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async deleteOwnDocuments(reauthToken) {
-      await deps.delay(250);
+      await deps.delay();
       const { user } = me();
       requireReauth(user, reauthToken);
       const own = db.listDocuments().filter((d) => d.ownerId === user.id);
@@ -404,14 +405,14 @@ export function createMockAccountService(deps: MockAccountDeps): AccountService 
     },
 
     async deleteAccount({ confirmEmail }, reauthToken) {
-      await deps.delay(300);
+      await deps.delay();
       const { user } = me();
       requireReauth(user, reauthToken);
       if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
         throw new MockApiError("validation", "Type your email address exactly to confirm.", 422);
       }
       const users = db.getUsers();
-      const activeOwners = users.filter((u) => u.role === "owner" && !u.disabled);
+      const activeOwners = ws.activeMembers().filter((u) => u.role === "owner" && !u.disabled);
       if (user.role === "owner" && activeOwners.length <= 1) {
         throw new MockApiError(
           "conflict",

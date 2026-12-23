@@ -1,12 +1,12 @@
 "use client";
 
+import { RUNTIME } from "@/lib/config/runtime";
 import * as React from "react";
 import { Lock } from "lucide-react";
 
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PrefsGate, SectionHeader, UnsupportedNote, useSavePreference } from "@/components/settings/shared";
-import { apiMode } from "@/lib/api/api-client";
 import { usePreferences, useT } from "@/lib/preferences";
 import {
   NOTIFICATION_RULES,
@@ -106,13 +106,11 @@ function NotificationsForm() {
         </table>
       </div>
 
-      <UnsupportedNote>
-        In-app choices filter the notifications drawer now.{" "}
-        {apiMode() === "mock"
-          ? "Email choices are saved, but demo mode sends no email — delivery needs the SmartOCR mail service."
-          : "Email delivery follows these choices once the SmartOCR mail service is enabled on the server."}{" "}
-        Sharing, usage-limit, billing and product events have no source in this build yet, so nothing is shown for them.
-      </UnsupportedNote>
+      {RUNTIME.mode === "mock" ? (
+        <UnsupportedNote>
+          In-app choices apply right away. Email notifications aren&apos;t sent yet; your choices are saved for when they are.
+        </UnsupportedNote>
+      ) : null}
     </div>
   );
 }

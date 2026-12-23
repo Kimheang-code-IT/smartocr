@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
-import {
+import { Check,
   CircleAlert,
   Copy,
   Ellipsis,
@@ -13,6 +12,8 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { showProblem } from "@/lib/problem";
+import { useCopy } from "@/hooks/use-copy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -48,7 +49,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
-import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client";
+import { getApi, useMockQuery, useDataVersion, refreshQueries } from "@/lib/api/api-client";
 import { formatDate, formatRelative } from "@/lib/formatters";
 import type { ApiKeyCreateResult, ApiKeySummary } from "@/lib/types";
 import {
@@ -69,8 +70,7 @@ type StatusFilter = "active" | "all" | "revoked";
 
 export function ApiKeysPage() {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const keysQuery = useMockQuery(() => getApi().keys.list(), [version, refreshKey]);
+  const keysQuery = useMockQuery(() => getApi().keys.list(), [version]);
   // Keys belong to the signed-in demo user — used for the Owner column.
   const sessionQuery = useMockQuery(() => getApi().auth.getSession(), [version]);
   const owner = sessionQuery.data?.user.name ?? "You";
@@ -114,22 +114,14 @@ export function ApiKeysPage() {
     }
   };
 
-  const copyText = async (text: string, what: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(`${what} copied to the clipboard.`);
-    } catch {
-      toast.error("Copy failed — select the text manually.");
-    }
-  };
+  const { copied, copy } = useCopy();
 
   const revoke = async () => {
     if (!revokeTarget) return;
     try {
       await getApi().keys.revoke(revokeTarget.id);
-      toast.success(`Key "${revokeTarget.label}" revoked`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Revoke failed.");
+      showProblem(error instanceof Error ? error.message : "Revoke failed.");
     } finally {
       setRevokeTarget(null);
     }
@@ -141,7 +133,7 @@ export function ApiKeysPage() {
       const result = await getApi().keys.rotate(key.id);
       setIssued(result);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Rotate failed.");
+      showProblem(error instanceof Error ? error.message : "Rotate failed.");
     } finally {
       setRotating(null);
     }
@@ -173,13 +165,13 @@ export function ApiKeysPage() {
     {
       id: "owner",
       header: "Owner",
-      className: "w-1/5",
+      className: "hidden w-1/5 md:table-cell",
       cell: () => <span className="block truncate text-muted-foreground">{owner}</span>,
     },
     {
       id: "lastUsed",
       header: "Last used",
-      className: "w-1/5 whitespace-nowrap text-muted-foreground",
+      className: "hidden w-1/5 whitespace-nowrap text-muted-foreground sm:table-cell",
       cell: (key) => (key.lastUsedAt ? formatRelative(key.lastUsedAt) : "Never"),
     },
     {
@@ -201,7 +193,7 @@ export function ApiKeysPage() {
     {
       id: "expires",
       header: "Expires",
-      className: "w-1/5 whitespace-nowrap",
+      className: "hidden w-1/5 whitespace-nowrap md:table-cell",
       cell: (key) =>
         key.status === "revoked" ? (
           <StatusDot tone="danger" colorText>
@@ -227,7 +219,7 @@ export function ApiKeysPage() {
             <Ellipsis className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onClick={() => void copyText(key.prefix, "Key prefix")}>
+            <DropdownMenuItem onClick={() => void copy(key.prefix)}>
               <Copy className="size-3.5" />
               Copy prefix
             </DropdownMenuItem>
@@ -323,7 +315,7 @@ export function ApiKeysPage() {
           hidden={hidden}
           loading={keysQuery.loading}
           error={keysQuery.error}
-          onRetry={() => setRefreshKey((k) => k + 1)}
+          onRetry={refreshQueries}
           rowClassName={(key) => (key.status === "revoked" ? "opacity-60" : undefined)}
           emptyTitle={statusFilter === "revoked" ? "No revoked keys" : "No API keys yet"}
           emptyDescription={
@@ -384,7 +376,7 @@ export function ApiKeysPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-            <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+            <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" />
             <p className="text-xs text-amber-800 dark:text-amber-300">
               Keep this token private — anyone with it can act on your behalf.
             </p>
@@ -396,10 +388,10 @@ export function ApiKeysPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => issued && void copyText(issued.oneTimeSecret, "Token")}
+              onClick={() => issued && void copy(issued.oneTimeSecret)}
             >
-              <Copy className="size-4" />
-              Copy
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+              {copied ? "Copied" : "Copy"}
             </Button>
           </div>
           <DialogFooter>

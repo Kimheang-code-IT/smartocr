@@ -13,6 +13,8 @@ vi.mock("next/navigation", () => ({
 const { SessionProvider } = await import("@/lib/session");
 const { PreferencesProvider, usePreferences } = await import("@/lib/preferences");
 const { SettingsProvider, useSettings } = await import("@/components/layout/settings");
+// Loaded on demand in the app; ready up front here so tests don't time the download.
+await import("@/components/layout/settings-dialog");
 
 const SECTIONS = [
   "Profile",

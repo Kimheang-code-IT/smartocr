@@ -33,6 +33,7 @@ export type AccountRecord = {
   sessions: SessionRecord[];
   logins: LoginEvent[];
   emailChange?: { email: string; code: string; expiresAt: string };
+  passwordReset?: { code: string; expiresAt: string; wrongTries: number };
   deleted?: boolean;
 };
 

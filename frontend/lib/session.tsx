@@ -4,6 +4,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 
 import { getApi, errorMessageOf } from "@/lib/api/api-client";
+import { clearApiCache } from "@/lib/api/cached-api";
+import { remoteState } from "@/lib/api/remote-state";
 import { sessionRoleOf, writeRoleCookie } from "@/lib/auth-routing";
 import { ROUTES } from "@/lib/config/env";
 import type { Session } from "@/lib/types";
@@ -35,9 +37,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = React.useState(true);
   const router = useRouter();
 
+  const ownerRef = React.useRef("");
+
   // The proxy's role hint changes together with the session, before any
   // navigation, so server redirects never work from a stale role.
   const setSession = React.useCallback((next: Session | null) => {
+    const owner = next ? `${next.user.id}:${next.workspace?.id ?? ""}` : "";
+    if (owner !== ownerRef.current) {
+      // Never show one account's or workspace's settings to another.
+      ownerRef.current = owner;
+      remoteState.reset();
+      clearApiCache();
+    }
     writeRoleCookie(next ? sessionRoleOf(next.user) : null);
     setSessionState(next);
   }, []);

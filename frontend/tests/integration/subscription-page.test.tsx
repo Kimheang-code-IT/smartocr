@@ -13,10 +13,12 @@ beforeEach(() => window.localStorage.clear());
 
 describe("subscription page", () => {
   it("marks Free as current and never offers an undecided plan for sale", () => {
+    const undecided = SEED_PLANS.map((p) => (p.id === "plan-demo" ? p : { ...p, priceMonthly: null, status: "draft" }));
+    window.localStorage.setItem(PLANS_KEY, JSON.stringify(undecided));
     render(<SubscriptionPage />);
     expect(within(card("Free")).getByText("Current plan")).toBeTruthy();
     for (const name of ["Pro", "Team"]) {
-      expect(within(card(name)).getByText("Price not set yet")).toBeTruthy();
+      expect(within(card(name)).getByText("Price to be announced")).toBeTruthy();
       expect(within(card(name)).getByRole("button", { name: "Coming soon" }).hasAttribute("disabled")).toBe(true);
     }
   });

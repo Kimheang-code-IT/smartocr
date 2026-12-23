@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
 import { ListFilter, Plus } from "lucide-react";
 
 import { AppPageLayout } from "@/components/shared/app-page-layout";
@@ -49,32 +48,17 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { useStoredState } from "@/hooks/use-stored-state";
+import { useSharedState } from "@/hooks/use-shared-state";
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { SEED_TICKETS, TICKETS_KEY, type Ticket, type TicketPriority as Priority, type TicketStatus } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { isEmail } from "@/lib/validation";
 
 /**
- * /admin/support — there is no ticketing backend and customers can't open
- * tickets yet. Staff can log tickets they receive by email/phone; the log
- * lives in this browser only and starts EMPTY (no sample tickets).
+ * /admin/support — staff log the requests they receive by email or phone;
+ * customers can't open tickets themselves yet.
  */
 
-type TicketStatus = "open" | "pending" | "resolved";
-type Priority = "low" | "normal" | "high";
-type Ticket = {
-  id: string;
-  subject: string;
-  requesterEmail: string;
-  priority: Priority;
-  status: TicketStatus;
-  notes: string;
-  createdAt: string;
-  updatedAt: string;
-};
-
-const TICKETS_KEY = "smartocr.admin.support.tickets.v1";
-const NO_TICKETS: Ticket[] = [];
 const STATUS_META = {
   open: { label: "Open", tone: "info" },
   pending: { label: "Waiting on customer", tone: "warning" },
@@ -83,7 +67,7 @@ const STATUS_META = {
 const PRIORITY_LABEL: Record<Priority, string> = { low: "Low", normal: "Normal", high: "High" };
 
 export function AdminSupportPage() {
-  const [tickets, setTickets] = useStoredState<Ticket[]>(TICKETS_KEY, NO_TICKETS);
+  const [tickets, setTickets] = useSharedState<Ticket[]>(TICKETS_KEY, SEED_TICKETS);
   const [search, setSearch] = React.useState("");
   const [status, setStatus] = React.useState<"all" | TicketStatus>("all");
   const [creating, setCreating] = React.useState(false);
@@ -137,7 +121,7 @@ export function AdminSupportPage() {
         <PageHeader
           className="pb-0"
           title="Customer Support"
-          description="Log and track support requests received by email or phone. Tickets are saved in this browser."
+          description="Log and track support requests received by email or phone."
           actions={
             <>
               <LogSearch value={search} onChange={setSearch} placeholder="Search subject or email" />
@@ -191,7 +175,6 @@ export function AdminSupportPage() {
         onOpenChange={setCreating}
         onCreate={(ticket) => {
           setTickets([ticket, ...tickets]);
-          toast.success("Ticket logged");
           setCreating(false);
         }}
       />
@@ -211,7 +194,6 @@ export function AdminSupportPage() {
                   onValueChange={(v) => {
                     if (!v || v === open.status) return;
                     update(open.id, { status: v as TicketStatus });
-                    toast.success(`Status set to ${STATUS_META[v as TicketStatus].label.toLowerCase()}`);
                   }}
                 >
                   <SelectTrigger id="ticket-status" className="w-full">

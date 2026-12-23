@@ -4,7 +4,7 @@ import * as React from "react";
 import { useTheme } from "next-themes";
 
 import { getApi, errorMessageOf, refreshQueries } from "@/lib/api/api-client";
-import { configureDataTableFormats } from "@/lib/data-table/format";
+import { ROLE_COOKIE } from "@/lib/auth-routing";
 import { configureRegionFormat, getRegionFormat } from "@/lib/formatters";
 import { translate, type MessageKey } from "@/lib/i18n";
 import {
@@ -64,17 +64,31 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 export function PreferencesProvider({ children }: { children: React.ReactNode }) {
-  const { session } = useSession();
+  const { session, loading: sessionLoading } = useSession();
   const userId = session?.user.id ?? null;
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
   const [attempt, setAttempt] = React.useState(0);
   const { setTheme: setNextTheme, theme: nextTheme, resolvedTheme } = useTheme();
   const updateSeq = React.useRef(0);
 
+  // Someone who was signed in: ask at the same time as the session, not after it.
+  const early = React.useRef<Promise<Preferences> | null>(null);
+  React.useEffect(() => {
+    if (!document.cookie.includes(`${ROLE_COOKIE}=`)) return;
+    early.current = getApi().preferences.get();
+    early.current.catch(() => {});
+  }, []);
+  // That session had ended: its answer must not be used for the next sign-in.
+  React.useEffect(() => {
+    if (!sessionLoading && !userId) early.current = null;
+  }, [sessionLoading, userId]);
+
   React.useEffect(() => {
     if (!userId) return;
     let alive = true;
-    withTimeout(getApi().preferences.get(), LOAD_TIMEOUT_MS)
+    const request = early.current ?? getApi().preferences.get();
+    early.current = null;
+    withTimeout(request, LOAD_TIMEOUT_MS)
       .then((prefs) => {
         if (alive) setLoaded({ userId, prefs, error: null, failed: false });
       })
@@ -122,7 +136,6 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     const next = { timezone, dateFormat, timeFormat, numberFormat };
     if (JSON.stringify(next) === JSON.stringify(getRegionFormat())) return;
     configureRegionFormat(next);
-    configureDataTableFormats({ locale: numberFormat, timezone });
     refreshQueries();
   }, [timezone, dateFormat, timeFormat, numberFormat]);
 
@@ -155,8 +168,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       setNextTheme(next);
       if (userId) {
         update({ appearance: { theme: next } }).catch(() => {
-          // The rollback re-applies the saved theme; the caller shows no toast
-          // for a hotkey, so nothing else to do here.
+          // The rollback re-applies the saved theme; a hotkey
+          // shows no message, so nothing else to do here.
         });
       }
     },

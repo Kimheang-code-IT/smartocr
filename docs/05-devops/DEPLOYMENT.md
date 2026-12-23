@@ -1,6 +1,6 @@
 # SmartOCR — Deployment and Operations
 
-**Status:** Frontend on Vercel: configured and built locally, **not yet deployed or verified live**. Backend: proposed runbook only.
+**Status:** Frontend on Vercel: deployed at the address below, on sample data. Releases still need the checks below. Backend: proposed runbook only.
 **Owner:** Moeng Kimheang (infrastructure); Un Vongvechika (DB data integrity)
 
 ## Frontend on Vercel
@@ -10,7 +10,8 @@ Address: `https://smartocr.smemini.online` (DNS at Namecheap). This replaces the
 ### In the repository
 | File | Purpose |
 |---|---|
-| `frontend/vercel.json` | Next.js preset, pinned pnpm 11.9.0 (same as CI), Singapore region |
+| `frontend/vercel.json` | Next.js preset, pinned pnpm 11.9.0 (same as CI), Singapore region, sample data until an API address is set |
+| `frontend/next.config.ts` | Security headers |
 | `frontend/proxy.ts` | Sends signed-out visitors to login. Next.js handles all routes, so no SPA rewrites are needed |
 | `frontend/lib/seo.ts` | Site address, public page metadata, structured data |
 | `frontend/app/robots.ts`, `sitemap.ts` | `/robots.txt` and `/sitemap.xml` |
@@ -18,7 +19,7 @@ Address: `https://smartocr.smemini.online` (DNS at Namecheap). This replaces the
 ### Set up once
 1. Vercel › **Add New › Project** › import `Kimheang-code-IT/smartocr`.
 2. Set **Root Directory** to `frontend`. Leave the build settings alone; they come from `vercel.json`.
-3. Add the environment variables below, then **Deploy**.
+3. **Deploy**. No environment variable is needed until the backend exists.
 4. Project **Settings › Domains** › add `smartocr.smemini.online`.
 5. Namecheap › **Domain List › Manage › Advanced DNS › Add New Record**:
 
@@ -31,10 +32,12 @@ Enter only `smartocr` as the host, because Namecheap adds the domain. If Vercel 
 ### Environment variables
 | Variable | Without a backend (now) | With FastAPI |
 |---|---|---|
-| `NEXT_PUBLIC_SMARTOCR_DEMO` | `true` | remove |
+| `NEXT_PUBLIC_SMARTOCR_DEMO` | leave unset (`vercel.json` uses `true`) | leave unset; it has no effect |
 | `NEXT_PUBLIC_SMARTOCR_API_BASE_URL` | leave unset | the API's HTTPS address |
 
-They are built into the page, so redeploy after changing one, and never put a secret in a `NEXT_PUBLIC_` variable. **Demo mode accepts any 8+ character password and keeps sample data in the visitor's browser: tell visitors not to upload real documents.** With neither variable set, login says the API isn't configured.
+They are built into the page, so redeploy after changing one, and never put a secret in a `NEXT_PUBLIC_` variable. **Demo mode accepts any 8+ character password and keeps sample data in the visitor's browser: tell visitors not to upload real documents.** To take the preview offline, set `NEXT_PUBLIC_SMARTOCR_DEMO` to `false`: login then says SmartOCR isn't available.
+
+The API must allow this origin with credentials (CORS). Preview deployments have other addresses, so point them at a staging API or leave them on sample data.
 
 ### Automatic deployment
 - A push to `main` deploys to the live address. Other branches and pull requests get their own preview address.

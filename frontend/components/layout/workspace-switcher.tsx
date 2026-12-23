@@ -3,9 +3,9 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { toast } from "sonner"
 import { Check, ChevronDown, Command, LogOut, SquarePlus } from "lucide-react"
 
+import { showProblem } from "@/lib/problem"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -44,21 +44,20 @@ export function WorkspaceSwitcher() {
   const currentName = session?.workspace?.name ?? "Workspace"
 
   /** Opens a workspace; the app shell remounts because the session changes. */
-  const open = async (id: string, name: string) => {
+  const open = async (id: string) => {
     await getApi().workspaces.switchTo(id)
     // Home exists in every workspace; the current page (a document) may not.
     router.push(ROUTES.dashboard)
     await refresh()
-    toast.success(`Switched to ${name}`)
   }
 
-  const select = async (id: string, name: string) => {
+  const select = async (id: string) => {
     if (id === session?.workspace?.id || busy) return
     setBusy(true)
     try {
-      await open(id, name)
+      await open(id)
     } catch (error) {
-      toast.error(errorMessageOf(error))
+      showProblem(errorMessageOf(error))
     } finally {
       setBusy(false)
     }
@@ -103,7 +102,7 @@ export function WorkspaceSwitcher() {
                   key={w.id}
                   className="gap-2"
                   disabled={busy}
-                  onClick={() => void select(w.id, w.name)}
+                  onClick={() => void select(w.id)}
                 >
                   <span
                     aria-hidden="true"
@@ -153,7 +152,7 @@ function NewWorkspaceDialog({
   onCreated,
 }: {
   onClose: () => void
-  onCreated: (id: string, name: string) => Promise<void>
+  onCreated: (id: string) => Promise<void>
 }) {
   const [name, setName] = React.useState("")
   const [error, setError] = React.useState<string>()
@@ -167,7 +166,7 @@ function NewWorkspaceDialog({
     try {
       const workspace = await getApi().workspaces.create(name)
       onClose()
-      await onCreated(workspace.id, workspace.name)
+      await onCreated(workspace.id)
     } catch (err) {
       setError(errorMessageOf(err))
       setPending(false)

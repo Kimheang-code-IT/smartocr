@@ -2,11 +2,10 @@
 
 import * as React from "react";
 import { ArrowRight, Settings } from "lucide-react";
-import { toast } from "sonner";
 
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import { downloadTextFile, toCsv } from "@/lib/formatters";
 import type { AuditChange, AuditLogEntry, AuditSeverity } from "@/lib/types";
 import {
@@ -48,7 +47,7 @@ const ACTION: Record<string, { label: string; tone: LogTone }> = {
 
 const SEVERITY: Record<AuditSeverity, { label: string; className: string }> = {
   info: { label: "Info", className: "text-muted-foreground" },
-  warning: { label: "Warning", className: "text-amber-700 dark:text-amber-400" },
+  warning: { label: "Warning", className: "text-amber-800 dark:text-amber-400" },
   critical: { label: "Critical", className: "text-red-700 dark:text-red-400" },
 };
 
@@ -137,7 +136,7 @@ const COLUMNS: LogColumn<AuditRow>[] = [
   {
     id: "severity",
     header: "Severity",
-    className: "w-28",
+    className: "hidden w-28 md:table-cell",
     cell: (entry) => (
       <span className={SEVERITY[entry.severity].className}>
         {SEVERITY[entry.severity].label}
@@ -147,7 +146,7 @@ const COLUMNS: LogColumn<AuditRow>[] = [
   {
     id: "changedBy",
     header: "Changed by",
-    className: "w-64",
+    className: "hidden w-64 sm:table-cell",
     cell: (entry) => (
       <span className="flex min-w-0 items-center gap-2.5">
         {isSystem(entry) ? (
@@ -171,7 +170,6 @@ const COLUMNS: LogColumn<AuditRow>[] = [
  */
 export function AuditLogsPage({ scope = "workspace" }: { scope?: "workspace" | "platform" }) {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
   const query = useMockQuery(async (): Promise<AuditRow[]> => {
     const api = getApi();
     const service = scope === "platform" ? api.platform : api.admin;
@@ -181,7 +179,7 @@ export function AuditLogsPage({ scope = "workspace" }: { scope?: "workspace" | "
     ]);
     const emailById = new Map(users.map((user) => [user.id, user.email]));
     return entries.map((entry) => ({ ...entry, actorEmail: emailById.get(entry.userId) }));
-  }, [version, refreshKey, scope]);
+  }, [version, scope]);
 
   const [search, setSearch] = React.useState("");
   const [range, setRange] = React.useState<LogRange>("all");
@@ -227,7 +225,6 @@ export function AuditLogsPage({ scope = "workspace" }: { scope?: "workspace" | "
       ]),
     ]);
     downloadTextFile("audit-log.csv", csv, "text/csv");
-    toast.success(`Exported ${rows.length} audit entr${rows.length === 1 ? "y" : "ies"}.`);
   };
 
   return (
@@ -258,7 +255,7 @@ export function AuditLogsPage({ scope = "workspace" }: { scope?: "workspace" | "
               <RefreshButton
                 label="Refresh audit log"
                 spinning={query.loading}
-                onClick={() => setRefreshKey((key) => key + 1)}
+                onClick={refreshQueries}
               />
             </>
           }
@@ -270,7 +267,7 @@ export function AuditLogsPage({ scope = "workspace" }: { scope?: "workspace" | "
           hidden={hidden}
           loading={query.loading}
           error={query.error}
-          onRetry={() => setRefreshKey((key) => key + 1)}
+          onRetry={refreshQueries}
           emptyTitle={search || range !== "all" ? "No matching entries" : "No audit entries"}
           emptyDescription={
             search || range !== "all"

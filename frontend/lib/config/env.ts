@@ -62,16 +62,31 @@ export const UPLOAD_LIMITS = {
 } as const;
 
 /**
- * Mock transport configuration. `latencyMs` keeps loading states visible so
- * empty/error/loading patterns can be observed. `simulateFailures` is a
- * controlled debug switch — never random.
+ * Files Documents can store. OCR reads only `UPLOAD_LIMITS.acceptedExtensions`.
+ * Proposed: the server must check the real content, not just the name.
+ */
+export const DOCUMENT_EXTENSIONS: readonly string[] = [
+  ...UPLOAD_LIMITS.acceptedExtensions,
+  "webp", "gif", "svg", "bmp", "avif", "tif", "tiff", "heic",
+  "xlsx", "xlsm", "xls", "ods", "csv", "tsv",
+  "docx", "doc", "odt", "rtf", "pptx", "ppt", "odp",
+  "txt", "md", "log", "json", "xml", "yaml", "yml", "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "sql", "ini",
+  "mp4", "webm", "mov", "mp3", "wav", "ogg", "m4a",
+];
+
+/**
+ * Mock transport configuration. Answers come back at once; raise `latencyMs`
+ * to look at loading states. The OCR times are how long a sample job shows as
+ * queued and processing.
  */
 export const MOCK_CONFIG = {
   mode: "mock" as const,
-  latencyMs: 250,
-  mutationLatencyMs: 180,
-  ocrQueuedMs: 1400,
-  ocrProcessingMs: 3200,
+  latencyMs: 0,
+  mutationLatencyMs: 0,
+  ocrQueuedMs: 400,
+  ocrProcessingMs: 1200,
+  /** How long the sample assistant "thinks"; a real model takes its own time. */
+  assistantMs: 1400,
   simulateFailures: false,
   /** Version marker for persisted demo preferences (schema versioning). */
   preferencesStorageKey: "smartocr.demo.preferences.v1",
