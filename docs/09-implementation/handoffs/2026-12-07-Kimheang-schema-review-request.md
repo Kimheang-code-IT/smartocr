@@ -19,6 +19,7 @@
 | 2026-12-08 16:02 | **Request sent by the owner** to Kimheang (owner's own reworded version of §0.2; text in §0.4). Times as shown in the transcript, local time zone not stated. **Channel not stated** by the owner (chat transcript; the platform is not named). The sent text itself says "25 review questions" | owner-pasted transcript, eleventh session |
 | — | **Pending:** Kimheang's reply. Record it here and against `R-08`/`B-05`/`B-04` (blocking B05) and `B-02`/`B-06`. **No decision is approved until he responds**; a read receipt or silence is not approval | — |
 | 2026-12-10 | Follow-up message prepared at the owner's request (§0.5): additive context on the two 2026-12-09 mechanism sessions (+97 unit tests, no schema change) and **questions 26–27** (`F-C02-01`, `F-C02-02`), appended to the §3 list. **Prepared, not sent by the agent**; the owner sends it and records date/channel here | this file §0.5 and §3 items 26–27 |
+| 2026-12-23 14:15 | **Re-sent by the owner** together with `2026-12-17-integration-handoff.md` (message "this is for ur review kimheang"); which revision was attached is not recorded. Channel and time zone not stated. **Still awaiting Kimheang's reply; nothing approved** | owner-pasted transcript |
 
 ### 0.2 Final message (paste-ready; plain text)
 

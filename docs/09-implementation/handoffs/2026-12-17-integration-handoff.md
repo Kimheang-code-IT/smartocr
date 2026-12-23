@@ -4,7 +4,7 @@
 |---|---|
 | From | Un Vongvechika (@Ladychka); drafted by Claude Code under `DEC-26` |
 | To | Moeng Kimheang (@Kimheang-code-IT) |
-| Status | **Draft, not sent.** Sending it is the owner's action. Nothing here is approved |
+| Status | **Sent by the owner 2026-12-23 14:15** together with `2026-12-07-Kimheang-schema-review-request.md`, message "this is for ur review kimheang" (owner-pasted transcript; channel and time zone not stated). **Awaiting Kimheang's reply.** Nothing here is approved |
 | Branch | `feature/49-backend-foundation` (local; push pending the owner) |
 | Builds on | `2026-12-07-Kimheang-schema-review-request.md` (still unanswered: `B-04`/`B-05`), A02 service sheet, ADR-003, `MVP-workflow-demo-2026-12-15.md` §5 |
 
@@ -45,8 +45,8 @@ Errors are typed `DomainError`s (`app/shared/errors.py`): `PermissionDenied`, `R
 ## 4. What is still the owner's to do
 
 - Review all AI-drafted code line by line.
-- Write the folder service (walkthrough: ISO record §3).
-- Send this handoff and push the branch.
+- Write the folder service (walkthrough: ISO record §3). **Done 2026-12-23** as a `DEC-28` AI-drafted slice (`folder_service.py` + 11 db tests, full suite 480 passed); the student's own review and understanding remain outstanding.
+- Send this handoff and push the branch. **Handoff sent 2026-12-23 14:15; the branch is still not pushed.**
 
 ## 5. Storage and OCR integration gaps (added 2026-12-17, `DEC-27`)
 
