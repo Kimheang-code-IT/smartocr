@@ -125,7 +125,7 @@ export function LoginForm({
           <AuthMediaPanel />
         </CardContent>
       </Card>
-      <FieldDescription className="px-4 text-center text-xs">
+      <FieldDescription className="px-4 text-center text-xs text-foreground/70">
         By continuing, you agree to our Terms of Service and Privacy Policy.
       </FieldDescription>
     </div>

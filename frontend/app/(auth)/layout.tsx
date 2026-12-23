@@ -24,8 +24,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   }, [session, pathname, router]);
 
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-muted p-4">
+    <main className="flex min-h-svh flex-col items-center justify-center bg-muted p-4">
       <div className="w-full max-w-sm md:max-w-3xl">{children}</div>
-    </div>
+    </main>
   );
 }

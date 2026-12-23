@@ -32,8 +32,6 @@ import {
   type ActivityEvent,
   type ApiKeyCreateResult,
   type AuditLogEntry,
-  type ChatMessage,
-  type ChatThread,
   type Document,
   type DocumentCategory,
   type ExtractedFieldValue,

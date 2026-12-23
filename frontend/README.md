@@ -33,6 +33,8 @@ The transport is chosen in `lib/config/runtime.ts` from build-time variables:
 - `pnpm build` → **http** unless `NEXT_PUBLIC_SMARTOCR_DEMO=true`. Without `NEXT_PUBLIC_SMARTOCR_API_BASE_URL` every request fails with `api_not_configured` and the login page says so. There is never a fallback to mock data.
 - Roles shown or checked in the browser (`lib/permissions.ts`, admin route guard) are UX only. The FastAPI backend must enforce every rule; see the proposed contract in `lib/api/admin-contracts.ts` and `docs/02-architecture/API_DESIGN.md`.
 
+Deployment to Vercel: see [docs/05-devops/DEPLOYMENT.md](../docs/05-devops/DEPLOYMENT.md#frontend-on-vercel).
+
 ## Personal settings
 
 The Settings dialog (`components/layout/settings.tsx`, sections in `components/settings/`) has eight categories: Profile, Account & Security, Appearance, Language & Region, Notifications, Document Preferences, Developer & API, Privacy & Data.
