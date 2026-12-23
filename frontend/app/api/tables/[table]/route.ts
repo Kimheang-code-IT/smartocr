@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import quotationsConfig from "@/configs/tables/quotations.json";
 import auditLogsConfig from "@/configs/tables/audit-logs.json";
 import { ensureDataTableSetup } from "@/lib/data-table/demo-setup";
 import { parseTableQuery } from "@/lib/data-table/adapters";
@@ -18,7 +17,6 @@ import { parseTableConfig, type TableConfig } from "@/lib/data-table/schema";
  */
 
 const CONFIGS: Record<string, TableConfig> = {
-  quotations: parseTableConfig(quotationsConfig),
   "audit-logs": parseTableConfig(auditLogsConfig),
 };
 
