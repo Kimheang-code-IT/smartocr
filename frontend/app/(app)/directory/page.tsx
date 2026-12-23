@@ -1,12 +1,8 @@
-import { Suspense } from "react";
-import { DataTable } from "@/components/shared/json-data-table";
-import config from "@/configs/tables/users.json";
+import { redirect } from "next/navigation";
 
-export default function DirectoryPage() {
-  // Suspense: the DataTable reads/writes URL search params (URL sync).
-  return (
-    <Suspense fallback={null}>
-      <DataTable config={config} />
-    </Suspense>
-  );
+import { ROUTES } from "@/lib/config/env";
+
+/** The directory became the Members page; keeps old links working. */
+export default function Page() {
+  redirect(ROUTES.members);
 }

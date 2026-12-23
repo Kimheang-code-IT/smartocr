@@ -1,4 +1,4 @@
-import { ROUTES } from "@/lib/config/env";
+import { ROUTES, UPLOAD_LIMITS } from "@/lib/config/env";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences-schema";
 import type { Document, FileSystemItem, Folder, OcrStatus, DocumentTypeFilter } from "@/lib/types";
 
@@ -132,11 +132,17 @@ export function fileExtension(name: string): string {
   return idx > 0 ? name.slice(idx + 1).toLowerCase() : "";
 }
 
+/** Whether OCR can read this file type. */
+export function canRunOcr(file: { name: string }): boolean {
+  return (UPLOAD_LIMITS.acceptedExtensions as readonly string[]).includes(fileExtension(file.name));
+}
+
 /** Source file-type bucket for icons/filters (distinct from OCR category). */
 export function fileTypeBucket(
   doc: Pick<Document, "mimeType" | "name">,
 ): Exclude<DocumentTypeFilter, "folder"> {
   const mime = doc.mimeType;
+  if (/\.(xlsx|xlsm|xls|ods|tsv)$/i.test(doc.name)) return "spreadsheet";
   if (mime === "application/pdf") return "pdf";
   if (mime.startsWith("image/")) return "image";
   if (mime === "text/csv") return "spreadsheet";

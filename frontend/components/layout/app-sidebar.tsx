@@ -86,8 +86,8 @@ const OCR_BADGE_TONE: Record<OcrStatus, string> = {
   not_processed: "text-muted-foreground",
   queued: "text-blue-600 dark:text-blue-400",
   processing: "text-blue-600 dark:text-blue-400",
-  needs_review: "text-amber-600 dark:text-amber-400",
-  completed: "text-emerald-600 dark:text-emerald-400",
+  needs_review: "text-amber-700 dark:text-amber-400",
+  completed: "text-emerald-700 dark:text-emerald-400",
   failed: "text-red-600 dark:text-red-400",
 }
 
@@ -417,7 +417,7 @@ function FooterSettingsButton() {
     <Button
       variant="outline"
       size="sm"
-      className="w-full bg-background"
+      className="w-full bg-background group-data-[collapsible=icon]:hidden"
       onClick={() => openSettings()}
     >
       Workspace settings

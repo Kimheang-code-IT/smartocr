@@ -1,24 +1,31 @@
 "use client"
 
+import { ModelLogo } from "@/components/shared/model-logo"
 import * as React from "react"
-import { toast } from "sonner"
 import {
-  Bot,
+  ArrowDownWideNarrow,
   Download,
   Ellipsis,
   FileStack,
   Gauge,
-  KeyRound,
-  ListFilter,
+  Gem,
   Pencil,
   Plus,
   Quote,
   Trash2,
-  User as UserIcon,
-  Users,
   type LucideIcon,
 } from "lucide-react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -38,7 +45,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -50,7 +57,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { AppPageLayout } from "@/components/shared/app-page-layout"
-import { PageHeader } from "@/components/shared/page-header"
+import { useRules } from "@/hooks/use-rules"
+import { type Rule, type RuleKind, type RuleTarget, type TargetKind } from "@/lib/rules"
 import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
 import { UPLOAD_LIMITS } from "@/lib/config/env"
@@ -76,53 +84,17 @@ import { LogSearch, LogTable, type LogColumn } from "@/features/logs/log-table"
 
 // ── Rule model ─────────────────────────────────────────────────────────────
 
-type RuleKind = "models" | "pages" | "jobs" | "export"
-type TargetKind = "user" | "role" | "apiKey"
-
-type RuleTarget = { kind: TargetKind; id: string; label: string }
-
-export type Rule = {
-  id: string
-  kind: RuleKind
-  target: RuleTarget
-  /** models: block one model, or allow only that model. */
-  mode?: "block" | "only"
-  modelId?: string
-  /** pages: max pages per document · jobs: max OCR jobs per day. */
-  limit?: number
-  createdAt: string
-}
-
-export const RULES_KEY = "smartocr.demo.rules.v1"
-
 const ROLES: { id: UserRole; label: string }[] = [
   { id: "owner", label: "Owners" },
   { id: "member", label: "Members" },
   { id: "viewer", label: "Viewers" },
 ]
 
-export const SEED_RULES: Rule[] = [
-  {
-    id: "rule-seed-1",
-    kind: "models",
-    mode: "block",
-    modelId: "mistral-ocr",
-    target: { kind: "role", id: "viewer", label: "Viewers" },
-    createdAt: "2026-12-01T09:00:00.000Z",
-  },
-]
-
 const KIND_META: Record<RuleKind, { label: string; icon: LucideIcon }> = {
-  models: { label: "Models", icon: Bot },
+  models: { label: "Models", icon: Gem },
   pages: { label: "Page limit", icon: FileStack },
   jobs: { label: "Daily jobs", icon: Gauge },
   export: { label: "Export", icon: Download },
-}
-
-const TARGET_ICON: Record<TargetKind, LucideIcon> = {
-  user: UserIcon,
-  role: Users,
-  apiKey: KeyRound,
 }
 
 const modelName = (id?: string) => CATALOG.find((model) => model.id === id)?.name ?? "Unknown model"
@@ -145,7 +117,7 @@ export function describe(rule: Rule): string {
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export function RulesPage() {
-  const [rules, setRules] = useWorkspaceState<Rule[]>(RULES_KEY, SEED_RULES)
+  const [rules, setRules] = useRules()
   const [settings] = useWorkspaceState<ModelSettings>(SETTINGS_KEY, DEFAULT_SETTINGS)
   const [enabled] = useWorkspaceState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
 
@@ -187,18 +159,16 @@ export function RulesPage() {
   const countTargets = (kind: TargetKind) =>
     new Set(rules.filter((rule) => rule.target.kind === kind).map((rule) => rule.target.id)).size
 
+  const [deleting, setDeleting] = React.useState<Rule | null>(null)
   const saveRule = (rule: Rule) => {
     const exists = rules.some((item) => item.id === rule.id)
     setRules(exists ? rules.map((item) => (item.id === rule.id ? rule : item)) : [rule, ...rules])
-    toast.success(exists ? "Rule updated (mock)." : "Rule added (mock).")
     setDialogOpen(false)
   }
 
   const deleteRule = (rule: Rule) => {
     setRules(rules.filter((item) => item.id !== rule.id))
-    toast.success("Rule deleted (mock).", {
-      action: { label: "Undo", onClick: () => setRules(rules) },
-    })
+    setDeleting(null)
   }
 
   const exportCsv = () => {
@@ -213,7 +183,6 @@ export function RulesPage() {
       ]),
     ])
     downloadTextFile("rules.csv", csv, "text/csv")
-    toast.success(`Exported ${rows.length} rule(s).`)
   }
 
   const openDialog = (rule: Rule | null) => {
@@ -227,7 +196,7 @@ export function RulesPage() {
       id: "type",
       header: "Type",
       required: true,
-      className: "w-44",
+      className: "hidden w-44 md:table-cell",
       cell: (rule) => {
         const meta = KIND_META[rule.kind]
         const Icon = meta.icon
@@ -244,23 +213,17 @@ export function RulesPage() {
     {
       id: "description",
       header: "Description",
-      cell: (rule) => <span className="line-clamp-2">{describe(rule)}</span>,
+      cell: (rule) => <span className="line-clamp-2 text-muted-foreground">{describe(rule)}</span>,
     },
     {
       id: "appliesTo",
       header: "Applies to",
-      className: "w-56",
-      cell: (rule) => {
-        const Icon = TARGET_ICON[rule.target.kind]
-        return (
-          <span className="flex min-w-0 items-center gap-2">
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate" title={rule.target.label}>
-              {rule.target.label}
-            </span>
-          </span>
-        )
-      },
+      className: "w-28 sm:w-56",
+      cell: (rule) => (
+        <span className="block truncate text-muted-foreground" title={rule.target.label}>
+          {rule.target.label}
+        </span>
+      ),
     },
     {
       id: "actions",
@@ -286,7 +249,7 @@ export function RulesPage() {
               <Pencil className="size-3.5" />
               Edit rule
             </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onClick={() => deleteRule(rule)}>
+            <DropdownMenuItem variant="destructive" onClick={() => setDeleting(rule)}>
               <Trash2 className="size-3.5" />
               Delete rule
             </DropdownMenuItem>
@@ -299,50 +262,51 @@ export function RulesPage() {
   return (
     <AppPageLayout scroll="fill">
       <div className="flex w-full flex-col overflow-y-auto xl:overflow-hidden">
-        {/* Spans both columns so the controls fit beside the title. */}
-        <PageHeader
-          title="Rules"
-          description="Who each rule applies to, and what it does."
-          actions={
-            <>
-              <LogSearch value={search} onChange={setSearch} placeholder="Search rules" />
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="outline" aria-label="View options" />}>
-                  <ListFilter className="size-4" />
-                  View
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>Type</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={kindFilter}
-                      onValueChange={(value) => setKindFilter(value as "all" | RuleKind)}
-                    >
-                      <DropdownMenuRadioItem value="all">All types</DropdownMenuRadioItem>
-                      {(Object.keys(KIND_META) as RuleKind[]).map((kind) => (
-                        <DropdownMenuRadioItem key={kind} value={kind}>
-                          {KIND_META[kind].label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button variant="outline" onClick={() => openDialog(null)}>
-                <Plus className="size-4" />
-                Add rule
-              </Button>
-              <Button variant="outline" onClick={exportCsv}>
-                <Download className="size-4" />
-                Export CSV
-              </Button>
-            </>
-          }
-        />
-
-        <div className="flex flex-col gap-10 xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-16">
+        {/* Subgrid keeps the two headers the same height, so their divider lines match. */}
+        <div className="flex flex-col gap-10 xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_300px] xl:grid-rows-[auto_minmax(0,1fr)] xl:gap-x-12 xl:gap-y-8 2xl:grid-cols-[minmax(0,1fr)_380px] 2xl:gap-x-16">
         {/* ── Rules list ─────────────────────────────────────────────── */}
-        <section className="flex min-w-0 flex-col xl:min-h-0" aria-label="Rules list">
+        <section className="flex min-w-0 flex-col gap-6 xl:row-span-2 xl:grid xl:min-h-0 xl:grid-rows-subgrid xl:gap-y-8" aria-label="Rules list">
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b pb-8">
+            <div className="min-w-0 flex-1 basis-36">
+              <h1 className="text-lg font-semibold tracking-tight">Rules</h1>
+              <p className="mt-1 text-sm text-muted-foreground">Who each rule applies to, and what it does.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+            <LogSearch value={search} onChange={setSearch} placeholder="Search rules" className="sm:w-48" />
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" aria-label="View options" />}>
+                <ArrowDownWideNarrow className="size-4" />
+                View
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Type</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={kindFilter}
+                    onValueChange={(value) => setKindFilter(value as "all" | RuleKind)}
+                  >
+                    <DropdownMenuRadioItem value="all">All types</DropdownMenuRadioItem>
+                    {(Object.keys(KIND_META) as RuleKind[]).map((kind) => (
+                      <DropdownMenuRadioItem key={kind} value={kind}>
+                        {KIND_META[kind].label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button variant="outline" onClick={() => openDialog(null)}>
+              <Plus className="size-4" />
+              Add rule
+            </Button>
+            <Button variant="outline" onClick={exportCsv}>
+              <Download className="size-4" />
+              Export CSV
+            </Button>
+            </div>
+          </div>
+          {/* As tall as its rows; scrolls when there are more than fit. */}
+          <div className="flex min-h-0 flex-col self-start max-xl:w-full xl:max-h-full xl:w-full">
           <LogTable
             columns={columns}
             rows={rows}
@@ -354,15 +318,12 @@ export function RulesPage() {
                 : "Everyone gets the team default. Add a rule to make an exception."
             }
           />
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            Demo only — rules are saved in this browser and are not enforced yet. Enforcement
-            arrives with the backend role and policy checks.
-          </p>
+          </div>
         </section>
 
         {/* ── Team default ───────────────────────────────────────────── */}
-        <aside className="min-w-0 pb-2 xl:min-h-0 xl:overflow-y-auto" aria-labelledby="team-default">
-          <div className="border-b pb-6">
+        <aside className="min-w-0 pb-2 xl:row-span-2 xl:grid xl:min-h-0 xl:grid-rows-subgrid" aria-labelledby="team-default">
+          <div className="border-b pb-8">
             <h2 id="team-default" className="text-lg font-semibold tracking-tight">
               Team default
             </h2>
@@ -371,9 +332,10 @@ export function RulesPage() {
             </p>
           </div>
 
-          <div className="border-b py-8">
+          <div className="min-h-0 max-xl:pt-8 xl:overflow-y-auto">
+          <div className="border-b pb-8">
             <span className="flex size-9 items-center justify-center rounded-lg border bg-muted/50 text-muted-foreground">
-              <Quote className="size-4" />
+              <Quote className="size-4 rotate-180" />
             </span>
             <p className="mt-5 text-lg leading-relaxed font-medium">
               Everyone can use{" "}
@@ -401,9 +363,27 @@ export function RulesPage() {
               <Stat label="Rules" value={rules.length} />
             </dl>
           </div>
+          </div>
         </aside>
         </div>
       </div>
+
+      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this rule?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleting ? `${deleting.target.label}: ${describe(deleting)}. ` : ""}This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => deleting && deleteRule(deleting)}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <RuleDialog
         key={dialogKey}
@@ -419,7 +399,7 @@ export function RulesPage() {
 }
 
 function Underlined({ children }: { children: React.ReactNode }) {
-  return <span className="underline decoration-1 underline-offset-4">{children}</span>
+  return <span className="underline decoration-muted-foreground/60 decoration-1 underline-offset-4">{children}</span>
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
@@ -606,6 +586,7 @@ function RuleDialog({
                   <SelectContent>
                     {CATALOG.map((model) => (
                       <SelectItem key={model.id} value={model.id}>
+                        <ModelLogo model={model} className="size-5 rounded-sm p-0.5" />
                         {model.name}
                       </SelectItem>
                     ))}
@@ -637,7 +618,6 @@ function RuleDialog({
           ) : null}
 
           {error ? <FieldError>{error}</FieldError> : null}
-          <FieldDescription>Saved in this browser only — not enforced yet.</FieldDescription>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

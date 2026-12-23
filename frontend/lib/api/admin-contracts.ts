@@ -17,6 +17,9 @@
  *   ip, request_id) in the same transaction as the change.
  */
 
+import type { Wire } from "@/lib/api/wire";
+import type { Document, Folder, PlatformOverview, PlatformSystemStatus, PlatformUsage, PlatformWorkspace } from "@/lib/types";
+
 // ── Shared envelope types ─────────────────────────────────────────────────
 
 /** Unified error body (API_DESIGN.md §Conventions). No stack traces/secrets. */
@@ -111,18 +114,7 @@ export type SetPlatformRoleRequest = { platform_role: PlatformRoleDto | null };
 
 export type WorkspaceStatusDto = "active" | "suspended";
 
-export type AdminWorkspaceDto = {
-  id: string;
-  name: string;
-  owner_ids: string[];
-  member_count: number;
-  status: WorkspaceStatusDto;
-  plan_id: string | null;
-  subscription_status: SubscriptionStatus | null;
-  documents: number;
-  storage_bytes: number;
-  created_at: string;
-};
+export type AdminWorkspaceDto = Wire<PlatformWorkspace>;
 
 export type AdminWorkspaceListQuery = PageQuery & {
   status?: WorkspaceStatusDto;
@@ -191,6 +183,14 @@ export type SubscriptionDto = {
   /** Set when a scheduled downgrade/upgrade takes effect at period end. */
   pending_plan_id: string | null;
   created_at: string;
+  /** Shown in lists, so the browser needs no second request. */
+  workspace_name: string;
+  owner_email: string | null;
+  plan_name: string;
+  /** Per month, in minor units. */
+  amount_minor: number;
+  pages_per_month: number | null;
+  api_requests_per_month: number | null;
 };
 
 export type SubscriptionListQuery = PageQuery & {
@@ -220,7 +220,30 @@ export type PaymentDto = {
   provider_ref: string | null;
   failure_reason: string | null;
   created_at: string;
+  workspace_name: string;
+  invoice_number: string | null;
+  /** Display label such as "Visa ending 4242"; never the full number. */
+  method: string | null;
 };
+
+/** A saved way to pay; the provider keeps the details. */
+export type PaymentMethodDto = {
+  id: string;
+  type: "card" | "khqr" | "bank_transfer" | "paypal";
+  label: string;
+  /** "MM/YY" for cards. */
+  expires: string | null;
+  is_default: boolean;
+};
+export type SubscribeRequest = {
+  plan_id: string;
+  interval: BillingInterval;
+  /** Exactly one of these two is set. */
+  payment_method_id: string | null;
+  payment_method_type: PaymentMethodDto["type"] | null;
+};
+/** `redirect_url` is the provider's hosted https page. */
+export type AddPaymentMethodResponse = { redirect_url: string | null };
 
 export type InvoiceStatus = "draft" | "open" | "paid" | "void" | "uncollectible";
 
@@ -236,6 +259,10 @@ export type InvoiceDto = {
   issued_at: string;
   /** Short-lived signed URL; never a public object URL. */
   pdf_url: string | null;
+  workspace_name: string;
+  plan_name: string;
+  method: string | null;
+  refunded: boolean;
 };
 
 export type BillingListQuery = PageQuery & {
@@ -247,15 +274,9 @@ export type BillingListQuery = PageQuery & {
 
 // ── Usage, quotas, health, audit, settings, support ───────────────────────
 
-export type UsageQuery = { from: string; to: string; workspace_id?: string };
+export type UsageQuery = { days: number };
 
-export type UsageDto = {
-  from: string;
-  to: string;
-  totals: { ocr_pages: number; api_requests: number; jobs: number; failed_jobs: number; storage_bytes: number };
-  daily: { date: string; ocr_pages: number; api_requests: number; jobs: number; failed_jobs: number }[];
-  top_workspaces: { workspace_id: string; name: string; ocr_pages: number; api_requests: number }[];
-};
+export type UsageDto = Wire<PlatformUsage>;
 
 export type QuotaDto = {
   workspace_id: string;
@@ -271,11 +292,7 @@ export type SetQuotaOverrideRequest = { override: Partial<PlanLimits> | null; re
 
 export type ServiceHealth = "operational" | "degraded" | "down" | "unknown";
 
-export type SystemHealthDto = {
-  checked_at: string;
-  services: { key: "api" | "database" | "queue" | "storage" | "ocr_model"; status: ServiceHealth; detail: string | null }[];
-  queue: { pending: number; processing: number; failed_last_24h: number };
-};
+export type SystemHealthDto = Wire<PlatformSystemStatus>;
 
 export type AuditLogDto = {
   id: string;
@@ -315,13 +332,7 @@ export type PlatformSettingsDto = {
 
 export type UpdatePlatformSettingsRequest = Partial<Omit<PlatformSettingsDto, "updated_at" | "updated_by">>;
 
-export type OverviewDto = {
-  users: { total: number; active: number; suspended: number };
-  workspaces: { total: number; active: number };
-  subscriptions: { active: number; past_due: number } | null;
-  jobs_last_7_days: { date: string; completed: number; failed: number }[];
-  health: ServiceHealth;
-};
+export type OverviewDto = Wire<PlatformOverview>;
 
 export type TicketStatus = "open" | "pending" | "resolved" | "closed";
 export type TicketPriority = "low" | "normal" | "high" | "urgent";
@@ -427,6 +438,17 @@ export type SecurityDto = {
 /** Header carrying a fresh reauthentication grant for sensitive /me routes. */
 export const REAUTH_HEADER = "X-Reauth-Token";
 
+// ── Workspace content (same shapes as lib/types.ts, in snake_case) ────────
+
+export type DocumentDto = Wire<Omit<Document, "previewFixtureUrl" | "localObjectUrl" | "ocrOutcome">> & {
+  /** Short-lived signed URL; never a public object URL. */
+  preview_url: string | null;
+};
+export type ItemDto = Wire<Folder> | DocumentDto;
+
+/** `value` is camelCase JSON, stored as is; null until something is saved. */
+export type StoredSettingDto = { value: unknown; version: number | null };
+
 // ── Endpoint registry ─────────────────────────────────────────────────────
 
 export type Auth = "public" | "session" | "platform_admin" | "super_admin" | "workspace_owner" | "workspace_member";
@@ -456,6 +478,22 @@ export const ADMIN_ENDPOINTS = {
   login: { method: "POST", path: "/api/v1/auth/login", auth: "public", errors: [400, 401, 403, 422, 429], audited: true },
   signup: { method: "POST", path: "/api/v1/auth/signup", auth: "public", errors: [400, 409, 422, 429], audited: true },
   logout: { method: "POST", path: "/api/v1/auth/logout", auth: "session", errors: [401] },
+  requestPasswordReset: {
+    method: "POST",
+    path: "/api/v1/auth/password-reset",
+    auth: "public",
+    rules: "Emails a single-use 6-digit code (15 min). Answers the same whether or not the account exists. Rate limited.",
+    errors: [422, 429],
+    audited: true,
+  },
+  resetPassword: {
+    method: "POST",
+    path: "/api/v1/auth/password-reset/confirm",
+    auth: "public",
+    rules: "Needs the emailed code; 5 wrong tries cancel it. Ends every session of the account. Rate limited.",
+    errors: [422, 429],
+    audited: true,
+  },
   reauthenticate: {
     method: "POST",
     path: "/api/v1/auth/reauthenticate",
@@ -679,6 +717,375 @@ export const ADMIN_ENDPOINTS = {
     path: "/api/v1/workspaces/{workspace_id}/invoices",
     auth: "workspace_owner",
     errors: [...READ, 422],
+  },
+
+  // ── Workspace content ──
+  // Every route below acts on the session's open workspace. The backend takes
+  // the workspace from the session, never from the request.
+  switchWorkspace: {
+    method: "PUT",
+    path: "/api/v1/auth/session/workspace",
+    auth: "session",
+    rules: "404 unless the user is an active member of that workspace.",
+    errors: [401, 404, 422],
+  },
+  listMyWorkspaces: {
+    method: "GET",
+    path: "/api/v1/workspaces",
+    auth: "session",
+    errors: [401],
+  },
+  createWorkspace: {
+    method: "POST",
+    path: "/api/v1/workspaces",
+    auth: "session",
+    rules: "The creator becomes its owner. Does not open it.",
+    errors: [401, 409, 422],
+    audited: true,
+  },
+  listDocuments: {
+    method: "GET",
+    path: "/api/v1/documents",
+    auth: "workspace_member",
+    rules: "Folders and files of one folder, each with a kind. A search covers subfolders.",
+    errors: [...READ, 422],
+  },
+  searchDocuments: {
+    method: "GET",
+    path: "/api/v1/documents/search",
+    auth: "workspace_member",
+    rules: "Names and recognised text, across all folders.",
+    errors: [...READ, 422],
+  },
+  getDocument: {
+    method: "GET",
+    path: "/api/v1/documents/{id}",
+    auth: "workspace_member",
+    rules: "A folder or a file. preview_url is a short-lived signed URL.",
+    errors: [...READ, 404],
+  },
+  uploadDocument: {
+    method: "POST",
+    path: "/api/v1/documents",
+    auth: "workspace_member",
+    rules: "Multipart: file, parent_id. Check the real content type, size and PDF page count; not for viewers.",
+    errors: [...WRITE, 413, 415, 429],
+    audited: true,
+  },
+  renameDocument: {
+    method: "PATCH",
+    path: "/api/v1/documents/{id}",
+    auth: "workspace_member",
+    errors: WRITE,
+    audited: true,
+  },
+  copyDocument: {
+    method: "POST",
+    path: "/api/v1/documents/{id}/copy",
+    auth: "workspace_member",
+    errors: WRITE,
+    audited: true,
+  },
+  moveDocuments: {
+    method: "POST",
+    path: "/api/v1/documents/move",
+    auth: "workspace_member",
+    rules: "All or nothing; 409 when a folder would move into itself.",
+    errors: WRITE,
+    audited: true,
+  },
+  trashDocuments: {
+    method: "POST",
+    path: "/api/v1/documents/trash",
+    auth: "workspace_member",
+    errors: WRITE,
+    audited: true,
+  },
+  restoreDocuments: {
+    method: "POST",
+    path: "/api/v1/documents/restore",
+    auth: "workspace_member",
+    errors: WRITE,
+    audited: true,
+  },
+  deleteDocuments: {
+    method: "POST",
+    path: "/api/v1/documents/delete-forever",
+    auth: "workspace_member",
+    rules: "Items in the trash only; also deletes the stored files.",
+    errors: WRITE,
+    audited: true,
+  },
+  updateExtraction: {
+    method: "PUT",
+    path: "/api/v1/documents/{id}/extraction",
+    auth: "workspace_member",
+    rules: "Saves corrections next to the raw extraction, which never changes.",
+    errors: WRITE,
+    audited: true,
+  },
+  listFolders: {
+    method: "GET",
+    path: "/api/v1/folders",
+    auth: "workspace_member",
+    rules: "Not the ones in the trash.",
+    errors: [...READ, 422],
+  },
+  createFolder: {
+    method: "POST",
+    path: "/api/v1/folders",
+    auth: "workspace_member",
+    rules: "409 when the name is taken in that folder.",
+    errors: WRITE,
+    audited: true,
+  },
+  folderPath: {
+    method: "GET",
+    path: "/api/v1/folders/{id}/path",
+    auth: "workspace_member",
+    rules: "From the top folder down to this one.",
+    errors: [...READ, 404],
+  },
+  startOcr: {
+    method: "POST",
+    path: "/api/v1/documents/{id}/ocr-jobs",
+    auth: "workspace_member",
+    rules: "202 with the queued job. 409 while one is running. Missing options use the caller’s preferences.",
+    errors: [...WRITE, 429],
+  },
+  listDocumentJobs: {
+    method: "GET",
+    path: "/api/v1/documents/{id}/ocr-jobs",
+    auth: "workspace_member",
+    errors: [...READ, 404],
+  },
+  listJobs: {
+    method: "GET",
+    path: "/api/v1/ocr/jobs",
+    auth: "workspace_member",
+    errors: [...READ, 422],
+  },
+  getJob: {
+    method: "GET",
+    path: "/api/v1/ocr/jobs/{id}",
+    auth: "workspace_member",
+    errors: [...READ, 404],
+  },
+  getJobResult: {
+    method: "GET",
+    path: "/api/v1/ocr/jobs/{id}/result",
+    auth: "workspace_member",
+    rules: "409 until the job has finished.",
+    errors: [...READ, 404, 409],
+  },
+  retryJob: {
+    method: "POST",
+    path: "/api/v1/ocr/jobs/{id}/retry",
+    auth: "workspace_member",
+    rules: "Failed or needs-review jobs only; bounded attempts.",
+    errors: [...WRITE, 429],
+  },
+  listThreads: {
+    method: "GET",
+    path: "/api/v1/assistant/threads",
+    auth: "workspace_member",
+    rules: "The caller’s own conversations only.",
+    errors: READ,
+  },
+  getThread: {
+    method: "GET",
+    path: "/api/v1/assistant/threads/{id}",
+    auth: "workspace_member",
+    errors: [...READ, 404],
+  },
+  sendMessage: {
+    method: "POST",
+    path: "/api/v1/assistant/messages",
+    auth: "workspace_member",
+    rules: "May propose an action; never runs one by itself.",
+    errors: [...WRITE, 429],
+  },
+  runAssistantAction: {
+    method: "POST",
+    path: "/api/v1/assistant/messages/{id}/run",
+    auth: "workspace_member",
+    rules: "Runs a proposed action once, with the caller’s own permissions.",
+    errors: WRITE,
+    audited: true,
+  },
+  cancelAssistantAction: {
+    method: "POST",
+    path: "/api/v1/assistant/messages/{id}/cancel",
+    auth: "workspace_member",
+    errors: WRITE,
+  },
+  rateAssistantMessage: {
+    method: "PUT",
+    path: "/api/v1/assistant/messages/{id}/rating",
+    auth: "workspace_member",
+    rules: "Answers in the caller’s own conversations only; `null` removes the rating.",
+    errors: WRITE,
+  },
+  listKeys: {
+    method: "GET",
+    path: "/api/v1/keys",
+    auth: "workspace_member",
+    rules: "Prefix only, never the secret.",
+    errors: READ,
+  },
+  createKey: {
+    method: "POST",
+    path: "/api/v1/keys",
+    auth: "workspace_member",
+    rules: "Returns the secret once and stores only a hash. Not callable with an API key.",
+    errors: [...WRITE, 429],
+    audited: true,
+  },
+  revokeKey: {
+    method: "DELETE",
+    path: "/api/v1/keys/{id}",
+    auth: "workspace_member",
+    errors: WRITE,
+    audited: true,
+  },
+  rotateKey: {
+    method: "POST",
+    path: "/api/v1/keys/{id}/rotate",
+    auth: "workspace_member",
+    rules: "Revokes the old key and returns a new secret once.",
+    errors: WRITE,
+    audited: true,
+  },
+  listMembers: {
+    method: "GET",
+    path: "/api/v1/members",
+    auth: "workspace_member",
+    errors: READ,
+  },
+  inviteMember: {
+    method: "POST",
+    path: "/api/v1/members",
+    auth: "workspace_owner",
+    errors: WRITE,
+    audited: true,
+  },
+  updateMember: {
+    method: "PATCH",
+    path: "/api/v1/members/{id}",
+    auth: "workspace_owner",
+    rules: "Role or disabled. Never the last owner or a platform administrator.",
+    errors: WRITE,
+    audited: true,
+  },
+  removeMember: {
+    method: "DELETE",
+    path: "/api/v1/members/{id}",
+    auth: "workspace_owner",
+    rules: "Never the last owner or a platform administrator.",
+    errors: WRITE,
+    audited: true,
+  },
+  listWorkspaceRoles: {
+    method: "GET",
+    path: "/api/v1/roles",
+    auth: "workspace_member",
+    errors: READ,
+  },
+  updateWorkspaceRole: {
+    method: "PUT",
+    path: "/api/v1/roles/{id}",
+    auth: "workspace_owner",
+    rules: "System roles are fixed.",
+    errors: WRITE,
+    audited: true,
+  },
+  workspaceAuditLogs: {
+    method: "GET",
+    path: "/api/v1/audit-logs",
+    auth: "workspace_member",
+    rules: "Workspace events only.",
+    errors: [...READ, 422],
+  },
+  getReport: {
+    method: "GET",
+    path: "/api/v1/reports",
+    auth: "workspace_member",
+    errors: [...READ, 422],
+  },
+  getDashboard: {
+    method: "GET",
+    path: "/api/v1/reports/dashboard",
+    auth: "workspace_member",
+    errors: READ,
+  },
+  getUsage: {
+    method: "GET",
+    path: "/api/v1/usage",
+    auth: "workspace_member",
+    errors: [...READ, 422],
+  },
+  listUsageEvents: {
+    method: "GET",
+    path: "/api/v1/usage/events",
+    auth: "workspace_member",
+    errors: [...READ, 422],
+  },
+  listActivity: {
+    method: "GET",
+    path: "/api/v1/activity",
+    auth: "workspace_member",
+    errors: [...READ, 422],
+  },
+  mySubscription: {
+    method: "GET",
+    path: "/api/v1/subscription",
+    auth: "workspace_member",
+    rules: "The open workspace's plan and limits; the free plan when it has no subscription.",
+    errors: READ,
+  },
+  subscribe: {
+    method: "POST",
+    path: "/api/v1/subscription/checkout",
+    auth: "workspace_owner",
+    rules: "The price comes from the stored plan, never from the request. The plan starts when the provider confirms the payment. 409 when the workspace already has a paid plan.",
+    errors: [...READ, 402, 404, 409, 422],
+    audited: true,
+  },
+  listPaymentMethods: { method: "GET", path: "/api/v1/payment-methods", auth: "workspace_owner", errors: READ },
+  addPaymentMethod: {
+    method: "POST",
+    path: "/api/v1/payment-methods",
+    auth: "workspace_owner",
+    rules: "Body: type. Returns the provider's hosted page; card and account details never reach this API.",
+    errors: [...READ, 409, 422],
+  },
+  setDefaultPaymentMethod: { method: "PATCH", path: "/api/v1/payment-methods/{method_id}", auth: "workspace_owner", rules: "Body: is_default = true.", errors: [...READ, 404, 422] },
+  removePaymentMethod: {
+    method: "DELETE",
+    path: "/api/v1/payment-methods/{method_id}",
+    auth: "workspace_owner",
+    rules: "Also removed at the provider. Another one becomes the default.",
+    errors: [...READ, 404],
+  },
+  myInvoices: {
+    method: "GET",
+    path: "/api/v1/invoices",
+    auth: "workspace_owner",
+    errors: READ,
+  },
+  workspaceSetting: {
+    method: "GET",
+    path: "/api/v1/workspace-settings/{name}",
+    auth: "workspace_member",
+    rules: "Names: rules, models-settings, models-enabled, billing-company, billing-spend-limit. PUT (owner only) takes value and the version last read; 409 when it changed since. Validate each value.",
+    errors: [...READ, 404],
+  },
+  platformSetting: {
+    method: "GET",
+    path: "/api/v1/platform-settings/{name}",
+    auth: "session",
+    rules: "Names: plans (anyone signed in may read), settings, support-tickets (platform admins). PUT needs platform_admin, or super_admin for plans and settings. Same version rule.",
+    errors: [...READ, 404],
   },
 } as const satisfies Record<string, EndpointSpec>;
 

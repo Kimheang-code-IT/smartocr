@@ -4,9 +4,9 @@ import * as React from "react"
 import { Suspense } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { toast } from "sonner"
-import { BookOpen, ChevronDown, CircleAlert, Sparkles } from "lucide-react"
+import { BadgeCheck, BookOpen, ChevronDown } from "lucide-react"
 
+import { showProblem } from "@/lib/problem"
 import { Button } from "@/components/ui/button"
 import {
   Breadcrumb,
@@ -32,8 +32,9 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { apiMode, errorMessageOf, getApi, useMockQuery } from "@/lib/api/api-client"
+import { errorMessageOf, getApi, useMockQuery } from "@/lib/api/api-client"
 import { initials } from "@/lib/avatar"
+import { useSubscription } from "@/hooks/use-subscription"
 import { usePreferences, useT } from "@/lib/preferences"
 import type { Locale, Theme } from "@/lib/preferences-schema"
 import { ROUTES } from "@/lib/config/env"
@@ -41,6 +42,7 @@ import { buildBreadcrumbs, type BreadcrumbSegment } from "@/lib/navigation"
 import { WORKSPACE_ROLE_LABEL, isPlatformAdmin, platformRoleLabel } from "@/lib/permissions"
 import { useSession } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { AssistantIcon } from "@/components/assistant/assistant-icon"
 import { useAssistant } from "@/components/assistant/assistant-context"
 import { useSettings } from "@/components/layout/settings"
 import { NotificationsDrawer } from "@/components/layout/notifications-drawer"
@@ -57,13 +59,14 @@ const pill =
   "h-8 gap-2 rounded-full border bg-background px-3 text-sm font-normal shadow-none hover:bg-muted"
 
 export function SiteHeader() {
+  const { planName } = useSubscription()
   return (
     <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 md:px-4">
       <SidebarTrigger aria-label="Toggle sidebar" />
-      <Separator orientation="vertical" className="mr-1 h-5" />
+      <Separator orientation="vertical" className="mr-1 h-5 data-vertical:self-center" />
       <HeaderBreadcrumb />
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         <Button
           variant="outline"
           className={cn(pill, "hidden lg:inline-flex")}
@@ -79,8 +82,8 @@ export function SiteHeader() {
           nativeButton={false}
           render={<Link href={ROUTES.billing} />}
         >
-          <CircleAlert className="size-4 text-amber-600 dark:text-amber-400" />
-          <span className="text-amber-700 dark:text-amber-400">Demo plan</span>
+          <BadgeCheck className="size-4 text-muted-foreground" />
+          <span>{planName} plan</span>
           <span className="text-muted-foreground" aria-hidden="true">
             ·
           </span>
@@ -95,19 +98,20 @@ export function SiteHeader() {
 }
 
 function AssistantButton() {
+  const t = useT()
   const { open, setOpen } = useAssistant()
   return (
     <Button
       variant="ghost"
       size="icon-sm"
       className="rounded-full aria-expanded:bg-blue-100 dark:aria-expanded:bg-blue-950"
-      aria-label="AI Assistant"
-      title="AI Assistant"
+      aria-label={t("assistant.title")}
+      title={t("assistant.title")}
       aria-expanded={open}
       aria-controls="assistant-panel"
       onClick={() => setOpen(!open)}
     >
-      <Sparkles className="size-4 text-blue-600 dark:text-blue-400" />
+      <AssistantIcon className="size-4.5 text-blue-600 dark:text-blue-400" />
     </Button>
   )
 }
@@ -135,14 +139,12 @@ export function HeaderUserMenu({ portal = "workspace" }: { portal?: "workspace" 
   const theme = prefs.appearance.theme
   const currentLocale = prefs.region.locale
   const shownName = user.displayName || user.name
-  const mock = apiMode() === "mock"
 
   const changeLocale = async (next: Locale) => {
     try {
       await update({ region: { locale: next } })
-      toast.success(`${t("header.language")}: ${LANGUAGES.find((l) => l.value === next)?.label}`)
     } catch (error) {
-      toast.error(errorMessageOf(error))
+      showProblem(errorMessageOf(error))
     }
   }
 
@@ -236,16 +238,6 @@ export function HeaderUserMenu({ portal = "workspace" }: { portal?: "workspace" 
           <DropdownMenuItem render={<Link href={`${ROUTES.help}?section=support`} />}>
             Contact support
           </DropdownMenuItem>
-          <DropdownMenuItem disabled className="data-disabled:opacity-100">
-            Status: {mock ? "Demo data" : "Live API"}
-            <span
-              className={cn(
-                "ml-auto size-2 rounded-full",
-                mock ? "bg-amber-500" : "bg-emerald-500"
-              )}
-              aria-hidden="true"
-            />
-          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void logout()}>{t("header.signOut")}</DropdownMenuItem>
@@ -302,7 +294,7 @@ function HeaderBreadcrumbInner() {
   })
 
   return (
-    <Breadcrumb>
+    <Breadcrumb className="min-w-0 flex-1">
       <BreadcrumbList className="flex-nowrap">
         {segments.map((segment, index) => (
           <React.Fragment key={`${segment.label}-${index}`}>
@@ -311,9 +303,9 @@ function HeaderBreadcrumbInner() {
             ) : null}
             <BreadcrumbItem
               className={
-                index === 0 && segments.length > 1
-                  ? "hidden sm:block"
-                  : undefined
+                index < segments.length - 1
+                  ? "hidden shrink-0 sm:block"
+                  : "min-w-0"
               }
             >
               {segment.href && index < segments.length - 1 ? (
@@ -338,7 +330,7 @@ function HeaderBreadcrumbInner() {
 
 function cnMax(segment: BreadcrumbSegment): string {
   return segment.truncate
-    ? "max-w-[160px] truncate sm:max-w-[220px]"
-    : "whitespace-nowrap"
+    ? "block max-w-55 truncate"
+    : "block truncate"
 }
 

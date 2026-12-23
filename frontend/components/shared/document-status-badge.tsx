@@ -1,5 +1,7 @@
+"use client";
+
 import type { OcrStatus } from "@/lib/types";
-import { OCR_STATUS_LABEL } from "@/lib/formatters";
+import { useT } from "@/lib/preferences";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
@@ -20,8 +22,8 @@ const TONE: Record<OcrStatus, string> = {
   not_processed: "border-transparent bg-muted text-muted-foreground",
   queued: "border-transparent bg-blue-500/15 text-blue-700 dark:text-blue-300",
   processing: "border-transparent bg-blue-500/15 text-blue-700 dark:text-blue-300",
-  needs_review: "border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  completed: "border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  needs_review: "border-transparent bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  completed: "border-transparent bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
   failed: "border-transparent bg-red-500/15 text-red-700 dark:text-red-300",
 };
 
@@ -41,10 +43,11 @@ export function DocumentStatusBadge({
   status: OcrStatus;
   className?: string;
 }) {
+  const t = useT();
   return (
     <Badge variant="outline" className={cn("gap-1 font-normal", TONE[status], className)}>
       {ICON[status]}
-      {OCR_STATUS_LABEL[status]}
+      {t(`status.${status}`)}
     </Badge>
   );
 }

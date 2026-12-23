@@ -7,7 +7,7 @@ import { isGuestPath, routeAfterLogin, sessionRoleOf } from "@/lib/auth-routing"
 import { useSession } from "@/lib/session";
 
 /**
- * Auth layout: compact card centred on a muted page.
+ * Auth layout: card centred on pale glass panes (.auth-bg in globals.css).
  *
  * Also the single place that moves a signed-in user on from login/sign-up,
  * to `?next=` when their role may open it, otherwise to their role's home.
@@ -24,8 +24,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   }, [session, pathname, router]);
 
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center bg-muted p-4">
-      <div className="w-full max-w-sm md:max-w-3xl">{children}</div>
+    <main className="flex min-h-svh flex-col items-center justify-center auth-bg p-4">
+      <div className="w-full max-w-md md:max-w-4xl">{children}</div>
     </main>
   );
 }

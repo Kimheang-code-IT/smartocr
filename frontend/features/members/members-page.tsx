@@ -2,7 +2,6 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { toast } from "sonner"
 import {
   Ellipsis,
   ListFilter,
@@ -13,6 +12,7 @@ import {
   UserRoundX,
 } from "lucide-react"
 
+import { showProblem } from "@/lib/problem"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -53,6 +53,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { AppPageLayout } from "@/components/shared/app-page-layout"
+import { RUNTIME } from "@/lib/config/runtime"
 import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
 import { ROUTES } from "@/lib/config/env"
@@ -76,7 +77,8 @@ import { isEmail } from "@/lib/validation"
 import type { User, UserRole } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { LogSearch, LogTable, type LogColumn } from "@/features/logs/log-table"
-import { describe, RULES_KEY, SEED_RULES, type Rule } from "@/features/rules/rules-page"
+import { describe } from "@/features/rules/rules-page"
+import { useRules } from "@/hooks/use-rules"
 
 /**
  * Members: who is in this workspace, their role, and a quick way to invite
@@ -146,12 +148,11 @@ export function MembersPage() {
         a.name.localeCompare(b.name)
     )
 
-  const run = async (action: () => Promise<unknown>, success: string) => {
+  const run = async (action: () => Promise<unknown>) => {
     try {
       await action()
-      toast.success(success)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong.")
+      showProblem(error instanceof Error ? error.message : "Something went wrong.")
     }
   }
 
@@ -167,6 +168,7 @@ export function MembersPage() {
     {
       id: "name",
       header: "Name",
+      className: "w-full max-w-0",
       required: true,
       cell: (user) => (
         <div className={cn("flex min-w-0 items-center gap-3", user.disabled && "opacity-60")}>
@@ -191,14 +193,16 @@ export function MembersPage() {
     {
       id: "status",
       header: "Last active",
-      className: "w-40",
+      className: "hidden w-40 sm:table-cell",
       cell: (user) =>
         user.disabled ? (
           <span className="text-red-600 dark:text-red-400">Disabled</span>
+        ) : user.id === session?.user.id ? (
+          <span className="text-muted-foreground">Now</span>
         ) : user.lastLoginAt ? (
           <span className="text-muted-foreground">{formatRelative(user.lastLoginAt)}</span>
         ) : (
-          <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">
+          <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-400">
             Invited
           </span>
         ),
@@ -214,8 +218,7 @@ export function MembersPage() {
             onValueChange={(value) => {
               if (!value || value === user.role) return
               void run(
-                () => getApi().admin.updateRole(user.id, value as UserRole),
-                `${user.email} is now ${ROLE_INFO[value as UserRole].label.toLowerCase()}`
+                () => getApi().admin.updateRole(user.id, value as UserRole)
               )
             }}
           >
@@ -275,8 +278,7 @@ export function MembersPage() {
                 title={denial(user, statusAction(user)) ?? undefined}
                 onClick={() =>
                   void run(
-                    () => getApi().admin.setDisabled(user.id, !user.disabled),
-                    `${user.email} ${user.disabled ? "can sign in again" : "can no longer sign in"}`
+                    () => getApi().admin.setDisabled(user.id, !user.disabled)
                   )
                 }
               >
@@ -411,7 +413,7 @@ export function MembersPage() {
                 const target = removeTarget
                 setRemoveTarget(null)
                 if (target) {
-                  void run(() => getApi().admin.removeUser(target.id), `${target.email} was removed`)
+                  void run(() => getApi().admin.removeUser(target.id))
                 }
               }}
             >
@@ -460,8 +462,6 @@ function InviteDialog({
       }
     }
     setPending(false)
-    const added = list.length - failed.length
-    if (added) toast.success(`Added ${added} ${added === 1 ? "person" : "people"} as ${ROLE_INFO[role].label.toLowerCase()}`)
     if (failed.length) {
       setEmails(failed.join(", "))
       setError(`Couldn't invite: ${failed.join(", ")}`)
@@ -477,8 +477,10 @@ function InviteDialog({
           <DialogHeader>
             <DialogTitle>Invite people</DialogTitle>
             <DialogDescription>
-              Add people to this workspace. Demo only: no email is sent, the account is created
-              right away.
+              Add people by email.
+              {RUNTIME.mode === "mock"
+                ? " We don't send an invitation yet, so tell them they can sign in with that address."
+                : null}
             </DialogDescription>
           </DialogHeader>
 
@@ -542,7 +544,7 @@ function InviteDialog({
 // ── Rules rail ─────────────────────────────────────────────────────────────
 
 function RulesRail() {
-  const [rules] = useWorkspaceState<Rule[]>(RULES_KEY, SEED_RULES)
+  const [rules] = useRules()
   const [settings] = useWorkspaceState<ModelSettings>(SETTINGS_KEY, DEFAULT_SETTINGS)
   const [enabled] = useWorkspaceState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
   const enabledCount = settings.demoModels
@@ -602,10 +604,6 @@ function RulesRail() {
           ) : null}
         </ul>
       ) : null}
-
-      <p className="mt-6 text-xs text-muted-foreground">
-        Demo only — rules are saved in this browser and not enforced yet.
-      </p>
     </aside>
   )
 }

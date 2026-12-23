@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
 import { Ellipsis, PencilLine, Plus, Trash2 } from "lucide-react";
 
 import { DraftBadge } from "@/components/admin/admin-ui";
@@ -42,7 +41,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useStoredState } from "@/hooks/use-stored-state";
+import { useSharedState } from "@/hooks/use-shared-state";
 import { PLANS_KEY, SEED_PLANS, type PlanDraft } from "@/lib/plans";
 
 /**
@@ -52,10 +51,10 @@ import { PLANS_KEY, SEED_PLANS, type PlanDraft } from "@/lib/plans";
  */
 
 const money = (value: number | null) =>
-  value === null ? "Not decided" : value === 0 ? "Free" : `$${value.toFixed(2)} / mo`;
+  value === null ? "Not set" : value === 0 ? "Free" : `$${value.toFixed(2)} / mo`;
 
 export function AdminPlansPage() {
-  const [plans, setPlans] = useStoredState<PlanDraft[]>(PLANS_KEY, SEED_PLANS);
+  const [plans, setPlans] = useSharedState<PlanDraft[]>(PLANS_KEY, SEED_PLANS);
   const [search, setSearch] = React.useState("");
   const [editing, setEditing] = React.useState<PlanDraft | "new" | null>(null);
   const [deleting, setDeleting] = React.useState<PlanDraft | null>(null);
@@ -155,7 +154,6 @@ export function AdminPlansPage() {
         onSave={(plan) => {
           const exists = plans.some((p) => p.id === plan.id);
           setPlans(exists ? plans.map((p) => (p.id === plan.id ? plan : p)) : [...plans, plan]);
-          toast.success(exists ? `Saved “${plan.name}” (draft)` : `Created “${plan.name}” (draft)`);
           setEditing(null);
         }}
       />
@@ -173,7 +171,6 @@ export function AdminPlansPage() {
               onClick={() => {
                 if (!deleting) return;
                 setPlans(plans.filter((p) => p.id !== deleting.id));
-                toast.success(`Deleted “${deleting.name}”`);
                 setDeleting(null);
               }}
             >
@@ -273,7 +270,7 @@ function PlanDialog({
           <div className="grid gap-4 sm:grid-cols-3">
             <Field data-invalid={touched && !!errors.price}>
               <FieldLabel htmlFor="plan-price">Price (USD / mo)</FieldLabel>
-              <Input id="plan-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.currentTarget.value)} placeholder="Not decided" />
+              <Input id="plan-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.currentTarget.value)} placeholder="Not set" />
               {touched && errors.price ? <FieldError>{errors.price}</FieldError> : null}
             </Field>
             <Field data-invalid={touched && !!errors.pages}>

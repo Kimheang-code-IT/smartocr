@@ -14,7 +14,7 @@ export const SITE_URL = "https://smartocr.smemini.online"
 
 export const SITE_DESCRIPTION =
   "Upload scanned PDFs and images, extract the text with OCR, and organize the results in one workspace. For Khmer and English documents." +
-  (RUNTIME.demoAuth ? " Preview with sample data." : "")
+  (RUNTIME.demoAuth ? " Preview release." : "")
 
 /** Pages search engines may index (also the sitemap). */
 export const INDEXED_ROUTES = [ROUTES.login, ROUTES.signup] as const

@@ -62,6 +62,7 @@ test("appearance and language persist across reload and sign-in, per user", asyn
   // Another user on the same browser keeps their own defaults.
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "ចាកចេញ" }).click();
+  await expect(page).toHaveURL(/\/login/); // sign-out has finished
   await signIn(page, "sokha@smartocr.local");
   await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "false");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");

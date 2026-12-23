@@ -57,6 +57,23 @@ Status: **Proposed**, not approved or implemented. Typed in `frontend/lib/api/ad
 - **Security:** `GET /api/v1/me/security` (verification state, capabilities such as password change and 2FA with `available` + reason, providers, sessions, recent sign-ins), `POST /api/v1/me/password` (reauth; revokes other sessions; the demo answers 501 because no auth provider supports it yet), `DELETE /api/v1/me/sessions/{session_id}` (422 for the current session), `DELETE /api/v1/me/sessions` (reauth; all sessions except the calling one).
 - **Privacy:** `GET /api/v1/me/export` (own data only; no passwords, key secrets or other members' data), `DELETE /api/v1/me/ocr-history` and `DELETE /api/v1/me/documents` (reauth; documents the user owns only; audited), `DELETE /api/v1/me` (reauth + typed email; 409 for the last workspace owner or last super admin; revokes sessions; audited). Legal, billing and security records are retained.
 
+## Workspace content API — Proposed (2026-12-24)
+Status: **Proposed**, not approved or implemented. The frontend client is written against it (`frontend/lib/api/adapters/http-adapter.ts`), with no backend to verify it yet. Methods, roles, rules and error codes are in `ADMIN_ENDPOINTS`.
+
+- **Workspace:** the backend takes the open workspace from the session, never from the request. `PUT /auth/session/workspace` changes it.
+- **Documents:** `/documents` (list, multipart upload; Proposed: PDF, images, Office, text, JSON, audio and video, with the content checked on the server; `415` otherwise), `/documents/{id}` (read, rename), `/documents/search`, `/documents/{id}/copy`, `/documents/{id}/extraction`, `/documents/move`, `/trash`, `/restore`, `/delete-forever`; `/folders`, `/folders/{id}/path`.
+- **OCR:** `/documents/{id}/ocr-jobs` (start, list; PDF, PNG and JPEG only, `415` otherwise), `/ocr/jobs`, `/ocr/jobs/{id}`, `/ocr/jobs/{id}/result`, `/ocr/jobs/{id}/retry`.
+- **Assistant:** `/assistant/threads`, `/assistant/messages`, and `/run` or `/cancel` on a proposed action. An answer may also carry `blocks` (`documents`, `statuses`, `fields`, `excerpt`, `folder`) and `suggestions`, and `thinking` (`steps`, `duration_ms`: what was checked, in plain words); closing the request cancels the question; `PUT /assistant/messages/{id}/rating` stores `up`, `down` or `null`.
+- **Workspace administration:** `/keys`, `/members`, `/roles`, `/audit-logs`, `/invoices`, `/workspaces`.
+- **Password reset:** `POST /auth/password-reset` emails a single-use code (15 minutes) and answers the same whether or not the account exists; `POST /auth/password-reset/confirm` takes the code and the new password, allows 5 wrong tries and ends all sessions. Both are rate limited.
+- **Plan:** `GET /subscription` returns the open workspace's plan, status and limits. The admin lists `/admin/subscriptions`, `/admin/payments` and `/admin/invoices` carry the workspace name, so the screens need no second request.
+- **Subscribe (owners only):** `POST /subscription/checkout` takes the plan, the cycle and the payment method, and returns the provider's hosted page. The price comes from the stored plan, and the plan starts when the provider confirms the payment. Yearly is 12 times the monthly price until the team decides on a discount.
+- **Payment methods (owners only):** `/payment-methods` (list, add), `/payment-methods/{id}` (make default, delete). Adding returns the payment provider's hosted page, so card and account details never reach our API; only a label such as "Visa ending 4242" is stored. The provider and the accepted types (card, KHQR, bank transfer, PayPal) are not decided yet.
+- **Reports:** `/reports`, `/reports/dashboard`, `/usage`, `/usage/events`, `/activity`.
+- **Settings:** `/workspace-settings/{name}` and `/platform-settings/{name}` hold one JSON value each. `PUT` sends the version last read and gets `409` if it changed since.
+
+Field names on a document (`extracted_fields`, `corrected_fields`) are data and are passed through unchanged.
+
 ## API/service separation
 Kimheang controls routers and security dependencies; Vongvechika controls database/services/workers. Validate both boundaries and avoid returning raw ORM entities or private object URLs.
 

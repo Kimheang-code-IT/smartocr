@@ -19,15 +19,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import { formatBytes, formatDate } from "@/lib/formatters";
 import type { PlatformWorkspace } from "@/lib/types";
 
 /** /admin/workspaces — workspaces with their owners and usage. */
 export function AdminWorkspacesPage() {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const query = useMockQuery(() => getApi().platform.listWorkspaces(), [version, refreshKey]);
+  const query = useMockQuery(() => getApi().platform.listWorkspaces(), [version]);
   const [search, setSearch] = React.useState("");
   const [openId, setOpenId] = React.useState<string | null>(null);
 
@@ -84,7 +83,7 @@ export function AdminWorkspacesPage() {
           actions={
             <>
               <LogSearch value={search} onChange={setSearch} placeholder="Search workspace or owner" />
-              <RefreshButton label="Refresh workspaces" spinning={query.loading} onClick={() => setRefreshKey((k) => k + 1)} />
+              <RefreshButton label="Refresh workspaces" spinning={query.loading} onClick={refreshQueries} />
             </>
           }
         />
@@ -95,7 +94,7 @@ export function AdminWorkspacesPage() {
           rowLabel={(w) => w.name}
           loading={query.loading && !query.data}
           error={query.error}
-          onRetry={() => setRefreshKey((k) => k + 1)}
+          onRetry={refreshQueries}
           density="compact"
           onRowClick={(w) => setOpenId(w.id)}
           emptyTitle={search ? "No matching workspaces" : "No workspaces"}

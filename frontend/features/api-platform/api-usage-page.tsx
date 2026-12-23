@@ -2,15 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { Table2, Upload } from "lucide-react";
 
+import { showProblem } from "@/lib/problem";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
 import { ROUTES, UPLOAD_LIMITS } from "@/lib/config/env";
+import { useSubscription } from "@/hooks/use-subscription";
 import type { Document, OcrJob, UsageEvent } from "@/lib/types";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
@@ -33,8 +34,8 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Proposed demo allowances — shown for UX only, not enforced anywhere. */
-const ALLOWANCE = { jobsPerDay: 50, pagesPerMonth: 1_000 } as const;
+/** Proposed allowance — shown for UX only, not enforced anywhere. */
+const JOBS_PER_DAY = 50;
 
 type Metric = "jobs" | "pages" | "requests";
 const METRICS: { id: Metric; label: string; unit: string }[] = [
@@ -66,6 +67,7 @@ function startOfUtcMonth(ms: number, offset = 0) {
 }
 
 export function ApiUsagePage() {
+  const { planName, pagesPerMonth } = useSubscription();
   const version = useDataVersion();
   // Frozen "now" for this visit so render stays pure.
   const [now] = React.useState(() => Date.now());
@@ -117,7 +119,7 @@ export function ApiUsagePage() {
       title: "Daily OCR jobs",
       hint: `Resets in ${untilText(dayStart + DAY_MS - now)}`,
       used: jobsToday,
-      limit: ALLOWANCE.jobsPerDay,
+      limit: JOBS_PER_DAY,
       reached: `Daily job limit reached. Resets in ${untilText(dayStart + DAY_MS - now)}.`,
     },
     {
@@ -125,7 +127,7 @@ export function ApiUsagePage() {
       title: "Monthly pages",
       hint: `Resets in ${untilText(nextMonth - now)}`,
       used: pagesThisMonth,
-      limit: ALLOWANCE.pagesPerMonth,
+      limit: pagesPerMonth,
       reached: `Monthly page limit reached. Resets in ${untilText(nextMonth - now)}.`,
     },
     {
@@ -158,9 +160,8 @@ export function ApiUsagePage() {
   const toggleAutoOcr = async (checked: boolean) => {
     try {
       await updatePrefs({ documents: { ocrAutoRunOnUpload: checked } });
-      toast.success(checked ? "OCR will run on upload." : "OCR on upload turned off.");
     } catch {
-      toast.error("Couldn't save the setting. Try again.");
+      showProblem("Couldn't save the setting. Try again.");
     }
   };
 
@@ -192,7 +193,7 @@ export function ApiUsagePage() {
           >
             <div className="flex items-center justify-between gap-3 px-5 pt-4">
               <h2 id="allowance-title" className="text-sm font-medium">
-                Demo plan <span className="font-normal text-muted-foreground">· Proposed limits</span>
+                {planName} plan <span className="font-normal text-muted-foreground">· Limits</span>
               </h2>
               <Button
                 variant="outline"
@@ -569,7 +570,7 @@ function ActivityChart({
             </div>
             <div className="mt-2 flex pl-10 text-xs text-muted-foreground">
               {buckets.map((b, i) => (
-                <span key={b.key} className="min-w-0 flex-1 truncate text-center">
+                <span key={b.key} className="flex min-w-0 flex-1 justify-center whitespace-nowrap">
                   {i % labelEvery === 0 ? b.label : ""}
                 </span>
               ))}
@@ -617,13 +618,13 @@ const REQUEST_COLUMNS: LogColumn<UsageEvent>[] = [
     id: "latency",
     header: "Latency",
     align: "right",
-    className: "w-28 whitespace-nowrap tabular-nums",
+    className: "hidden w-28 whitespace-nowrap tabular-nums sm:table-cell",
     cell: (e) => `${e.latencyMs} ms`,
   },
   {
     id: "key",
     header: "API key",
-    className: "w-40",
+    className: "hidden w-40 md:table-cell",
     cell: (e) => (
       <span className="block truncate font-mono text-xs text-muted-foreground">{e.apiKeyId}</span>
     ),

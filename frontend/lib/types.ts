@@ -193,6 +193,20 @@ export type OcrJob = {
   options?: OcrJobOptions;
 };
 
+/** What one finished OCR job read. Empty text = that view isn't available. */
+export type OcrResult = {
+  text: string;
+  markdown: string;
+  /** Extracted fields as formatted JSON. */
+  json: string;
+  /** Markdown pipe tables. */
+  tables: string;
+  /** Engine output before clean-up. */
+  raw: string;
+  pageCount: number | null;
+  durationMs: number;
+};
+
 export type OcrJobOptions = {
   language: "auto" | "km" | "en";
   autoDetectLanguage: boolean;
@@ -293,7 +307,22 @@ export type ChatMessage = {
   mock: boolean;
   /** Something the assistant offers to do; runs only after the user confirms. */
   action?: AssistantAction;
+  /** What the answer found, shown as cards under the text. */
+  blocks?: AssistantBlock[];
+  /** What was checked before answering, and how long it took. */
+  thinking?: { steps: string[]; durationMs: number };
+  /** Questions to ask next. */
+  suggestions?: string[];
+  /** The user's own rating of the answer. */
+  rating?: "up" | "down" | null;
 };
+
+export type AssistantBlock =
+  | { type: "documents"; documents: { id: Id; name: string; mimeType: string; status: OcrStatus }[] }
+  | { type: "statuses"; statuses: { status: OcrStatus; count: number }[] }
+  | { type: "fields"; fields: { label: string; value: string }[] }
+  | { type: "excerpt"; text: string }
+  | { type: "folder"; id: Id; name: string };
 
 export type AssistantAction = {
   type: "create_folder" | "rename_document" | "run_ocr" | "retry_ocr";
@@ -476,6 +505,8 @@ export type PlatformSystemStatus = {
   recentFailures: { jobId: Id; documentName: string; at: string; error: string }[];
   apiErrors: number;
   apiRequests: number;
+  /** Health of each service, when the API reports it. */
+  services?: { key: string; status: "operational" | "degraded" | "down" | "unknown"; detail: string | null }[];
 };
 
 export type MockApiErrorCode =
@@ -514,6 +545,8 @@ export type UploadInput = {
   parentId: Id | null;
   source: FileSource;
   previewFixtureUrl?: string;
+  /** The file itself, sent to the API. */
+  file?: File;
   /** In-memory object URL for files selected in the browser (lost on refresh). */
   objectUrl?: string;
 };

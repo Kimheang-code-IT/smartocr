@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import { UPLOAD_LIMITS } from "@/lib/config/env";
 import { downloadTextFile, formatBytes, toCsv } from "@/lib/formatters";
 import type { PlatformUserUsage } from "@/lib/types";
@@ -43,9 +43,8 @@ type SortKey = "name" | "documents" | "storageBytes" | "ocrJobs" | "pages";
 /** /admin/usage — OCR, storage and API usage. */
 export function AdminUsagePage() {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
   const [days, setDays] = React.useState("30");
-  const query = useMockQuery(() => getApi().platform.getUsage(Number(days)), [version, refreshKey, days]);
+  const query = useMockQuery(() => getApi().platform.getUsage(Number(days)), [version, days]);
   const [search, setSearch] = React.useState("");
   const [sort, setSort] = React.useState<SortState>({ id: "pages", direction: "desc" });
   const data = query.data;
@@ -67,7 +66,7 @@ export function AdminUsagePage() {
       sortable: true,
       cell: (u) => <StackedCell primary={u.name} secondary={u.email} />,
     },
-    { id: "documents", header: "Documents", sortable: true, align: "right", className: "w-28", cell: (u) => u.documents },
+    { id: "documents", header: "Documents", sortable: true, align: "right", className: "hidden w-28 sm:table-cell", cell: (u) => u.documents },
     {
       id: "storageBytes",
       header: "Storage",
@@ -117,7 +116,7 @@ export function AdminUsagePage() {
                   ))}
                 </SelectContent>
               </Select>
-              <RefreshButton label="Refresh usage" spinning={query.loading} onClick={() => setRefreshKey((k) => k + 1)} />
+              <RefreshButton label="Refresh usage" spinning={query.loading} onClick={refreshQueries} />
             </>
           }
         />
@@ -160,7 +159,7 @@ export function AdminUsagePage() {
             rowLabel={(u) => u.email}
             loading={query.loading && !data}
             error={query.error}
-            onRetry={() => setRefreshKey((k) => k + 1)}
+            onRetry={refreshQueries}
             density="compact"
             sort={sort}
             onSortChange={setSort}

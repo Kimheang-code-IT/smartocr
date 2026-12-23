@@ -2,7 +2,6 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { toast } from "sonner"
 import { Check, ChevronRight, Download } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -17,52 +16,91 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { PaymentMethods } from "@/features/billing/payment-methods"
 import { AppPageLayout } from "@/components/shared/app-page-layout"
+import { ListTable, StackedCell, type ListColumn } from "@/components/shared/list-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import {
-  BILLING_PLAN,
   COMPANY_KEY,
   DEFAULT_COMPANY,
   SPEND_LIMIT_KEY,
   formatInvoiceDate,
   formatMoney,
-  sampleInvoices,
+  INVOICE_STATUS_LABEL as STATUS_LABEL,
   type CompanyDetails,
   type Invoice,
   type InvoiceStatus,
+  type Subscription,
   type SpendLimit,
 } from "@/lib/billing"
+import { useSubscription } from "@/hooks/use-subscription"
 import { ROUTES } from "@/lib/config/env"
 import { downloadTextFile } from "@/lib/formatters"
+import { getApi, useMockQuery } from "@/lib/api/api-client"
 import { useSession } from "@/lib/session"
 
 /**
  * /billing — plan, balance and invoices on one page.
- * No payment provider is connected: nothing can be charged, credits can't be
- * bought and the invoices are SAMPLE "no charge" rows. Company details and
- * the spend limit are saved in this browser.
+ * No payment provider is connected, so credits can't be bought. Company
+ * details and the spend limit are saved per workspace.
  */
-
-const STATUS_LABEL: Record<InvoiceStatus, string> = {
-  paid: "Paid",
-  no_charge: "No charge",
-  refunded: "Refunded",
-  open: "Due",
-}
 
 export function BillingPage() {
   const { session } = useSession()
+  const { subscription, planName } = useSubscription()
+  const price = subscription?.amountCents ?? 0
   const canManage = session?.user.role === "owner"
   const [company, setCompany] = useWorkspaceState<CompanyDetails>(COMPANY_KEY, DEFAULT_COMPANY)
   const [spendLimit, setSpendLimit] = useWorkspaceState<SpendLimit>(SPEND_LIMIT_KEY, null)
-  // Frozen "now" so the months don't change between renders.
-  const [invoices] = React.useState(() => sampleInvoices())
+  const invoicesQuery = useMockQuery(() => getApi().billing.listInvoices(), [])
+  const invoices = invoicesQuery.data ?? []
   const [invoice, setInvoice] = React.useState<Invoice | null>(null)
   const [companyOpen, setCompanyOpen] = React.useState(false)
   const [limitOpen, setLimitOpen] = React.useState(false)
   const [dialogKey, setDialogKey] = React.useState(0)
+
+  const columns: ListColumn<Invoice>[] = [
+    {
+      id: "date",
+      header: "Date",
+      cell: (item) => (
+        <StackedCell
+          primary={<span className="font-medium">{formatInvoiceDate(item.date)}</span>}
+          secondary={item.name}
+        />
+      ),
+    },
+    {
+      id: "number",
+      header: "Invoice",
+      className: "hidden md:table-cell",
+      cell: (item) => <span className="text-muted-foreground">{item.number}</span>,
+    },
+    { id: "status", header: "Status", cell: (item) => <InvoiceStatusBadge status={item.status} /> },
+    {
+      id: "total",
+      header: "Total",
+      align: "right",
+      cell: (item) => <span className="tabular-nums">{formatMoney(item.amountCents)}</span>,
+    },
+    {
+      id: "actions",
+      header: "",
+      align: "right",
+      className: "w-12",
+      cell: (item) => (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`View invoice ${item.number}`}
+          onClick={() => setInvoice(item)}
+        >
+          <ChevronRight className="size-4" />
+        </Button>
+      ),
+    },
+  ]
 
   const billTo: CompanyDetails = { ...company, name: company.name || session?.user.name || "" }
 
@@ -76,11 +114,11 @@ export function BillingPage() {
       <div className="w-full">
         <PageHeader title="Billing" />
 
-        <div className="grid gap-10 pt-2 md:grid-cols-2">
+        <div className="grid gap-10 pt-2 md:grid-cols-2 xl:grid-cols-[1fr_1fr_minmax(20rem,1fr)]">
           <Summary
             label="Current plan"
-            value={BILLING_PLAN.price}
-            description="Your workspace is on the free plan."
+            value={price ? `${formatMoney(price)} a month` : "$0"}
+            description={planSummary(planName, subscription)}
           >
             <Button nativeButton={false} render={<Link href={ROUTES.subscription} />}>
               View plans
@@ -114,13 +152,14 @@ export function BillingPage() {
                 disabled={!canManage}
                 onClick={() => {
                   setSpendLimit(null)
-                  toast.success("Spend limit removed")
                 }}
               >
                 Remove
               </Button>
             ) : null}
           </Summary>
+
+          <PaymentMethods canManage={canManage} renews={price > 0} />
         </div>
 
         <section className="pt-12" aria-labelledby="billing-invoices">
@@ -137,46 +176,26 @@ export function BillingPage() {
               Edit company details
             </Button>
           </div>
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="pl-0">Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead className="w-10 pr-0 sm:w-48">
-                  <span className="sr-only">Invoice</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map((item) => (
-                <TableRow key={item.id} className="hover:bg-transparent">
-                  <TableCell className="py-4 pl-0 whitespace-normal">
-                    <span className="block font-medium">{formatInvoiceDate(item.date)}</span>
-                    <span className="mt-0.5 block text-muted-foreground">{item.name}</span>
-                  </TableCell>
-                  <TableCell>
-                    <InvoiceStatusBadge status={item.status} />
-                  </TableCell>
-                  <TableCell className="text-right">{formatMoney(item.amountCents)}</TableCell>
-                  <TableCell className="pr-0 text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`View invoice ${item.number}`}
-                      onClick={() => setInvoice(item)}
-                    >
-                      <span className="hidden sm:inline">View invoice</span>
-                      <ChevronRight className="size-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <p className="mt-4 text-xs text-muted-foreground">
-            Sample invoices. No payments are processed.
-          </p>
+          <ListTable
+            columns={columns}
+            rows={invoices}
+            rowKey={(item) => item.id}
+            onRowClick={setInvoice}
+            loading={invoicesQuery.loading && !invoicesQuery.data}
+            error={invoicesQuery.error}
+            errorTitle="Couldn't load your invoices"
+            emptyTitle="No invoices yet"
+            emptyDescription={price ? "Your first invoice will show here." : `You're on the ${planName} plan, so nothing is due.`}
+          />
+          {invoices.length > 0 ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {invoices.some((item) => item.status === "open")
+                ? "An invoice is due. Contact support if you need help paying it."
+                : price
+                  ? "All invoices are paid."
+                  : `You're on the ${planName} plan, so nothing is due.`}
+            </p>
+          ) : null}
         </section>
       </div>
 
@@ -188,7 +207,6 @@ export function BillingPage() {
         initial={billTo}
         onSave={(next) => {
           setCompany(next)
-          toast.success("Company details saved")
         }}
       />
       <SpendLimitDialog
@@ -198,11 +216,34 @@ export function BillingPage() {
         initialCents={spendLimit?.cents}
         onSave={(cents) => {
           setSpendLimit({ cents })
-          toast.success(`Spend limit set to ${formatMoney(cents)} a month`)
         }}
       />
     </AppPageLayout>
   )
+}
+
+function planSummary(planName: string, subscription?: Subscription): string {
+  const end = subscription?.currentPeriodEnd
+  if (!end) return `Your workspace is on the ${planName} plan.`
+  const date = formatInvoiceDate(end)
+  switch (subscription.status) {
+    case "trialing":
+      return `${planName} trial until ${date}.`
+    case "canceled":
+    case "expired":
+      return `Your ${planName} plan ended on ${date}.`
+    case "past_due":
+      return `${planName} plan. The latest payment failed.`
+    default:
+      return `${planName} plan. Renews on ${date}.`
+  }
+}
+
+function chargeNote(invoice: Invoice): string {
+  if (invoice.status === "no_charge") return "Nothing was charged."
+  if (invoice.status === "open") return "Not paid yet."
+  if (invoice.status === "refunded") return "Paid and refunded."
+  return invoice.method ? `Paid with ${invoice.method}.` : "Paid."
 }
 
 function Summary({
@@ -260,14 +301,18 @@ function InvoiceDialog({
 
   const download = () => {
     if (!invoice) return
+    if (invoice.pdfUrl) {
+      window.open(invoice.pdfUrl, "_blank", "noopener,noreferrer")
+      return
+    }
     downloadTextFile(
       `${invoice.number}.txt`,
       [
-        "SmartOCR — Invoice (demo, sample data)",
+        "SmartOCR — Invoice",
         "",
         ...details.map(([label, value]) => `${`${label}:`.padEnd(11)}${value}`),
         "",
-        "No payment was processed. This is a demo document, not a tax invoice.",
+        `${chargeNote(invoice)} This is not a tax invoice.`,
       ].join("\n")
     )
   }
@@ -277,7 +322,7 @@ function InvoiceDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invoice {invoice?.number}</DialogTitle>
-          <DialogDescription>Sample invoice. No payment was processed.</DialogDescription>
+          <DialogDescription>{invoice ? chargeNote(invoice) : null}</DialogDescription>
         </DialogHeader>
         <dl className="divide-y text-sm">
           {details.map(([label, value]) => (
@@ -340,7 +385,7 @@ function CompanyDialog({
         >
           <DialogHeader>
             <DialogTitle>Company details</DialogTitle>
-            <DialogDescription>Shown on your invoices. Saved in this browser (demo).</DialogDescription>
+            <DialogDescription>Shown on your invoices.</DialogDescription>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="company-name">Company name</FieldLabel>
@@ -425,7 +470,7 @@ function SpendLimitDialog({
             {error ? (
               <FieldError>{error}</FieldError>
             ) : (
-              <FieldDescription>Demo only — saved in this browser, not enforced.</FieldDescription>
+              <FieldDescription>Applies to paid usage. The free plan has no charges.</FieldDescription>
             )}
           </Field>
           <DialogFooter>

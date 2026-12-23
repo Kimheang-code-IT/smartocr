@@ -1,8 +1,9 @@
 "use client"
 
+import { useCopy } from "@/hooks/use-copy"
+import { ModelLogo } from "@/components/shared/model-logo"
 import * as React from "react"
-import { toast } from "sonner"
-import {
+import { Check,
   Braces,
   Copy,
   Ellipsis,
@@ -38,6 +39,9 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
+import Link from "next/link"
+import { ROUTES } from "@/lib/config/env"
+import { RUNTIME } from "@/lib/config/runtime"
 import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import {
   CATALOG,
@@ -75,7 +79,7 @@ const CAPABILITY_META: Record<Capability, { icon: typeof Scan; label: string }> 
 }
 
 const PRICE: Record<ModelRow["hosting"], { primary: string; secondary: string }> = {
-  workspace: { primary: "Not published", secondary: "Proposed" },
+  workspace: { primary: "Included", secondary: "In your plan's pages" },
   "self-hosted": { primary: "Free · open weights", secondary: "GPU hosting not included" },
   cloud: { primary: "Provider pricing", secondary: "Billed by provider" },
 }
@@ -87,10 +91,11 @@ const STATUS: Record<ModelStatus, { label: string; dot: string }> = {
   comparison: { label: "Comparison", dot: "bg-amber-500" },
 }
 
-const MOCK_BASE_URL = "https://smartocr.local/api/v1"
+const API_URL = `${RUNTIME.apiBaseUrl ?? "https://api.smartocr.example"}/api/v1`
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ModelsPage() {
+  const { copied, copy } = useCopy()
   const [settings, setSettings] = useWorkspaceState<ModelSettings>(
     SETTINGS_KEY,
     DEFAULT_SETTINGS
@@ -120,7 +125,6 @@ export default function ModelsPage() {
   const resetSettings = () => {
     setSettings(DEFAULT_SETTINGS)
     setEnabled(DEFAULT_ENABLED)
-    toast.info("Model settings reset to defaults (mock).")
   }
 
   return (
@@ -213,12 +217,12 @@ export default function ModelsPage() {
               <thead className="sticky top-0 z-10 bg-muted">
                 <tr className="text-left whitespace-nowrap text-muted-foreground">
                   <th className="h-11 px-4 pl-5 font-normal">Model</th>
-                  <th className="h-11 w-32 px-4 font-normal">Capabilities</th>
-                  <th className="h-11 w-48 px-4 font-normal 2xl:w-56">Price</th>
-                  <th className="hidden h-11 w-36 px-4 font-normal sm:table-cell">
+                  <th className="hidden h-11 w-36 px-4 font-normal md:table-cell">Capabilities</th>
+                  <th className="hidden h-11 w-44 px-4 font-normal sm:table-cell 2xl:w-56">Price</th>
+                  <th className="hidden h-11 w-36 px-4 font-normal 2xl:table-cell">
                     Type
                   </th>
-                  <th className="hidden h-11 w-32 px-4 font-normal lg:table-cell">
+                  <th className="hidden h-11 w-32 px-4 font-normal 2xl:table-cell">
                     Status
                   </th>
                   <th className="h-11 w-24 px-4 pr-5 text-right font-normal">Enabled</th>
@@ -235,15 +239,7 @@ export default function ModelsPage() {
                   <tr key={model.id} className="transition-colors hover:bg-muted/40">
                     <td className="h-[72px] px-4 py-3 pl-5">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-xs font-semibold text-white",
-                            model.tile.className
-                          )}
-                        >
-                          {model.tile.label}
-                        </span>
+                        <ModelLogo model={model} />
                         <span className="min-w-0">
                           <span className="block truncate" title={`${model.name} · ${model.provider}`}>
                             {model.name}
@@ -254,7 +250,7 @@ export default function ModelsPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="hidden px-4 py-3 md:table-cell">
                       <div className="flex items-center gap-1.5">
                         {shown.map((capability) => {
                           const meta = CAPABILITY_META[capability]
@@ -263,6 +259,7 @@ export default function ModelsPage() {
                             <span
                               key={capability}
                               title={meta.label}
+                              role="img"
                               aria-label={meta.label}
                               className="flex size-6 items-center justify-center rounded-md border bg-muted/50 text-muted-foreground"
                             >
@@ -280,14 +277,14 @@ export default function ModelsPage() {
                         ) : null}
                       </div>
                     </td>
-                    <td className="px-4 py-3" title={`${price.primary} · ${price.secondary}`}>
+                    <td className="hidden px-4 py-3 sm:table-cell" title={`${price.primary} · ${price.secondary}`}>
                       <span className="block truncate">{price.primary}</span>
                       <span className="block truncate text-muted-foreground">{price.secondary}</span>
                     </td>
-                    <td className="hidden truncate px-4 py-3 sm:table-cell" title={model.type}>
+                    <td className="hidden truncate px-4 py-3 2xl:table-cell" title={model.type}>
                       {model.type}
                     </td>
-                    <td className="hidden px-4 py-3 whitespace-nowrap text-muted-foreground lg:table-cell">
+                    <td className="hidden px-4 py-3 whitespace-nowrap text-muted-foreground 2xl:table-cell">
                       <span className="inline-flex items-center gap-2">
                         <span className={cn("size-1.5 rounded-full", status.dot)} />
                         {status.label}
@@ -299,9 +296,6 @@ export default function ModelsPage() {
                         disabled={!settings.demoModels}
                         onCheckedChange={(checked) => {
                           setEnabled({ ...enabled, [model.id]: checked })
-                          toast.success(
-                            `${model.name} ${checked ? "enabled" : "disabled"} for this workspace (mock).`
-                          )
                         }}
                         aria-label={`Enable ${model.name} for this workspace`}
                       />
@@ -335,13 +329,13 @@ export default function ModelsPage() {
                 onCheckedChange={(checked) =>
                   setSettings({ ...settings, demoModels: checked })
                 }
-                aria-label="Toggle demo models"
+                aria-label="Toggle workspace models"
               />
             </SettingRow>
 
             <SettingRow
               title="New models"
-              description="Turn on new SmartOCR models automatically (mock)"
+              description="Turn on new SmartOCR models automatically"
             >
               <Switch
                 checked={settings.autoNew}
@@ -360,6 +354,7 @@ export default function ModelsPage() {
                 Like your own API keys and local models
               </p>
               <Select
+                items={{ allowed: "Allowed", blocked: "Blocked" }}
                 value={settings.external}
                 onValueChange={(value) =>
                   setSettings({
@@ -382,11 +377,13 @@ export default function ModelsPage() {
               <p className="text-sm font-medium">Base URL</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Use this URL for API requests.{" "}
-                <span className="text-foreground">Learn more</span>
+                <Link href={ROUTES.apiDocs} className="text-foreground underline underline-offset-4">
+                  Learn more
+                </Link>
               </p>
               <div className="mt-2 flex items-center gap-1.5">
                 <Input
-                  value={MOCK_BASE_URL}
+                  value={API_URL}
                   readOnly
                   aria-label="Base URL"
                   className="font-mono text-xs"
@@ -396,18 +393,17 @@ export default function ModelsPage() {
                   size="icon"
                   aria-label="Copy base URL"
                   onClick={() => {
-                    void navigator.clipboard
-                      ?.writeText(MOCK_BASE_URL)
-                      .then(() => toast.success("Base URL copied (mock)."))
-                      .catch(() => toast.error("Copy is not available here."))
+                    void copy(API_URL)
                   }}
                 >
-                  <Copy className="size-4" />
+                  {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
                 </Button>
               </div>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                Placeholder endpoint — not a reachable service.
-              </p>
+              {RUNTIME.mode === "mock" ? (
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  Example address. The public API isn&apos;t open yet.
+                </p>
+              ) : null}
             </div>
           </div>
         </aside>

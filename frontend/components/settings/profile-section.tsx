@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { Camera, Mail, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,9 +75,8 @@ function AvatarRow({ profile }: { profile: AccountProfile }) {
       const dataUrl = await resizeAvatar(file);
       await getApi().account.setAvatar(dataUrl);
       await refresh();
-      toast.success("Profile photo updated");
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -89,9 +88,8 @@ function AvatarRow({ profile }: { profile: AccountProfile }) {
     try {
       await getApi().account.removeAvatar();
       await refresh();
-      toast.success("Profile photo removed");
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     } finally {
       setBusy(false);
     }
@@ -170,7 +168,6 @@ function ProfileForm({ profile, dirtyRef }: { profile: AccountProfile; dirtyRef:
       setDraft(toFields(next));
       setTouched(false);
       await refresh();
-      toast.success(t("profile.saved"));
     } catch (err) {
       setServerError(errorMessageOf(err));
     } finally {
@@ -294,7 +291,6 @@ function EmailRow({ profile }: { profile: AccountProfile }) {
     try {
       await getApi().account.confirmEmailChange(code);
       await refresh();
-      toast.success("Email address changed and verified");
       setDemoCode(null);
       reset();
     } catch (err) {
@@ -309,9 +305,8 @@ function EmailRow({ profile }: { profile: AccountProfile }) {
       await getApi().account.cancelEmailChange();
       setDemoCode(null);
       await refresh();
-      toast.success("Email change cancelled");
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     }
   };
 
@@ -396,16 +391,12 @@ function EmailRow({ profile }: { profile: AccountProfile }) {
               <DialogHeader>
                 <DialogTitle>Verify your new email</DialogTitle>
                 <DialogDescription>
-                  Enter the 6-digit code sent to {profile.pendingEmail ?? "your new address"}. It expires after 15
-                  minutes.
+                  Enter the 6-digit code for {profile.pendingEmail ?? "your new address"}. It expires after 15 minutes.
                 </DialogDescription>
               </DialogHeader>
               {apiMode() === "mock" && demoCode ? (
                 <p className="rounded-md border border-dashed p-2 text-xs text-muted-foreground">
-                  <Badge variant="outline" className="mr-1.5">
-                    {t("common.demo")}
-                  </Badge>
-                  No email is sent in demo mode. Your code is <span className="font-mono text-foreground">{demoCode}</span>.
+                  We can&apos;t send emails yet. Use this code: <span className="font-mono text-foreground">{demoCode}</span>.
                 </p>
               ) : null}
               <div className="flex flex-col gap-1.5">

@@ -17,7 +17,7 @@
 
 **All names above are proposed**; do not copy blindly into an unimplemented app.
 
-The frontend's own variables are implemented (`frontend/lib/config/runtime.ts`): `NEXT_PUBLIC_SMARTOCR_API_MODE`, `NEXT_PUBLIC_SMARTOCR_DEMO` and `NEXT_PUBLIC_SMARTOCR_API_BASE_URL`. For the values on Vercel, see [Deployment](DEPLOYMENT.md#frontend-on-vercel).
+The frontend's own variables are implemented (`frontend/lib/config/runtime.ts`): `NEXT_PUBLIC_SMARTOCR_API_MODE`, `NEXT_PUBLIC_SMARTOCR_DEMO` and `NEXT_PUBLIC_SMARTOCR_API_BASE_URL`. They are listed in `frontend/.env.example`. For the values on Vercel, see [Deployment](DEPLOYMENT.md#frontend-on-vercel).
 
 ## Handling rules
 - Commit `.env.example` with placeholders only, never `.env` or credentials.

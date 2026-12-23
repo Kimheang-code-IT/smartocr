@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { CircleAlert, Info, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessageOf } from "@/lib/api/api-client";
@@ -128,25 +128,22 @@ export function SectionError({ message, onRetry }: { message?: string | null; on
 }
 
 /**
- * Autosave for preference controls: optimistic update, one "Saved" toast
- * (deduplicated), and on failure an error toast while the provider
- * restores the saved value.
+ * Autosave for preference controls: optimistic update, and on failure a message while the
+ * provider restores the saved value.
  */
 export function useSavePreference() {
   const { update } = usePreferences();
-  const t = useT();
   return React.useCallback(
     async (patch: PreferencesPatch) => {
       try {
         await update(patch);
-        toast.success(t("common.saved"), { id: "settings-autosave", duration: 1500 });
         return true;
       } catch (error) {
-        toast.error(errorMessageOf(error), { id: "settings-autosave" });
+        showProblem(errorMessageOf(error));
         return false;
       }
     },
-    [update, t],
+    [update],
   );
 }
 

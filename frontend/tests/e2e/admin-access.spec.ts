@@ -88,16 +88,18 @@ test("a super admin can suspend and reactivate a user", async ({ page }) => {
   await signIn(page, "admin@smartocr.local", "/admin/users");
   await expect(page).toHaveURL(/\/admin\/users$/);
 
+  await page.getByPlaceholder(/search/i).first().fill("sokha@");
   const actions = page.getByRole("button", { name: "Actions for sokha@smartocr.local" });
+  const row = page.getByRole("row").filter({ hasText: "sokha@smartocr.local" });
   await actions.click();
   await page.getByRole("menuitem", { name: /suspend/i }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Suspend" }).click();
-  await expect(page.getByText("sokha@smartocr.local suspended")).toBeVisible();
+  await expect(row).toContainText("Suspended");
 
   await actions.click();
   await page.getByRole("menuitem", { name: /reactivate/i }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Reactivate" }).click();
-  await expect(page.getByText("sokha@smartocr.local reactivated")).toBeVisible();
+  await expect(row).toContainText("Active");
 });
 
 test("an owner can't act on the platform admin from Members", async ({ page }) => {

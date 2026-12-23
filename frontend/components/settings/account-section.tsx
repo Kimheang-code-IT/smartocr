@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { CircleCheck, CircleX, KeyRound, LogOut, Monitor, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +24,6 @@ import {
   SectionSkeleton,
   SettingGroup,
   SettingRow,
-  UnsupportedNote,
 } from "@/components/settings/shared";
 import { errorMessageOf, getApi, useMockQuery } from "@/lib/api/api-client";
 import { formatDateTime } from "@/lib/formatters";
@@ -49,9 +48,8 @@ export function AccountSection({ onOpenSection }: { onOpenSection: (section: "no
     setBusyId(id);
     try {
       await getApi().account.revokeSession(id);
-      toast.success("Device signed out");
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     } finally {
       setBusyId(null);
     }
@@ -60,12 +58,11 @@ export function AccountSection({ onOpenSection }: { onOpenSection: (section: "no
   const revokeOthers = async () => {
     setBusyId("others");
     try {
-      const result = await withReauth("Confirm your password to sign out your other devices.", (token) =>
+      await withReauth("Confirm your password to sign out your other devices.", (token) =>
         getApi().account.revokeOtherSessions(token),
       );
-      if (result) toast.success(result.revoked === 1 ? "Signed out 1 other device" : `Signed out ${result.revoked} other devices`);
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     } finally {
       setBusyId(null);
     }
@@ -203,11 +200,6 @@ export function AccountSection({ onOpenSection }: { onOpenSection: (section: "no
         </SettingRow>
       </SettingGroup>
 
-      <UnsupportedNote>
-        Locations (IP-based) aren&apos;t shown: the demo has no server to see your address. The SmartOCR API adds them when
-        connected.
-      </UnsupportedNote>
-
       <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} withReauth={withReauth} />
       {dialog}
     </div>
@@ -250,7 +242,6 @@ function ChangePasswordDialog({
         return true;
       });
       if (done) {
-        toast.success("Password changed. Other devices were signed out.");
         close();
       }
     } catch (err) {
