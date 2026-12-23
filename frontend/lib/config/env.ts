@@ -25,8 +25,8 @@ export const ROUTES = {
   apiDocs: "/help?section=api-documentation",
   rules: "/rules",
   members: "/members",
+  subscription: "/subscription",
   billing: "/billing",
-  billingInvoices: "/billing/invoices",
   /** Workspace audit log (Logs › Audit) for workspace members. */
   auditLog: "/audit",
   // Platform administration portal — platform administrators only.

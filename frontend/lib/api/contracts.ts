@@ -37,6 +37,7 @@ import type {
   UsageSummary,
   User,
   UserRole,
+  Workspace,
 } from "@/lib/types";
 
 /**
@@ -90,6 +91,9 @@ export interface AssistantService {
     documentId?: Id | null;
     text: string;
   }): Promise<{ threadId: Id; userMessage: ChatMessage; assistantMessage: ChatMessage }>;
+  /** Runs the action a message proposed; the result is added to the thread. */
+  runAction(messageId: Id): Promise<void>;
+  cancelAction(messageId: Id): Promise<void>;
 }
 
 export interface ApiKeyService {
@@ -106,6 +110,15 @@ export interface AuthService {
   login(input: { email: string; password: string }): Promise<Session>;
   signup(input: { name: string; email: string; password: string }): Promise<Session>;
   logout(): Promise<void>;
+}
+
+export interface WorkspaceService {
+  /** Workspaces the signed-in user belongs to. */
+  list(): Promise<Workspace[]>;
+  /** The creator becomes its owner. Doesn't open it. */
+  create(name: string): Promise<Workspace>;
+  /** Opens a workspace for this user; 404 unless they belong to it. */
+  switchTo(id: Id): Promise<void>;
 }
 
 export interface ReportsService {
@@ -198,6 +211,7 @@ export interface Api {
   assistant: AssistantService;
   keys: ApiKeyService;
   auth: AuthService;
+  workspaces: WorkspaceService;
   reports: ReportsService;
   preferences: PreferencesService;
   account: AccountService;

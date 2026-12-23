@@ -67,13 +67,13 @@ export function SummaryCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {onViewAll ? (
-                <DropdownMenuItem onSelect={onViewAll}>
+                <DropdownMenuItem onClick={onViewAll}>
                   <ExternalLink className="size-4" />
                   View all
                 </DropdownMenuItem>
               ) : null}
               {onRefresh ? (
-                <DropdownMenuItem onSelect={onRefresh}>
+                <DropdownMenuItem onClick={onRefresh}>
                   <RefreshCw className="size-4" />
                   Refresh
                 </DropdownMenuItem>
@@ -138,13 +138,13 @@ export function ChartCard({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {onViewAll ? (
-                  <DropdownMenuItem onSelect={onViewAll}>
+                  <DropdownMenuItem onClick={onViewAll}>
                     <ExternalLink className="size-4" />
                     View all
                   </DropdownMenuItem>
                 ) : null}
                 {onRefresh ? (
-                  <DropdownMenuItem onSelect={onRefresh}>
+                  <DropdownMenuItem onClick={onRefresh}>
                     <RefreshCw className="size-4" />
                     Refresh
                   </DropdownMenuItem>

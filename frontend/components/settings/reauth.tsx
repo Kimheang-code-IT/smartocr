@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/shared/password-input";
 import { Spinner } from "@/components/ui/spinner";
 import { errorCodeOf, errorMessageOf, getApi } from "@/lib/api/api-client";
 import type { ReauthGrant } from "@/lib/types";
@@ -136,9 +136,8 @@ function ReauthDialog({
             <label htmlFor="reauth-password" className="text-sm font-medium">
               Password
             </label>
-            <Input
+            <PasswordInput
               id="reauth-password"
-              type="password"
               autoComplete="current-password"
               autoFocus
               value={password}

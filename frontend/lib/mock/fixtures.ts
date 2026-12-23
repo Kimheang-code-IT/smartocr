@@ -953,7 +953,7 @@ export const SEED_MESSAGES: ChatMessage[] = [
     id: "msg-002",
     threadId: "thread-001",
     role: "assistant",
-    text: "The extracted total on **invoice_mekong-office-supply_2026-10.pdf** is **270.60 USD** (subtotal 246.00 + VAT 24.60).\n\n_Demo assistant — answer derived from mock fixture data, not a live model._",
+    text: "The extracted total on **invoice_mekong-office-supply_2026-10.pdf** is **270.60 USD** (subtotal 246.00 + VAT 24.60).",
     createdAt: "2026-11-18T10:01:00.000Z",
     documentId: "doc-inv-001",
     mock: true,

@@ -53,7 +53,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { AppPageLayout } from "@/components/shared/app-page-layout"
-import { useStoredState } from "@/hooks/use-stored-state"
+import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
 import { ROUTES } from "@/lib/config/env"
 import { formatRelative } from "@/lib/formatters"
@@ -542,9 +542,9 @@ function InviteDialog({
 // ── Rules rail ─────────────────────────────────────────────────────────────
 
 function RulesRail() {
-  const [rules] = useStoredState<Rule[]>(RULES_KEY, SEED_RULES)
-  const [settings] = useStoredState<ModelSettings>(SETTINGS_KEY, DEFAULT_SETTINGS)
-  const [enabled] = useStoredState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
+  const [rules] = useWorkspaceState<Rule[]>(RULES_KEY, SEED_RULES)
+  const [settings] = useWorkspaceState<ModelSettings>(SETTINGS_KEY, DEFAULT_SETTINGS)
+  const [enabled] = useWorkspaceState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
   const enabledCount = settings.demoModels
     ? CATALOG.filter((model) => enabled[model.id] ?? model.defaultEnabled).length
     : 0

@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { PlugZap } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { errorMessageOf } from "@/lib/api/api-client";
@@ -12,54 +11,12 @@ import { cn } from "@/lib/utils";
 
 /**
  * Small building blocks shared by the admin portal pages.
- * Rule for every page: real (mock-store) numbers are shown as data; anything
- * the backend does not provide yet is shown as "Not connected", never faked.
+ * Rule for every page: numbers the API provides are shown as data; anything
+ * it does not provide yet is shown as empty, never faked.
  */
 
-/** "This needs a backend API" callout listing the proposed endpoints. */
-export function MissingApiNotice({
-  title = "Not connected",
-  description,
-  endpoints,
-  className,
-}: {
-  title?: string;
-  description: React.ReactNode;
-  /** Proposed (not implemented) endpoints, e.g. "GET /api/v1/admin/plans". */
-  endpoints?: string[];
-  className?: string;
-}) {
-  return (
-    <div className={cn("rounded-xl border border-dashed bg-muted/30 p-4", className)} role="note">
-      <div className="flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">
-          <PlugZap className="size-4" />
-        </span>
-        <div className="min-w-0 space-y-1.5">
-          <p className="text-sm font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">{description}</p>
-          {endpoints?.length ? (
-            <div className="pt-1">
-              <p className="text-xs text-muted-foreground">Missing backend API (proposed, not implemented):</p>
-              <ul className="mt-1 flex flex-wrap gap-1.5">
-                {endpoints.map((endpoint) => (
-                  <li key={endpoint}>
-                    <code className="rounded-md border bg-background px-1.5 py-0.5 font-mono text-[11px]">
-                      {endpoint}
-                    </code>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Amber pill used next to titles of browser-only drafts. */
-export function DraftBadge({ children = "Draft · this browser only" }: { children?: React.ReactNode }) {
+/** Amber pill next to titles of pages whose changes don't take effect yet. */
+export function DraftBadge({ children = "Draft" }: { children?: React.ReactNode }) {
   return (
     <Badge
       variant="outline"
@@ -118,7 +75,7 @@ export function useAdminAction() {
   return { pending, run };
 }
 
-/** Big-number tile; `value` null renders "Not connected" instead of a number. */
+/** Big-number tile; `value` null (no data source yet) renders "—", never a made-up number. */
 export function StatTile({
   label,
   value,
@@ -133,11 +90,9 @@ export function StatTile({
   return (
     <div className={cn("rounded-xl border bg-card p-4", className)}>
       <p className="truncate text-sm text-muted-foreground">{label}</p>
-      {value === null ? (
-        <p className="mt-1 text-base font-medium text-muted-foreground">Not connected</p>
-      ) : (
-        <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      )}
+      <p className={cn("mt-1 text-2xl font-semibold tabular-nums", value === null && "text-muted-foreground")}>
+        {value ?? "—"}
+      </p>
       {hint ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );

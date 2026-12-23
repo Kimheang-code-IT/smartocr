@@ -4,7 +4,6 @@ import * as React from "react";
 import { toast } from "sonner";
 import { ListFilter, Plus } from "lucide-react";
 
-import { DraftBadge, MissingApiNotice } from "@/components/admin/admin-ui";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
 import {
@@ -137,12 +136,8 @@ export function AdminSupportPage() {
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         <PageHeader
           className="pb-0"
-          title={
-            <span className="flex items-center gap-2">
-              Customer Support <DraftBadge>Internal log · this browser only</DraftBadge>
-            </span>
-          }
-          description="Track support requests received by email or phone."
+          title="Customer Support"
+          description="Log and track support requests received by email or phone. Tickets are saved in this browser."
           actions={
             <>
               <LogSearch value={search} onChange={setSearch} placeholder="Search subject or email" />
@@ -176,11 +171,6 @@ export function AdminSupportPage() {
               </Button>
             </>
           }
-        />
-        <MissingApiNotice
-          title="No ticketing backend"
-          description="Customers can't submit tickets from the app yet, and nothing here notifies them. Logged tickets are kept in this browser only."
-          endpoints={["GET/POST /api/v1/support/tickets", "PATCH /api/v1/admin/support/tickets/{id}"]}
         />
         <ListTable
           columns={columns}

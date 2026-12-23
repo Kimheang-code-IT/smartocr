@@ -3,28 +3,23 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import { MOCK_CONFIG, ROUTES } from "@/lib/config/env";
-import type { Session } from "@/lib/types";
+import { ROUTES } from "@/lib/config/env";
+import { homeRouteFor } from "@/lib/navigation";
+import { useSession } from "@/lib/session";
 import { Spinner } from "@/components/ui/spinner";
 
 /**
- * Entry point: send visitors to the demo dashboard when a demo session
- * exists, otherwise to the login screen. Session state lives in localStorage
- * under a versioned key (mock only — see `lib/session.tsx`).
+ * Entry point: signed-in users go to their home (admin portal for platform
+ * admins, dashboard for everyone else), other visitors to the login screen.
  */
 export default function RootPage() {
+  const { session, loading } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    let session: Session | null = null;
-    try {
-      const raw = window.localStorage.getItem(MOCK_CONFIG.sessionStorageKey);
-      if (raw) session = JSON.parse(raw) as Session;
-    } catch {
-      session = null;
-    }
-    router.replace(session?.user?.email ? ROUTES.dashboard : ROUTES.login);
-  }, [router]);
+    if (loading) return;
+    router.replace(session ? homeRouteFor(session.user) : ROUTES.login);
+  }, [loading, session, router]);
 
   return (
     <div className="flex min-h-svh items-center justify-center">

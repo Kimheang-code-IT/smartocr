@@ -16,7 +16,8 @@ export type PageHeaderProps = {
 export function PageHeader({ title, description, actions, className }: PageHeaderProps) {
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 pb-5", className)}>
-      <div className="min-w-0">
+      {/* A long description wraps beside the actions; they only drop below when space runs out. */}
+      <div className="min-w-0 flex-1 basis-72">
         <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>

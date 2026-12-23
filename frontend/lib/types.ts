@@ -118,6 +118,15 @@ export interface Session {
   demo: boolean;
   /** Mock mode: id of the session record (for revocation). */
   sessionId?: string;
+  /** The open workspace; `user.role` is the role there. */
+  workspace?: { id: Id; name: string };
+}
+
+/** A workspace the signed-in user belongs to. */
+export interface Workspace {
+  id: Id;
+  name: string;
+  role: UserRole;
 }
 
 export interface Folder {
@@ -280,8 +289,21 @@ export type ChatMessage = {
   text: string;
   createdAt: string;
   documentId: Id | null;
-  /** Every assistant reply is generated from fixtures and labelled mock. */
+  /** True when no AI model wrote it. */
   mock: boolean;
+  /** Something the assistant offers to do; runs only after the user confirms. */
+  action?: AssistantAction;
+};
+
+export type AssistantAction = {
+  type: "create_folder" | "rename_document" | "run_ocr" | "retry_ocr";
+  title: string;
+  /** What it affects, as shown to the user. */
+  items: string[];
+  targetIds: Id[];
+  /** New folder or document name. */
+  value?: string;
+  status: "proposed" | "running" | "done" | "cancelled" | "failed";
 };
 
 export type ActivityEvent = {

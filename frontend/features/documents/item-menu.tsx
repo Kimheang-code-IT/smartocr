@@ -228,7 +228,7 @@ export function ItemMenuItems({ actions }: { actions: ItemMenuAction[] }) {
           <DropdownMenuItem
             disabled={action.disabled}
             variant={action.destructive ? "destructive" : "default"}
-            onSelect={action.onSelect}
+            onClick={action.onSelect}
           >
             {action.icon}
             {action.label}
@@ -248,7 +248,7 @@ export function ContextMenuItems({ actions }: { actions: ItemMenuAction[] }) {
           <ContextMenuItem
             disabled={action.disabled}
             variant={action.destructive ? "destructive" : "default"}
-            onSelect={action.onSelect}
+            onClick={action.onSelect}
           >
             {action.icon}
             {action.label}

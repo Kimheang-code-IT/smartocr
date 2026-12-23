@@ -5,7 +5,6 @@ import * as React from "react";
 import {
   AdminCard,
   JobsByDayChart,
-  MissingApiNotice,
   StatTile,
   StatTileSkeleton,
 } from "@/components/admin/admin-ui";
@@ -41,7 +40,7 @@ const RANGES = [
 
 type SortKey = "name" | "documents" | "storageBytes" | "ocrJobs" | "pages";
 
-/** /admin/usage — OCR, storage and API usage from the demo store. */
+/** /admin/usage — OCR, storage and API usage. */
 export function AdminUsagePage() {
   const version = useDataVersion();
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -131,7 +130,7 @@ export function AdminUsagePage() {
               <StatTile label="OCR jobs" value={data.totals.ocrJobs.toLocaleString("en-US")} hint="Finished in range" />
               <StatTile label="Pages processed" value={data.totals.pages.toLocaleString("en-US")} hint="Completed jobs in range" />
               <StatTile label="Storage used" value={formatBytes(data.totals.storageBytes)} hint="Current, excluding trash" />
-              <StatTile label="API requests" value={data.totals.apiRequests.toLocaleString("en-US")} hint="Simulated events, all time" />
+              <StatTile label="API requests" value={data.totals.apiRequests.toLocaleString("en-US")} hint="All time" />
             </>
           )}
         </div>
@@ -170,7 +169,7 @@ export function AdminUsagePage() {
           />
         </section>
 
-        <AdminCard title="Limits in effect" description="What the demo actually checks on upload (frontend only).">
+        <AdminCard title="Upload limits" description="Checked when files are selected for upload.">
           <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["Max file size", formatBytes(UPLOAD_LIMITS.maxFileBytes)],
@@ -185,16 +184,6 @@ export function AdminUsagePage() {
             ))}
           </dl>
         </AdminCard>
-
-        <MissingApiNotice
-          title="Quotas are not enforced"
-          description="Monthly page quotas, per-workspace overrides and API rate limits need server-side metering. These limits are checked in the browser only and can be bypassed."
-          endpoints={[
-            "GET /api/v1/admin/usage?from=&to=",
-            "GET /api/v1/admin/quotas",
-            "PUT /api/v1/admin/workspaces/{id}/quota",
-          ]}
-        />
       </div>
     </AppPageLayout>
   );

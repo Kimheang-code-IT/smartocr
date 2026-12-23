@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ADMIN_NAV } from "@/lib/admin-navigation";
 import { ROUTES } from "@/lib/config/env";
-import { visibleNavSections } from "@/lib/navigation";
+import { homeRouteFor, visibleNavSections } from "@/lib/navigation";
 
 // Sidebar and command palette both list exactly these links.
 const hrefs = (user: Parameters<typeof visibleNavSections>[0]) =>
@@ -27,6 +27,15 @@ describe("workspace navigation", () => {
   it("hides it from suspended admins and signed-out visitors", () => {
     expect(hrefs({ role: "member", platformRole: "admin", disabled: true })).not.toContain(ROUTES.admin);
     expect(hrefs(undefined)).not.toContain(ROUTES.admin);
+  });
+});
+
+describe("landing page after sign-in", () => {
+  it("sends platform admins to the admin portal and everyone else to the dashboard", () => {
+    expect(homeRouteFor({ platformRole: "super_admin" })).toBe(ROUTES.admin);
+    expect(homeRouteFor({ platformRole: "admin" })).toBe(ROUTES.admin);
+    expect(homeRouteFor({ platformRole: null })).toBe(ROUTES.dashboard);
+    expect(homeRouteFor({ platformRole: "admin", disabled: true })).toBe(ROUTES.dashboard);
   });
 });
 

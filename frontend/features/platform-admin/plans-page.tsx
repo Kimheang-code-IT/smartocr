@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Ellipsis, PencilLine, Plus, Trash2 } from "lucide-react";
 
-import { DraftBadge, MissingApiNotice } from "@/components/admin/admin-ui";
+import { DraftBadge } from "@/components/admin/admin-ui";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { PageHeader } from "@/components/shared/page-header";
 import {
@@ -43,40 +43,13 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useStoredState } from "@/hooks/use-stored-state";
-import { UPLOAD_LIMITS } from "@/lib/config/env";
+import { PLANS_KEY, SEED_PLANS, type PlanDraft } from "@/lib/plans";
 
 /**
- * /admin/plans — plan catalog DRAFT. SmartOCR has no approved pricing and no
- * billing API, so plans are stored in this browser only and are not applied
- * to any workspace. The seeded "Demo (free)" plan mirrors what the demo
- * actually enforces (upload limits from lib/config/env).
+ * /admin/plans — plan catalog DRAFT, also shown on the workspace Subscription
+ * page. No billing API: plans are stored in this browser only and are not
+ * applied to any workspace (see lib/plans).
  */
-
-export type PlanDraft = {
-  id: string;
-  name: string;
-  description: string;
-  /** USD per month; null = price not decided. */
-  priceMonthly: number | null;
-  /** Pages per month; null = no monthly quota. */
-  pagesPerMonth: number | null;
-  maxFileMb: number;
-  status: "active" | "draft";
-};
-
-export const PLANS_KEY = "smartocr.admin.plans.v1";
-
-const SEED_PLANS: PlanDraft[] = [
-  {
-    id: "plan-demo",
-    name: "Demo (free)",
-    description: "Current demo workspace plan. No charges.",
-    priceMonthly: 0,
-    pagesPerMonth: null,
-    maxFileMb: UPLOAD_LIMITS.maxFileBytes / (1024 * 1024),
-    status: "active",
-  },
-];
 
 const money = (value: number | null) =>
   value === null ? "Not decided" : value === 0 ? "Free" : `$${value.toFixed(2)} / mo`;
@@ -151,7 +124,7 @@ export function AdminPlansPage() {
               Plans <DraftBadge />
             </span>
           }
-          description="Plan catalog for when pricing is approved. Nothing here changes what workspaces pay or can use."
+          description="Shown on the Subscription page. Doesn't change what workspaces pay or can use."
           actions={
             <>
               <LogSearch value={search} onChange={setSearch} placeholder="Search plans" />
@@ -161,11 +134,6 @@ export function AdminPlansPage() {
               </Button>
             </>
           }
-        />
-        <MissingApiNotice
-          title="Pricing not decided · billing API missing"
-          description="Plans are saved in this browser only. Prices, quotas and plan assignment need an approved pricing decision and backend enforcement."
-          endpoints={["GET/POST /api/v1/admin/plans", "PATCH/DELETE /api/v1/admin/plans/{id}"]}
         />
         <ListTable
           columns={columns}
@@ -196,7 +164,7 @@ export function AdminPlansPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>The draft is removed from this browser. This can&apos;t be undone.</AlertDialogDescription>
+            <AlertDialogDescription>The draft plan is deleted. This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -235,6 +203,7 @@ function PlanDialog({
   const [price, setPrice] = React.useState(initial?.priceMonthly == null ? "" : String(initial.priceMonthly));
   const [pages, setPages] = React.useState(initial?.pagesPerMonth == null ? "" : String(initial.pagesPerMonth));
   const [maxFile, setMaxFile] = React.useState(String(initial?.maxFileMb ?? 20));
+  const [features, setFeatures] = React.useState((initial?.features ?? []).join("\n"));
   const [touched, setTouched] = React.useState(false);
 
   const errors = {
@@ -267,12 +236,13 @@ function PlanDialog({
               pagesPerMonth: pages.trim() ? Number(pages) : null,
               maxFileMb: Number(maxFile),
               status: initial?.status ?? "draft",
+              features: [...new Set(features.split("\n").map((line) => line.trim()).filter(Boolean))],
             });
           }}
         >
           <DialogHeader>
             <DialogTitle>{initial ? "Edit plan" : "New plan"}</DialogTitle>
-            <DialogDescription>Saved as a draft in this browser. It isn&apos;t offered to customers.</DialogDescription>
+            <DialogDescription>Shown on the Subscription page. Customers can&apos;t subscribe yet.</DialogDescription>
           </DialogHeader>
           <Field data-invalid={touched && !!errors.name}>
             <FieldLabel htmlFor="plan-name">Name</FieldLabel>
@@ -287,6 +257,17 @@ function PlanDialog({
               maxLength={200}
               rows={2}
               onChange={(e) => setDescription(e.currentTarget.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="plan-features">Features (one per line)</FieldLabel>
+            <Textarea
+              id="plan-features"
+              value={features}
+              maxLength={600}
+              rows={3}
+              placeholder="Leave empty to list the plan's limits"
+              onChange={(e) => setFeatures(e.currentTarget.value)}
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-3">

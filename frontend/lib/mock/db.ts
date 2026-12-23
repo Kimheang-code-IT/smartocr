@@ -32,6 +32,70 @@ const listeners = new Set<Listener>();
 let version = 0;
 let data: SeedData = createSeedData();
 
+// ── Workspaces ─────────────────────────────────────────────────────────────
+// `data` holds the open workspace. Accounts and role templates are shared;
+// everything in CONTENT_KEYS belongs to one workspace and is parked while
+// another one is open.
+
+export const DEFAULT_WORKSPACE_ID = "ws-demo";
+
+const CONTENT_KEYS = [
+  "folders", "documents", "jobs", "apiKeys", "usageEvents", "threads", "messages", "activity", "audit",
+] as const;
+type Content = Pick<SeedData, (typeof CONTENT_KEYS)[number]>;
+
+const emptyContent = (): Content => ({
+  folders: [], documents: [], jobs: [], apiKeys: [], usageEvents: [], threads: [], messages: [], activity: [], audit: [],
+});
+const openContent = (): Content =>
+  Object.fromEntries(CONTENT_KEYS.map((key) => [key, data[key]])) as unknown as Content;
+
+let activeWorkspaceId: Id = DEFAULT_WORKSPACE_ID;
+const parked = new Map<Id, Content>();
+
+function openWorkspace(id: Id): void {
+  if (id === activeWorkspaceId) return;
+  parked.set(activeWorkspaceId, openContent());
+  Object.assign(data, parked.get(id) ?? emptyContent());
+  parked.delete(id);
+  activeWorkspaceId = id;
+}
+
+export function getActiveWorkspaceId(): Id {
+  return activeWorkspaceId;
+}
+
+export function setActiveWorkspace(id: Id): void {
+  if (id === activeWorkspaceId) return;
+  openWorkspace(id);
+  notifyDataChanged();
+}
+
+/** Runs synchronous work (background OCR steps) inside another workspace. */
+export function inWorkspace(id: Id, work: () => void): void {
+  const previous = activeWorkspaceId;
+  openWorkspace(id);
+  try {
+    work();
+  } finally {
+    openWorkspace(previous);
+  }
+}
+
+export function contentOf(id: Id): Content {
+  return id === activeWorkspaceId ? openContent() : (parked.get(id) ?? emptyContent());
+}
+
+/** One content list across every workspace (platform administration). */
+export function listAll<K extends keyof Content>(key: K): Content[K] {
+  return [data, ...parked.values()].flatMap((content) => content[key] as unknown[]) as Content[K];
+}
+
+/** localStorage key for a setting that each workspace keeps separately. */
+export function workspaceKey(key: string): string {
+  return activeWorkspaceId === DEFAULT_WORKSPACE_ID ? key : `${key}:${activeWorkspaceId}`;
+}
+
 export function subscribeData(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -59,7 +123,11 @@ export function onDemoReset(listener: () => void): void {
 }
 
 export function resetDemoData(): void {
+  const open = activeWorkspaceId;
+  parked.clear();
+  activeWorkspaceId = DEFAULT_WORKSPACE_ID;
   data = createSeedData();
+  openWorkspace(open);
   for (const listener of resetListeners) listener();
   notifyDataChanged();
 }

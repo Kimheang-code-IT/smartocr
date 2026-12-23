@@ -38,9 +38,10 @@ import type { ActivityEvent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 /**
- * Header bell + right-side notifications drawer. Lists workspace activity
- * (newest first) with an unread dot, relative time, All/Unread filter and
- * "Mark all as read". Read state is a timestamp stored in this browser.
+ * Header bell + right-side notifications drawer (newest first) with an unread
+ * dot, relative time, All/Unread filter and "Mark all as read". Read state is
+ * a timestamp stored in this browser. The admin portal has its own feed: see
+ * components/admin/admin-notifications.tsx.
  */
 
 const READ_AT_KEY = "smartocr.notifications.readAt.v1"
@@ -70,32 +71,81 @@ const EVENT_TOPIC: Partial<Record<ActivityEvent["type"], NotificationTopic>> = {
   key_revoked: "api_usage",
 }
 
+/** Workspace (client) bell: documents, OCR and API-key activity. */
 export function NotificationsDrawer() {
-  const router = useRouter()
   const version = useDataVersion()
   const activity = useMockQuery(() => getApi().reports.listActivity(50), [version])
-  const [readAt, setReadAt] = useStoredState<string>(READ_AT_KEY, "")
-  const [open, setOpen] = React.useState(false)
-  const [filter, setFilter] = React.useState<"all" | "unread">("all")
-
   const { prefs } = usePreferences()
 
-  const events = [...(activity.data ?? [])]
+  const items = (activity.data ?? [])
     .filter((event) => {
       const topic = EVENT_TOPIC[event.type]
       return !topic || prefs.notifications[topic].inApp
     })
-    .sort((a, b) => b.at.localeCompare(a.at))
-  const isUnread = (event: ActivityEvent) => !readAt || event.at > readAt
-  const unreadCount = events.filter(isUnread).length
-  const shown = filter === "unread" ? events.filter(isUnread) : events
+    .map((event) => ({
+      id: event.id,
+      at: event.at,
+      message: event.message,
+      href: event.documentId ? ROUTES.documentDetail(event.documentId) : undefined,
+      ...TYPE_META[event.type],
+    }))
+
+  return (
+    <NotificationsPanel
+      items={items}
+      loading={activity.loading}
+      error={activity.error}
+      readAtKey={READ_AT_KEY}
+      description="Recent activity in this workspace"
+      emptyText="Upload a document or run OCR to see activity here."
+    />
+  )
+}
+
+export type NotificationItem = {
+  id: string
+  at: string
+  title: string
+  message: string
+  icon: LucideIcon
+  tone: string
+  /** Page opened on click; not clickable when absent. */
+  href?: string
+}
+
+/** Bell + drawer shared by the workspace and the admin portal. */
+export function NotificationsPanel({
+  items,
+  loading,
+  error,
+  readAtKey,
+  description,
+  emptyText,
+}: {
+  items: NotificationItem[]
+  loading: boolean
+  error?: string
+  /** Separate per portal, so reading one never marks the other as read. */
+  readAtKey: string
+  description: string
+  emptyText: string
+}) {
+  const router = useRouter()
+  const [readAt, setReadAt] = useStoredState<string>(readAtKey, "")
+  const [open, setOpen] = React.useState(false)
+  const [filter, setFilter] = React.useState<"all" | "unread">("all")
+
+  const sorted = [...items].sort((a, b) => b.at.localeCompare(a.at))
+  const isUnread = (item: NotificationItem) => !readAt || item.at > readAt
+  const unreadCount = sorted.filter(isUnread).length
+  const shown = filter === "unread" ? sorted.filter(isUnread) : sorted
 
   const markAllRead = () => setReadAt(new Date().toISOString())
 
-  const openEvent = (event: ActivityEvent) => {
-    if (!event.documentId) return
+  const openItem = (item: NotificationItem) => {
+    if (!item.href) return
     setOpen(false)
-    router.push(ROUTES.documentDetail(event.documentId))
+    router.push(item.href)
   }
 
   return (
@@ -121,7 +171,7 @@ export function NotificationsDrawer() {
           <div className="min-w-0">
             <SheetTitle className="text-base font-semibold">Notifications</SheetTitle>
             <SheetDescription className="sr-only">
-              Recent activity in this workspace
+              {description}
             </SheetDescription>
           </div>
           <SheetClose
@@ -157,7 +207,7 @@ export function NotificationsDrawer() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {activity.loading && !activity.data ? (
+          {loading ? (
             <ul aria-hidden="true">
               {Array.from({ length: 6 }, (_, i) => (
                 <li key={i} className="flex gap-3 px-5 py-4">
@@ -169,31 +219,25 @@ export function NotificationsDrawer() {
                 </li>
               ))}
             </ul>
-          ) : activity.error ? (
-            <EmptyMessage title="Couldn't load notifications" text={activity.error} />
+          ) : error ? (
+            <EmptyMessage title="Couldn't load notifications" text={error} />
           ) : shown.length === 0 ? (
             <EmptyMessage
               title={filter === "unread" ? "You're all caught up" : "No notifications yet"}
-              text={
-                filter === "unread"
-                  ? "New activity will show up here."
-                  : "Upload a document or run OCR to see activity here."
-              }
+              text={filter === "unread" ? "New activity will show up here." : emptyText}
             />
           ) : (
             <ul>
-              {shown.map((event) => {
-                const meta = TYPE_META[event.type]
-                const Icon = meta.icon
-                const unread = isUnread(event)
-                const clickable = Boolean(event.documentId)
+              {shown.map((item) => {
+                const Icon = item.icon
+                const unread = isUnread(item)
                 const content = (
                   <>
                     <span className="relative shrink-0">
                       <span
                         className={cn(
                           "flex size-10 items-center justify-center rounded-full",
-                          meta.tone
+                          item.tone
                         )}
                       >
                         <Icon className="size-4" />
@@ -208,24 +252,24 @@ export function NotificationsDrawer() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline justify-between gap-3">
                         <span className={cn("truncate", unread ? "font-medium" : "text-foreground/80")}>
-                          {meta.title}
+                          {item.title}
                         </span>
                         <span className="shrink-0 text-xs text-muted-foreground">
-                          {formatRelative(event.at)}
+                          {formatRelative(item.at)}
                         </span>
                       </span>
                       <span className="mt-0.5 line-clamp-2 text-muted-foreground" lang="und">
-                        {event.message}
+                        {item.message}
                       </span>
                     </span>
                   </>
                 )
                 return (
-                  <li key={event.id}>
-                    {clickable ? (
+                  <li key={item.id}>
+                    {item.href ? (
                       <button
                         type="button"
-                        onClick={() => openEvent(event)}
+                        onClick={() => openItem(item)}
                         className="flex w-full gap-3 px-5 py-4 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50"
                       >
                         {content}

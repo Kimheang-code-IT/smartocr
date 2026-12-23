@@ -370,7 +370,7 @@ export function AdminUsersPage() {
       />
 
       <EditUserDialog
-        key={editing?.id ?? "none"}
+        key={`edit-${editing?.id}`}
         user={editing}
         pending={pending === "edit"}
         onOpenChange={(open) => !open && setEditing(null)}
@@ -416,7 +416,7 @@ export function AdminUsersPage() {
       </AlertDialog>
 
       <PlatformRoleDialog
-        key={roleTarget?.id ?? "none"}
+        key={`role-${roleTarget?.id}`}
         user={roleTarget}
         optionDenial={(next) => (roleTarget ? denial(roleTarget, { kind: "set_role", next }) : null)}
         pending={pending === "role"}
@@ -457,7 +457,6 @@ function UserDetailSheet({
     ? [
         ["Email", user.email],
         ["Position", user.position || "—"],
-        ["Workspace", "SmartOCR Demo workspace"],
         ["Workspace role", ROLE_LABEL[user.role]],
         ["Platform role", <PlatformRoleBadge key="role" role={user.platformRole} />],
         ["Status", <StatusDot key="status" tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</StatusDot>],
