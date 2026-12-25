@@ -19,13 +19,16 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    LargeBinary,
     PrimaryKeyConstraint,
+    SmallInteger,
     Text,
     UniqueConstraint,
     Uuid,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -33,6 +36,7 @@ from app.db.mixins import TimestampMixin
 
 PERMISSION_ACTIONS = ("view", "create", "edit", "delete", "submit", "cancel", "archive")
 MEMBERSHIP_STATUSES = ("active", "invited", "disabled")
+PLATFORM_ROLES = ("super_admin", "admin")
 
 
 class Account(TimestampMixin, Base):
@@ -60,6 +64,13 @@ class User(TimestampMixin, Base):
     position: Mapped[str | None] = mapped_column(Text, nullable=True)
     disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # DEC-33: SmartOCR staff role, separate from every workspace role. A workspace
+    # owner has NULL here, so owning a workspace never opens the admin portal.
+    platform_role: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # A deleted account keeps its row (documents and the audit trail point to
+    # it) but loses its name, email, password and sessions.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("oidc_issuer", "oidc_subject", name="uq_users_oidc_issuer_oidc_subject"),
@@ -67,6 +78,9 @@ class User(TimestampMixin, Base):
         # index but not a UNIQUE constraint here.
         Index("uq_users_email_lower", text("lower(email)"), unique=True),
         CheckConstraint("position('@' IN email) > 1", name="email_shape"),
+        CheckConstraint(
+            "platform_role IS NULL OR platform_role IN ('super_admin','admin')", name="platform_role"
+        ),
     )
 
 
@@ -151,4 +165,40 @@ class Membership(TimestampMixin, Base):
             "status IN ('active','invited','disabled')",
             name="status",
         ),
+    )
+
+
+class UserProfile(TimestampMixin, Base):
+    """Optional details from Settings > Profile (DEC-33). ``users.display_name``
+    stays the full name; ``preferred_name`` is the short name shown in the UI."""
+
+    __tablename__ = "user_profiles"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE", name="fk_user_profiles_user_id_users"), primary_key=True
+    )
+    preferred_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone: Mapped[str | None] = mapped_column(Text, nullable=True)
+    organization: Mapped[str | None] = mapped_column(Text, nullable=True)
+    avatar_mime: Mapped[str | None] = mapped_column(Text, nullable=True)
+    avatar_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("(avatar_mime IS NULL) = (avatar_bytes IS NULL)", name="avatar_all_or_none"),
+    )
+
+
+class UserPreferences(Base):
+    """One JSON document per user (DEC-33). ``preferences.py`` checks every
+    value before it is saved, so the database only stores the document."""
+
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE", name="fk_user_preferences_user_id_users"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )

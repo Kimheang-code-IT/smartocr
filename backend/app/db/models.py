@@ -11,6 +11,8 @@ from app.modules.users.models import (  # noqa: F401
     Role,
     RolePermission,
     User,
+    UserPreferences,
+    UserProfile,
 )
 from app.modules.documents.models import (  # noqa: F401
     Document,
@@ -23,3 +25,10 @@ from app.modules.ocr.models import (  # noqa: F401
     OcrJobAttempt,
     PageResult,
 )
+from app.modules.auth.models import (  # noqa: F401
+    EmailChange,
+    LoginEvent,
+    PasswordCredential,
+    UserSession,
+)
+from app.modules.audit.models import AuditEvent  # noqa: F401

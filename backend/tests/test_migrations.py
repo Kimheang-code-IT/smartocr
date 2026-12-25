@@ -29,6 +29,13 @@ CORE_TABLES = {
     "ocr_job_attempts",
     "page_results",
     "object_deletions",
+    "user_profiles",
+    "user_preferences",
+    "password_credentials",
+    "user_sessions",
+    "login_events",
+    "email_changes",
+    "audit_events",
 }
 
 

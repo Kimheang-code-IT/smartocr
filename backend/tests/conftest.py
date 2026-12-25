@@ -155,3 +155,15 @@ def migrated_engine(database_url: str, alembic_config: Config):
             engine.dispose()
         if validated:
             command.downgrade(alembic_config, "base")
+
+
+@pytest.fixture()
+def api(migrated_engine: Engine, database_url: str, tmp_path: Path):
+    """The HTTP API on the disposable database, with files in a temporary folder."""
+    from tests.api_client import Api
+
+    running = Api(migrated_engine, database_url, tmp_path)
+    try:
+        yield running
+    finally:
+        running.close()

@@ -97,3 +97,18 @@ class StorageUnavailable(DomainError):
     """Private object storage failed. The message never contains a key or URL."""
 
     code = "STORAGE_UNAVAILABLE"
+
+
+# -- Added with the HTTP API (DEC-33) --------------------------------------------
+
+
+class AuthenticationRequired(DomainError):
+    """Nobody is signed in, the sign-in failed, or the password must be typed again."""
+
+    code = "UNAUTHORIZED"
+
+
+class TooManyAttempts(DomainError):
+    """The caller must wait before trying again."""
+
+    code = "TOO_MANY_ATTEMPTS"
