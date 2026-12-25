@@ -33,7 +33,7 @@ from app.modules.auth.context import RequestInfo, SignedIn
 from app.modules.auth.models import LoginEvent, PasswordCredential, UserSession
 from app.modules.auth.passwords import DUMMY_HASH, hash_password, new_token, token_hash, verify_password
 from app.modules.users.models import Account, Membership, Role, User
-from app.modules.users.roles import create_workspace_roles
+from app.modules.users.roles import add_workspace
 from app.modules.users.validation import check_new_password, clean_email, clean_name
 from app.shared.errors import AuthenticationRequired, Conflict, PermissionDenied, TooManyAttempts
 
@@ -154,7 +154,11 @@ class AuthService:
                 .join(Membership, Membership.account_id == Account.id)
                 .join(Role, Role.id == Membership.role_id)
                 .where(Membership.user_id == user.id, Membership.status == "active")
-                .order_by(Membership.created_at, Account.id)
+                # The workspace chosen in this browser, as long as the person may still open it.
+                .order_by(
+                    Account.id.is_not_distinct_from(current.active_account_id).desc(),
+                    Membership.created_at, Account.id,
+                )
                 .limit(1)
             ).one_or_none()
             return SignedIn(
@@ -282,12 +286,9 @@ def _login_event(session: Session, user_id: uuid.UUID, request: RequestInfo, *, 
 def _new_user_with_workspace(session: Session, name: str, email: str) -> User:
     """A new person starts as the owner of their own workspace."""
     user = User(oidc_issuer=DEV_ISSUER, oidc_subject=str(uuid.uuid4()), email=email, display_name=name)
-    account = Account(name=f"{name}'s workspace")
-    session.add_all([user, account])
+    session.add(user)
     session.flush()
-    roles = create_workspace_roles(session, account.id)
-    session.add(Membership(user_id=user.id, account_id=account.id, role_id=roles["owner"]))
-    session.flush()
+    add_workspace(session, user.id, f"{name}'s workspace")
     return user
 
 

@@ -127,8 +127,13 @@ def _all_items(scope: Scope):
 
 def _conditions(items, filters: ItemFilters) -> list:
     where = [items.c.trashed_at.is_not(None) if filters.trashed else items.c.trashed_at.is_(None)]
-    if filters.everywhere:
+    searching = bool(filters.search.strip())
+    if filters.everywhere or (searching and filters.parent_id is None):
         pass
+    elif searching:  # a search also looks into the folders inside this one
+        inside = select(Folder.id).where(Folder.id == filters.parent_id).cte("inside", recursive=True)
+        inside = inside.union(select(Folder.id).where(Folder.parent_id == inside.c.id))
+        where.append(items.c.parent_id.in_(select(inside.c.id)))
     elif filters.parent_id is not None:
         where.append(items.c.parent_id == filters.parent_id)
     elif filters.trashed:

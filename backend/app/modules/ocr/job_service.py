@@ -1,7 +1,8 @@
 """Starting, retrying and following OCR jobs for the web app (DEC-33).
 
-A retry is a new job (approved decision): it keeps the options of the failed job,
-points to it, and has the next run number. The failed job stays as history.
+A retry is a new job (approved decision): it keeps the options of the old job, points
+to it, and has the next run number. The old job stays as history. A result that waits
+for review can be retried too, for example after a bad scan (DEC-35).
 """
 
 from __future__ import annotations
@@ -39,6 +40,19 @@ class JobView:
     status: str
 
 
+@dataclass(frozen=True, slots=True)
+class PageText:
+    number: int
+    text: str
+    raw: str  # what the engine gave, before clean-up
+
+
+@dataclass(frozen=True, slots=True)
+class JobResult:
+    view: JobView
+    pages: list[PageText]
+
+
 class OcrJobService:
     def __init__(
         self, *, uow_factory: Callable[[], UnitOfWork], authorizer: Authorizer, policy: JobPolicy
@@ -59,13 +73,14 @@ class OcrJobService:
     def retry(self, who: SignedIn, job_id: uuid.UUID) -> JobView:
         scope = self._allow(who, START_ACTION)
         with self._uow_factory() as uow:
-            job = _one(uow.session, scope, job_id).job
-            if job.status == "completed":
+            view = _one(uow.session, scope, job_id)
+            job = view.job
+            if view.status == "completed":
                 raise Conflict(
                     "This job already completed. Start a new OCR run instead.",
                     details={"reason": "invalid_transition"},
                 )
-            if job.status != "failed":
+            if view.status not in ("failed", "needs_review"):
                 raise _already_active()
             return self._submit(uow.session, who, scope, job.document_id, job.options, previous=job)
 
@@ -85,19 +100,24 @@ class OcrJobService:
             )
             return _one(uow.session, scope, job_id) if job_id is not None else None
 
-    def pages(self, who: SignedIn, job_id: uuid.UUID) -> list[tuple[int, str]]:
-        """The text of a completed job, page by page."""
+    def result(self, who: SignedIn, job_id: uuid.UUID) -> JobResult:
+        """What a completed job read, page by page."""
         scope = self._allow(who, READ_ACTION)
         with self._uow_factory() as uow:
-            job = _one(uow.session, scope, job_id).job
+            view = _one(uow.session, scope, job_id)
+            job = view.job
             if job.status != "completed":
                 raise Conflict("This job has no result.", details={"reason": "no_result"})
             rows = uow.session.execute(
-                select(PageResult.page_number, func.coalesce(PageResult.normalized_text, PageResult.raw_text))
+                select(
+                    PageResult.page_number,
+                    func.coalesce(PageResult.normalized_text, PageResult.raw_text),
+                    PageResult.raw_text,
+                )
                 .where(PageResult.job_id == job.id, PageResult.attempt_number == job.attempt_count)
                 .order_by(PageResult.page_number)
             )
-            return [tuple(row) for row in rows]
+            return JobResult(view, [PageText(*row) for row in rows])
 
     def list(self, who: SignedIn, page: PageRequest, *, document_id: uuid.UUID | None = None) -> Page[JobView]:
         """Newest first."""

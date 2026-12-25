@@ -37,8 +37,9 @@ from app.modules.documents.upload_service import DocumentUploadService, IntakePo
 from app.modules.ocr.models import ExtractionCorrection, OcrJob
 from app.shared.authorization import Authorizer
 from app.shared.context import Scope
-from app.shared.errors import Conflict, ResourceNotFound, StorageUnavailable, ValidationFailed
+from app.shared.errors import Conflict, PermissionDenied, ResourceNotFound, StorageUnavailable, ValidationFailed
 from app.shared.pagination import Page, PageRequest
+from app.shared.signed_links import LinkSigner
 from app.shared.storage.port import StorageError, StoragePort
 from app.shared.storage.upload import ObjectDeletionObligation
 
@@ -48,6 +49,9 @@ MAX_NAME = 255
 MAX_FIELDS = 200
 MAX_FIELD_KEY = 100
 MAX_FIELD_VALUE = 200_000  # a field can be the text of a whole page
+#: The corrected text of all pages together, as the OCR page saves it (DEC-35).
+WHOLE_TEXT = "text"
+MAX_WHOLE_TEXT = 2_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,12 +69,14 @@ class ItemService:
         authorizer: Authorizer,
         policy: ItemPolicy,
         obligation_sink: Callable[[ObjectDeletionObligation], None],
+        links: LinkSigner,
     ) -> None:
         self._uow_factory = uow_factory
         self._storage = storage
         self._authorizer = authorizer
         self._policy = policy
         self._obligation_sink = obligation_sink
+        self._links = links
 
     # -- reading -----------------------------------------------------------------
 
@@ -101,7 +107,21 @@ class ItemService:
 
     def open_content(self, who: SignedIn, document_id: uuid.UUID) -> tuple[DocumentRecord, BinaryIO]:
         """The original file. The caller must close the stream."""
-        scope = self._allow(who, "documents.get")
+        return self._open(self._allow(who, "documents.get"), document_id)
+
+    def content_link(self, account_id: uuid.UUID, document_id: uuid.UUID) -> str:
+        """The proof for a file link. Only for documents this person was just shown."""
+        return self._links.sign(account_id, document_id)
+
+    def open_link(self, token: str, document_id: uuid.UUID) -> tuple[DocumentRecord, BinaryIO]:
+        account_id = self._links.account_of(token, document_id)
+        if account_id is None:
+            raise PermissionDenied(
+                "This file link has expired. Reload the page.", details={"reason": "link_expired"}
+            )
+        return self._open(Scope(account_id=account_id), document_id)
+
+    def _open(self, scope: Scope, document_id: uuid.UUID) -> tuple[DocumentRecord, BinaryIO]:
         with self._uow_factory() as uow:
             document = SqlDocumentRepository(uow.session).get(scope, document_id, include_trashed=True)
         if document is None:
@@ -312,7 +332,7 @@ class ItemService:
                 raise _trashed()
             if item.text_job_id is None:
                 raise Conflict("Run OCR on this document first.", details={"reason": "no_result"})
-            unknown = sorted(set(fields) - set(item.extracted_fields or {}))
+            unknown = sorted(set(fields) - set(item.extracted_fields or {}) - {WHOLE_TEXT})
             if unknown:
                 raise ValidationFailed(
                     "a corrected field is not part of the OCR result", details={"field": unknown[0]}
@@ -489,7 +509,8 @@ def _check_fields(fields: Mapping[str, Any]) -> None:
         if not key.strip() or len(key) > MAX_FIELD_KEY:
             raise ValidationFailed("a field name is not valid", details={"field": "fields"})
         # NUL cannot be stored in PostgreSQL.
-        if isinstance(value, str) and (len(value) > MAX_FIELD_VALUE or "\x00" in value):
+        limit = MAX_WHOLE_TEXT if key == WHOLE_TEXT else MAX_FIELD_VALUE
+        if isinstance(value, str) and (len(value) > limit or "\x00" in value):
             raise ValidationFailed("a field value is not valid", details={"field": key})
 
 

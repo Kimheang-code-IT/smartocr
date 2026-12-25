@@ -1,5 +1,7 @@
 # Handoff to Kimheang: connect the frontend to the API
 
+> **Superseded on 2026-12-25 (`DEC-35`). Do not apply the patch.** The frontend on `main` (`a675d03`) has its own API client, and the backend now follows it.
+
 **From:** Un Vongvechika (@Ladychka). **Status:** not sent. AI-drafted, for your review.
 **File:** `2026-12-25-frontend-http-adapter.patch`, made for `frontend/` at `main` `d5ea859`.
 It is a patch because this branch has an older frontend and these files are yours.

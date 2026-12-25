@@ -33,6 +33,7 @@ from app.modules.users.member_service import lock_active_owners
 from app.modules.users.models import Membership, Role, User, UserPreferences, UserProfile
 from app.modules.users.platform_service import lock_super_admins
 from app.modules.users.preferences import VERSION, merge_preferences, stored_or_default
+from app.shared.mail import SendCode
 from app.shared.errors import AuthenticationRequired, Conflict, ResourceNotFound, ValidationFailed
 
 EMAIL_CODE_SECONDS = 15 * 60
@@ -56,8 +57,9 @@ class SecurityView:
 
 
 class AccountSettingsService:
-    def __init__(self, *, uow_factory: Callable[[], UnitOfWork]) -> None:
+    def __init__(self, *, uow_factory: Callable[[], UnitOfWork], send_code: SendCode) -> None:
         self._uow_factory = uow_factory
+        self._send_code = send_code
 
     # -- profile ---------------------------------------------------------------
 
@@ -134,9 +136,8 @@ class AccountSettingsService:
 
     # -- email -----------------------------------------------------------------------
 
-    def request_email_change(self, who: SignedIn, email: str, reauth: str | None) -> tuple[str, str]:
-        """Returns the new address and its code. No email can be sent yet, so the
-        route shows the code to the user; only the development login does that."""
+    def request_email_change(self, who: SignedIn, email: str, reauth: str | None) -> str:
+        """Sends a code to the new address, which is not used before the code comes back."""
         new_email = v.clean_email(email)
         code = f"{secrets.randbelow(1_000_000):06d}"
         with self._uow_factory() as uow:
@@ -157,7 +158,8 @@ class AccountSettingsService:
                 .values(user_id=who.user_id, **values)
                 .on_conflict_do_update(index_elements=[EmailChange.user_id], set_=values)
             )
-        return new_email, code
+        self._send_code(new_email, "Email change", code)
+        return new_email
 
     def confirm_email_change(self, who: SignedIn, code: str) -> ProfileView:
         wrong_code = False

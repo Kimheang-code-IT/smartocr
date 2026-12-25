@@ -1,25 +1,27 @@
-"""Folders and documents: ``/api/v1/documents`` (DEC-33)."""
+"""Folders and documents: ``/api/v1/folders`` and ``/api/v1/documents`` (DEC-33, DEC-35)."""
 
 from __future__ import annotations
 
 import io
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from typing import Annotated, BinaryIO, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Cookie, Depends, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import Field
 
-from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body, read_file
+from app.api.deps import SESSION_COOKIE, ApiModel, Paging, RequestInfoDep, ServicesDep, Who, page_body, present
+from app.api.multipart import read_upload
 from app.modules.documents.folder_repository import FolderRecord
 from app.modules.documents.item_queries import Item, ItemFilters, ItemType, SortBy
-from app.shared.pagination import PageRequest
+from app.shared.errors import ValidationFailed
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+folders = APIRouter(prefix="/folders", tags=["documents"])
 
 OcrStatus = Literal["not_processed", "queued", "processing", "needs_review", "completed", "failed"]
 Name = Annotated[str, Field(max_length=1000)]  # the exact rule is in the service
@@ -41,11 +43,11 @@ class IdsBody(ApiModel):
 
 
 class MoveBody(IdsBody):
-    parent_id: uuid.UUID | None = None
+    target_folder_id: uuid.UUID | None = None
 
 
 class CopyBody(ApiModel):
-    parent_id: uuid.UUID | None = None
+    target_folder_id: uuid.UUID | None = None
 
 
 class CorrectionsBody(ApiModel):
@@ -66,11 +68,25 @@ def folder_body(folder: FolderRecord | Item) -> dict:
     }
 
 
-def item_body(item: Item) -> dict:
-    if item.kind == "folder":
-        return folder_body(item)
+def get_item_body(request: Request, who: Who, services: ServicesDep) -> Callable[[Item], dict]:
+    """Shows an item to this person. A file gets its own short-lived link."""
+    base = str(request.base_url).rstrip("/")
+
+    def body(item: Item) -> dict:
+        if item.kind == "folder":
+            return folder_body(item)
+        token = services.items.content_link(who.account_id, item.id)
+        return file_body(item, f"{base}/api/v1/documents/{item.id}/content?token={token}")
+
+    return body
+
+
+ItemBody = Annotated[Callable[[Item], dict], Depends(get_item_body)]
+
+
+def file_body(item: Item, preview_url: str) -> dict:
     fields = item.extracted_fields
-    return {
+    body = {
         **folder_body(item),
         "kind": "file",
         "mime_type": item.mime_type,
@@ -80,12 +96,13 @@ def item_body(item: Item) -> dict:
         "ocr_status": item.ocr_status,
         "page_count": item.page_count,
         "version": item.version,
-        "content_path": f"/api/v1/documents/{item.id}/content",
+        "preview_url": preview_url,
         "extracted_text": item.text,
         "extracted_fields": fields,
         # Complete, so the screen can compare the two field by field.
         "corrected_fields": {**fields, **item.corrections} if fields and item.corrections else None,
     }
+    return {**present(body), "parent_id": item.parent_id, "trashed_at": item.trashed_at}
 
 
 @router.get("")
@@ -93,9 +110,10 @@ def list_items(
     who: Who,
     page: Paging,
     services: ServicesDep,
+    show: ItemBody,
     parent_id: uuid.UUID | None = None,
-    trashed: bool = False,
-    q: Annotated[str, Query(max_length=200)] = "",
+    include_trashed: bool = False,
+    search: Annotated[str, Query(max_length=200)] = "",
     type: ItemType | None = None,
     ocr_status: OcrStatus | None = None,
     source: Literal["upload", "demo", "api"] | None = None,
@@ -103,45 +121,43 @@ def list_items(
     category: Annotated[str | None, Query(max_length=50)] = None,
     modified_from: date | None = None,
     modified_to: date | None = None,
-    sort: Literal["name", "updated_at", "size_bytes", "category"] = "name",
-    direction: Literal["asc", "desc"] = "asc",
+    sort_by: Literal["name", "updatedAt", "sizeBytes", "category"] = "name",
+    sort_direction: Literal["asc", "desc"] = "asc",
 ) -> dict:
-    sort_by: SortBy = sort
+    """One folder, or with ``search`` everything under it. ``include_trashed`` shows the
+    trash instead (the name is the frontend's)."""
+    columns: dict[str, SortBy] = {"updatedAt": "updated_at", "sizeBytes": "size_bytes"}
     filters = ItemFilters(
-        parent_id=parent_id, trashed=trashed, search=q, type=type, ocr_status=ocr_status, source=source,
+        parent_id=parent_id, trashed=include_trashed, search=search, type=type, ocr_status=ocr_status, source=source,
         owner_id=owner_id, category=category, modified_from=modified_from, modified_to=modified_to,
-        sort_by=sort_by, descending=direction == "desc",
+        sort_by=columns.get(sort_by, sort_by), descending=sort_direction == "desc",
     )
-    return page_body(services.items.list(who, page, filters), item_body)
+    return page_body(services.items.list(who, page, filters), show)
 
 
 @router.get("/search")
 def search_documents(
-    who: Who,
-    services: ServicesDep,
-    q: Annotated[str, Query(max_length=200)] = "",
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-) -> list[dict]:
+    who: Who, page: Paging, services: ServicesDep, show: ItemBody, q: Annotated[str, Query(max_length=200)] = ""
+) -> dict:
     """Files in every folder, newest change first. An empty search gives the newest files."""
     found = services.items.list(
-        who, PageRequest(page=1, page_size=limit, max_page_size=100),
-        ItemFilters(everywhere=True, files_only=True, search=q, sort_by="updated_at", descending=True),
+        who, page, ItemFilters(everywhere=True, files_only=True, search=q, sort_by="updated_at", descending=True),
     )
-    return [item_body(item) for item in found.items]
+    return page_body(found, show)
 
 
-@router.get("/folders")
+@folders.get("")
 def list_folders(who: Who, page: Paging, services: ServicesDep) -> dict:
     """Every active folder, for folder pickers."""
-    return page_body(services.items.list(who, page, ItemFilters(everywhere=True, type="folder")), item_body)
+    return page_body(services.items.list(who, page, ItemFilters(everywhere=True, type="folder")), folder_body)
 
 
-@router.post("/folders", status_code=201)
+@folders.post("", status_code=201)
 def create_folder(body: FolderBody, who: Who, services: ServicesDep) -> dict:
-    return item_body(services.items.create_folder(who, name=body.name, parent_id=body.parent_id))
+    return folder_body(services.items.create_folder(who, name=body.name, parent_id=body.parent_id))
 
 
-@router.get("/folders/{folder_id}/path")
+@folders.get("/{folder_id}/path")
 def folder_path(folder_id: uuid.UUID, who: Who, services: ServicesDep) -> list[dict]:
     return [folder_body(folder) for folder in services.items.path(who, folder_id)]
 
@@ -151,18 +167,23 @@ async def upload_document(
     request: Request,
     who: Who,
     services: ServicesDep,
-    name: Annotated[str, Query(max_length=1000)],
-    parent_id: uuid.UUID | None = None,
+    show: ItemBody,
 ) -> dict:
-    """The request body is the file itself. Its real type is detected from its bytes."""
-    data = await read_file(request)
-    item = await run_in_threadpool(services.items.upload, who, io.BytesIO(data), name=name, parent_id=parent_id)
-    return item_body(item)
+    """Multipart: ``file`` and ``parent_id``. The file's real type is detected from its bytes."""
+    upload = await read_upload(request)
+    try:
+        parent_id = uuid.UUID(upload.fields["parent_id"]) if upload.fields.get("parent_id") else None
+    except ValueError:
+        raise ValidationFailed("Choose a folder.", details={"field": "parent_id"}) from None
+    item = await run_in_threadpool(
+        services.items.upload, who, io.BytesIO(upload.data), name=upload.name, parent_id=parent_id
+    )
+    return show(item)
 
 
 @router.post("/move", status_code=204)
 def move_items(body: MoveBody, who: Who, services: ServicesDep) -> None:
-    services.items.move(who, body.ids, parent_id=body.parent_id)
+    services.items.move(who, body.ids, parent_id=body.target_folder_id)
 
 
 @router.post("/trash", status_code=204)
@@ -175,37 +196,50 @@ def restore_items(body: IdsBody, who: Who, services: ServicesDep) -> None:
     services.items.restore(who, body.ids)
 
 
-@router.post("/delete-permanently", status_code=204)
+@router.post("/delete-forever", status_code=204)
 def delete_items(body: IdsBody, who: Who, services: ServicesDep) -> None:
     services.items.purge(who, body.ids)
 
 
 @router.get("/{item_id}")
-def get_item(item_id: uuid.UUID, who: Who, services: ServicesDep) -> dict:
-    return item_body(services.items.get(who, item_id))
+def get_item(item_id: uuid.UUID, who: Who, services: ServicesDep, show: ItemBody) -> dict:
+    return show(services.items.get(who, item_id))
 
 
 @router.patch("/{item_id}")
-def rename_item(item_id: uuid.UUID, body: RenameBody, who: Who, services: ServicesDep) -> dict:
-    return item_body(services.items.rename(who, item_id, name=body.name, version=body.version))
+def rename_item(item_id: uuid.UUID, body: RenameBody, who: Who, services: ServicesDep, show: ItemBody) -> dict:
+    return show(services.items.rename(who, item_id, name=body.name, version=body.version))
 
 
 @router.post("/{item_id}/copy", status_code=201)
-def copy_item(item_id: uuid.UUID, body: CopyBody, who: Who, services: ServicesDep) -> dict:
-    return item_body(services.items.copy(who, item_id, parent_id=body.parent_id))
+def copy_item(item_id: uuid.UUID, body: CopyBody, who: Who, services: ServicesDep, show: ItemBody) -> dict:
+    return show(services.items.copy(who, item_id, parent_id=body.target_folder_id))
 
 
-@router.put("/{document_id}/corrections")
-def save_corrections(document_id: uuid.UUID, body: CorrectionsBody, who: Who, services: ServicesDep) -> dict:
-    return item_body(
+@router.put("/{document_id}/extraction")
+def save_corrections(
+    document_id: uuid.UUID, body: CorrectionsBody, who: Who, services: ServicesDep, show: ItemBody
+) -> dict:
+    """Corrections by field, or ``text`` for the whole document. The OCR result never changes."""
+    return show(
         services.items.save_corrections(who, document_id, body.fields, reviewed=body.mark_reviewed)
     )
 
 
 @router.get("/{document_id}/content")
-def document_content(document_id: uuid.UUID, who: Who, services: ServicesDep) -> StreamingResponse:
-    """The original file, for the preview and for downloads."""
-    document, stream = services.items.open_content(who, document_id)
+def document_content(
+    document_id: uuid.UUID,
+    services: ServicesDep,
+    info: RequestInfoDep,
+    session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    token: Annotated[str | None, Query(max_length=200)] = None,
+) -> StreamingResponse:
+    """The original file, for the preview and for downloads. ``token`` comes from the
+    ``preview_url`` of the document; without it, the person must be signed in."""
+    if token is not None:
+        document, stream = services.items.open_link(token, document_id)
+    else:
+        document, stream = services.items.open_content(services.auth.authenticate(session, info), document_id)
     return StreamingResponse(
         _chunks(stream),
         media_type=document.mime_type,

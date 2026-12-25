@@ -41,6 +41,8 @@ CORE_TABLES = {
     "usage_events",
     "assistant_threads",
     "assistant_messages",
+    "password_resets",
+    "shared_settings",
 }
 
 

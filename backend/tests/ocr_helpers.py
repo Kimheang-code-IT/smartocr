@@ -21,12 +21,19 @@ BROKEN_PNG = b"\x89PNG\r\n\x1a\nbroken"
 
 
 def upload(client, name="scan.png", data=PNG, parent=None):
-    params = {"name": name} | ({"parent_id": parent} if parent else {})
-    return ok(client.post(DOCS, params=params, content=data), 201)
+    return ok(send_file(client, name, data, parent), 201)
+
+
+def send_file(client, name="scan.png", data=PNG, parent=None):
+    return client.post(DOCS, files={"file": (name, data)}, data={"parent_id": parent} if parent else {})
 
 
 def start(client, document, **options):
-    return ok(client.post(JOBS, json={"document_id": document["id"], "options": options}), 202)
+    return ok(send_job(client, document["id"], **options), 202)
+
+
+def send_job(client, document_id, **options):
+    return client.post(f"{DOCS}/{document_id}/ocr-jobs", json=options)
 
 
 def uow(api: Api):

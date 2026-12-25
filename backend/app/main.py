@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import assistant, auth, developer, documents, me, ocr, platform, reports, workspace
+from app.api import assistant, auth, billing, developer, documents, me, ocr, platform, reports, workspace
 from app.api.errors import error_response, install_error_handlers, unexpected_error
 from app.core.config import Settings, get_settings
 from app.db.session import create_db_engine, create_session_factory
@@ -45,8 +45,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.router.add_event_handler("shutdown", engine.dispose)
 
     install_error_handlers(app)
-    for module in (auth, me, workspace, platform, documents, ocr, developer, reports, assistant):
-        app.include_router(module.router, prefix="/api/v1")
+    for router in (
+        auth.router, me.router, workspace.router, platform.router, documents.folders, documents.router,
+        ocr.document_jobs, ocr.router, developer.router, reports.router, reports.activity, assistant.router,
+        billing.router,
+    ):
+        app.include_router(router, prefix="/api/v1")
 
     @app.middleware("http")
     async def request_guard(request: Request, call_next):

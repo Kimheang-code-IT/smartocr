@@ -177,21 +177,24 @@ def test_email_change_needs_the_code(api):
     url = "/api/v1/me/email"
     refused(ann.post(url, json={"email": "bob@example.test"}, headers=reauth(ann)), 409, "email_taken")
     sent = ok(ann.post(url, json={"email": "New@example.test"}, headers=reauth(ann)))
-    assert sent["pending_email"] == "new@example.test"
     assert me(ann)["email"] == "ann@example.test"
-    wrong = "000000" if sent["demo_code"] != "000000" else "111111"
+    [(address, _, code)] = api.codes
+    assert sent == {"pending_email": address} and address == "new@example.test"
+    wrong = "000000" if code != "000000" else "111111"
     refused(ann.post(f"{url}/confirm", json={"code": wrong}), 422, "validation")
-    profile = ok(ann.post(f"{url}/confirm", json={"code": sent["demo_code"]}))
+    profile = ok(ann.post(f"{url}/confirm", json={"code": code}))
     assert (profile["email"], profile["pending_email"], profile["email_verified"]) == ("new@example.test", None, True)
 
 
 def test_an_email_code_cannot_be_guessed_forever(api):
     ann = api.signup("ann@example.test")
     sent = ok(ann.post("/api/v1/me/email", json={"email": "new@example.test"}, headers=reauth(ann)))
-    wrong = "000000" if sent["demo_code"] != "000000" else "111111"
+    [(address, _, code)] = api.codes
+    assert sent == {"pending_email": address} and address == "new@example.test"
+    wrong = "000000" if code != "000000" else "111111"
     for _ in range(5):
         refused(ann.post("/api/v1/me/email/confirm", json={"code": wrong}), 422, "validation")
-    refused(ann.post("/api/v1/me/email/confirm", json={"code": sent["demo_code"]}), 422, "validation")
+    refused(ann.post("/api/v1/me/email/confirm", json={"code": code}), 422, "validation")
 
 
 def test_deleting_an_account_removes_personal_data_and_frees_the_email(api):

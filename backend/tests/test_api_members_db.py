@@ -10,7 +10,7 @@ from tests.api_client import me, ok, reauth, refused
 
 pytestmark = pytest.mark.db
 
-MEMBERS = "/api/v1/workspace/members"
+MEMBERS = "/api/v1/members"
 USERS = "/api/v1/admin/users"
 
 
@@ -39,9 +39,9 @@ def test_workspaces_do_not_see_each_other(api):
     api.member(ann, "bob@example.test", "member")
     assert emails(ann) == {"ann@example.test", "bob@example.test"} and emails(eve) == {"eve@example.test"}
     ann_id = me(ann)["id"]
-    refused(eve.put(f"{MEMBERS}/{ann_id}/role", json={"role": "viewer"}), 404, "not_found")
+    refused(eve.patch(f"{MEMBERS}/{ann_id}", json={"role": "viewer"}), 404, "not_found")
     refused(eve.delete(f"{MEMBERS}/{ann_id}"), 404, "not_found")
-    entries = ok(eve.get("/api/v1/workspace/audit-logs"))
+    entries = ok(eve.get("/api/v1/audit-logs"))
     assert entries["total"] == 0
 
 
@@ -50,24 +50,24 @@ def test_only_owners_manage_members(api):
     bob, cat = api.member(ann, "bob@example.test", "member"), api.member(ann, "cat@example.test", "viewer")
     for client in (bob, cat):
         refused(client.post(MEMBERS, json={"name": "X", "email": "x@example.test", "role": "owner"}), 403, "forbidden")
-        refused(client.put(f"{MEMBERS}/{me(client)['id']}/role", json={"role": "owner"}), 403, "forbidden")
-    refused(ann.put(f"{MEMBERS}/{me(ann)['id']}/role", json={"role": "member"}), 403, "forbidden")
+        refused(client.patch(f"{MEMBERS}/{me(client)['id']}", json={"role": "owner"}), 403, "forbidden")
+    refused(ann.patch(f"{MEMBERS}/{me(ann)['id']}", json={"role": "member"}), 403, "forbidden")
 
 
 def test_role_and_status_changes_work_at_once(api):
     ann = api.signup("ann@example.test")
     bob = api.member(ann, "bob@example.test", "member")
     bob_id = me(bob)["id"]
-    assert ok(ann.put(f"{MEMBERS}/{bob_id}/role", json={"role": "viewer"}))["role"] == "viewer"
+    assert ok(ann.patch(f"{MEMBERS}/{bob_id}", json={"role": "viewer"}))["role"] == "viewer"
     assert me(bob)["active_workspace"]["role"] == "viewer"
-    assert ok(ann.put(f"{MEMBERS}/{bob_id}/status", json={"disabled": True}))["disabled"]
+    assert ok(ann.patch(f"{MEMBERS}/{bob_id}", json={"disabled": True}))["disabled"]
     assert me(bob)["active_workspace"] is None
     refused(bob.get(MEMBERS), 403, "no_workspace")
-    ok(ann.put(f"{MEMBERS}/{bob_id}/status", json={"disabled": False}))
+    ok(ann.patch(f"{MEMBERS}/{bob_id}", json={"disabled": False}))
     assert emails(bob)
     ok(ann.delete(f"{MEMBERS}/{bob_id}"), 204)
     assert emails(ann) == {"ann@example.test"}
-    log = ok(ann.get("/api/v1/workspace/audit-logs"))["items"]
+    log = ok(ann.get("/api/v1/audit-logs"))["items"]
     assert [e["action"] for e in log] == ["Delete", "Enable", "Disable", "Update", "Create"]
     assert log[3]["changes"] == [{"field": "Role", "from": "member", "to": "viewer"}]
 
@@ -77,7 +77,7 @@ def test_two_owners_cannot_demote_each_other_at_the_same_moment(api):
     bob = api.member(ann, "bob@example.test", "owner")
     jobs = [(ann, me(bob)["id"]), (bob, me(ann)["id"])]
     with ThreadPoolExecutor(2) as pool:
-        codes = list(pool.map(lambda j: j[0].put(f"{MEMBERS}/{j[1]}/role", json={"role": "member"}).status_code, jobs))
+        codes = list(pool.map(lambda j: j[0].patch(f"{MEMBERS}/{j[1]}", json={"role": "member"}).status_code, jobs))
     assert sorted(codes) == [200, 403]
 
 
@@ -86,14 +86,16 @@ def test_the_only_owner_of_a_shared_workspace_cannot_delete_the_account(api):
     bob = api.member(ann, "bob@example.test", "member")
     body = {"confirm_email": "ann@example.test"}
     refused(ann.request("DELETE", "/api/v1/me", json=body, headers=reauth(ann)), 409, "last_owner")
-    ok(ann.put(f"{MEMBERS}/{me(bob)['id']}/role", json={"role": "owner"}))
+    ok(ann.patch(f"{MEMBERS}/{me(bob)['id']}", json={"role": "owner"}))
     ok(ann.request("DELETE", "/api/v1/me", json=body, headers=reauth(ann)), 204)
     assert emails(bob) == {"bob@example.test"}
 
 
 def test_the_standard_roles_are_listed(api):
-    roles = ok(api.signup("ann@example.test").get("/api/v1/workspace/roles"))
+    ann = api.signup("ann@example.test")
+    roles = ok(ann.get("/api/v1/roles"))["items"]
     assert [role["key"] for role in roles] == ["owner", "member", "viewer"]
+    refused(ann.put(f"/api/v1/roles/{roles[1]['id']}", json={"permissions": []}), 403, "forbidden")
     assert {"role": "Owner", "doctype": "Audit Log", "actions": ["view"]} in roles[0]["permissions"]
 
 
@@ -137,7 +139,7 @@ def test_platform_actions_are_audited_but_hidden_from_the_workspace(api):
     ok(admin.patch(f"{USERS}/{me(ann)['id']}", json={"name": "New name"}))
     entry = ok(admin.get("/api/v1/admin/audit-logs", params={"scope": "platform", "action": "Update"}))["items"][0]
     assert (entry["actor_email"], entry["resource"]) == ("admin@example.test", "ann@example.test")
-    assert ok(ann.get("/api/v1/workspace/audit-logs"))["total"] == 0
+    assert ok(ann.get("/api/v1/audit-logs"))["total"] == 0
 
 
 def test_the_last_super_admin_stays(api):

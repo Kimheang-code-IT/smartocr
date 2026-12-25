@@ -1,4 +1,4 @@
-"""Dashboard, reports, activity, assistant, privacy and platform numbers (DEC-33)."""
+"""Dashboard, reports, activity, privacy and platform numbers (DEC-33)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def work(api: Api, client) -> dict[str, dict]:
     for name in ("reviewed", "waiting", "failed"):
         start(client, documents[name])
     run_worker(api)
-    url = f"{DOCS}/{documents['reviewed']['id']}/corrections"
+    url = f"{DOCS}/{documents['reviewed']['id']}/extraction"
     ok(client.put(url, json={"fields": {"page_1": "checked"}, "mark_reviewed": True}))
     return documents
 
@@ -39,10 +39,10 @@ def test_dashboard_and_report_count_the_same_jobs(api, owner):
     work(api, owner)
     api.sql("UPDATE documents SET category = 'invoice' WHERE name = 'new.png'")
     board = ok(owner.get("/api/v1/reports/dashboard"))
-    assert (board["files"], board["completed"], board["needs_review"], board["failed"], board["in_flight"]) == (
+    assert (board["total_files"], board["completed_jobs"], board["needs_review"], board["failed_jobs"], board["processing_now"]) == (
         4, 1, 1, 1, 0
     )
-    assert {row["category"]: row["count"] for row in board["by_category"]} == {
+    assert {row["category"]: row["count"] for row in board["category_counts"]} == {
         "invoice": 1, "receipt": 0, "form": 0, "report": 0, "other": 3
     }
     first = (datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat()
@@ -53,14 +53,14 @@ def test_dashboard_and_report_count_the_same_jobs(api, owner):
     )
     assert totals["completion_rate"] == 67 and totals["documents"] == 4
     assert [day["submitted"] for day in report["by_day"]] == [0, 0, 3]
-    assert len(report["processing_times_ms"]) == 2
+    assert len(report["processing_time_sample_ms"]) == 2
     refused(owner.get("/api/v1/reports", params={"from": today(), "to": "2020-01-01"}), 422, "validation")
     refused(owner.get("/api/v1/reports"), 422, "validation")
 
 
 def test_activity_shows_what_happened_newest_first(api, owner):
     documents = work(api, owner)
-    feed = ok(owner.get("/api/v1/reports/activity", params={"limit": 50}))
+    feed = ok(owner.get("/api/v1/activity", params={"page_size": 50}))["items"]
     assert feed[0]["type"] == "extraction_saved" and feed[0]["document_id"] == documents["reviewed"]["id"]
     kinds = [item["type"] for item in feed]
     assert kinds.count("document_uploaded") == 4 and kinds.count("ocr_started") == 3
@@ -71,49 +71,10 @@ def test_activity_shows_what_happened_newest_first(api, owner):
 def test_another_workspace_has_its_own_numbers(api, owner):
     work(api, owner)
     stranger = api.signup("stranger@example.test")
-    assert ok(stranger.get("/api/v1/reports/dashboard"))["files"] == 0
-    assert ok(stranger.get("/api/v1/reports/activity")) == []
+    assert ok(stranger.get("/api/v1/reports/dashboard"))["total_files"] == 0
+    assert ok(stranger.get("/api/v1/activity"))["total"] == 0
     report = ok(stranger.get("/api/v1/reports", params={"from": today(), "to": today()}))
     assert report["totals"]["documents"] == 0 and report["totals"]["completion_rate"] == 0
-
-
-# -- assistant ------------------------------------------------------------------------
-
-
-def ask(client, text, **extra):
-    return ok(client.post("/api/v1/assistant/messages", json={"text": text, **extra}), 201)
-
-
-def test_assistant_answers_from_the_data_and_keeps_the_conversation(api, owner):
-    documents = work(api, owner)
-    first = ask(owner, "How many documents are there?")
-    assert "4 documents" in first["assistant_message"]["text"] and first["assistant_message"]["mock"] is True
-    second = ask(owner, "Which documents failed?", thread_id=first["thread_id"])
-    assert "failed.png" in second["assistant_message"]["text"]
-    about = ask(owner, "What does it say?", document_id=documents["waiting"]["id"])["assistant_message"]["text"]
-    assert "waiting.png" in about and "NOT REAL OCR" in about
-    status = ask(owner, "status?", document_id=documents["new"]["id"])["assistant_message"]["text"]
-    assert "not processed" in status
-    assert "No AI model" in ask(owner, "Write a poem")["assistant_message"]["text"]
-    thread = ok(owner.get(f"/api/v1/assistant/threads/{first['thread_id']}"))
-    assert [message["role"] for message in thread["messages"]] == ["user", "assistant"] * 2
-    assert ok(owner.get("/api/v1/assistant/threads"))[-1]["title"] == "How many documents are there?"
-    refused(owner.post("/api/v1/assistant/messages", json={"text": "  "}), 422, "validation")
-
-
-def test_a_conversation_is_private(api, owner):
-    document = upload(owner)
-    thread_id = ask(owner, "help")["thread_id"]
-    colleague = api.member(owner, "colleague@example.test", "member")
-    stranger = api.signup("stranger@example.test")
-    for client in (colleague, stranger):
-        refused(client.get(f"/api/v1/assistant/threads/{thread_id}"), 404, "not_found")
-        refused(
-            client.post("/api/v1/assistant/messages", json={"text": "x", "thread_id": thread_id}), 404, "not_found"
-        )
-        assert ok(client.get("/api/v1/assistant/threads")) == []
-    answer = ask(stranger, "What does it say?", document_id=document["id"])["assistant_message"]["text"]
-    assert "not found" in answer and "scan.png" not in answer
 
 
 # -- privacy --------------------------------------------------------------------------
@@ -138,7 +99,7 @@ def test_clearing_history_and_documents_needs_the_password(api, owner):
         refused(owner.delete(url), 401, "reauth_required")
     assert ok(owner.delete("/api/v1/me/ocr-history", headers=reauth(owner))) == {"removed": 3}
     cleared = ok(owner.get(f"{DOCS}/{documents['waiting']['id']}"))
-    assert cleared["ocr_status"] == "not_processed" and cleared["extracted_text"] is None
+    assert cleared["ocr_status"] == "not_processed" and "extracted_text" not in cleared
 
     start(owner, documents["new"])
     refused(owner.delete("/api/v1/me/documents", headers=reauth(owner)), 409, "document_busy")
@@ -191,5 +152,5 @@ def test_suspending_a_person_revokes_their_keys(api, owner):
 def test_viewers_see_reports_and_jobs(api, owner):
     work(api, owner)
     viewer = api.member(owner, "viewer@example.test", "viewer")
-    assert ok(viewer.get("/api/v1/reports/dashboard"))["files"] == 4
+    assert ok(viewer.get("/api/v1/reports/dashboard"))["total_files"] == 4
     assert ok(viewer.get(JOBS))["total"] == 3

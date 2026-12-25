@@ -21,7 +21,7 @@ def test_seed_creates_the_demo_accounts_and_documents(api: Api, tmp_path, monkey
             assert ok(login.get("/api/v1/admin/overview"))["workspaces"] == 1
     owner = api.browser()
     ok(owner.post("/api/v1/auth/login", json={"email": "demo@smartocr.local", "password": "a-test-password"}))
-    members = {m["email"].split("@")[0]: (m["role"], m["status"]) for m in ok(owner.get("/api/v1/workspace/members"))["items"]}
+    members = {m["email"].split("@")[0]: (m["role"], m["status"]) for m in ok(owner.get("/api/v1/members"))["items"]}
     assert members["sophy"] == ("viewer", "active") and members["dara"] == ("member", "invited")
-    found = ok(owner.get("/api/v1/documents/search"))
+    found = ok(owner.get("/api/v1/documents/search"))["items"]
     assert len(found) == 3 and run_worker(api) == 3

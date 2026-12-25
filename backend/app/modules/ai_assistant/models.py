@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Text, Uuid, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -39,6 +40,11 @@ class AssistantMessage(Base):
     role: Mapped[str] = mapped_column(Text, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     document_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    #: Something the assistant offers to do; it runs only after the person confirms.
+    action: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    #: Cards, checked steps and next questions, exactly as the screen shows them.
+    extras: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    rating: Mapped[str | None] = mapped_column(Text, nullable=True)
     # clock_timestamp(): question and answer are saved together but keep their order.
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
@@ -52,5 +58,6 @@ class AssistantMessage(Base):
             name="fk_assistant_messages_thread_id_assistant_threads",
         ),
         CheckConstraint("role IN ('user','assistant')", name="role"),
+        CheckConstraint("rating IN ('up','down')", name="rating"),
         Index("ix_assistant_messages_thread_id_created_at", "thread_id", "created_at"),
     )

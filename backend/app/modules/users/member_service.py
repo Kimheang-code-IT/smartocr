@@ -157,6 +157,15 @@ class MemberService:
             views.append(RoleView(role, permissions))
         return views
 
+    def refuse_role_change(self, who: SignedIn, role_id: uuid.UUID) -> None:
+        """The standard roles are fixed (approved matrix), and own roles do not exist yet."""
+        account_id = who.actor().account_id
+        with self._uow_factory() as uow:
+            role = uow.session.scalar(select(Role).where(Role.id == role_id, Role.account_id == account_id))
+        if role is None:
+            raise ResourceNotFound("role")
+        raise PermissionDenied("Standard roles can't be changed.")
+
     def audit_log(self, who: SignedIn, page: PageRequest) -> Page[AuditEvent]:
         account_id = who.actor().account_id
         with self._uow_factory() as uow:

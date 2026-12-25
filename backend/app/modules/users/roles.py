@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.modules.users.models import Role, RolePermission
+from app.modules.users.models import Account, Membership, Role, RolePermission
 
 WORKSPACE_ROLES = ("owner", "member", "viewer")
 
@@ -69,6 +69,17 @@ def create_workspace_roles(session: Session, account_id: uuid.UUID) -> dict[str,
         )
     session.flush()
     return ids
+
+
+def add_workspace(session: Session, owner_id: uuid.UUID, name: str) -> uuid.UUID:
+    """A new workspace with the standard roles and its first owner."""
+    account = Account(name=name)
+    session.add(account)
+    session.flush()
+    roles = create_workspace_roles(session, account.id)
+    session.add(Membership(user_id=owner_id, account_id=account.id, role_id=roles["owner"]))
+    session.flush()
+    return account.id
 
 
 @dataclass(frozen=True, slots=True)

@@ -20,6 +20,7 @@ from app.db.uow import UnitOfWork
 from app.modules.auth.context import SignedIn
 from app.shared.authorization import Authorizer
 from app.shared.errors import ValidationFailed
+from app.shared.pagination import Page, PageRequest
 
 CATEGORIES = ("invoice", "receipt", "form", "report", "other")
 MAX_DAYS = 366
@@ -98,7 +99,15 @@ _ACTIVITY = text(
            CASE WHEN j.status = 'failed' THEN 'OCR failed for ' ELSE 'OCR finished for ' END || d.name, d.id
     FROM ocr_jobs j JOIN documents d ON d.id = j.document_id
     WHERE j.account_id = :account AND j.status IN ('completed', 'failed') AND j.finished_at IS NOT NULL
-    ORDER BY at DESC, id LIMIT :limit
+    ORDER BY at DESC, id LIMIT :limit OFFSET :offset
+    """
+)
+
+_ACTIVITY_COUNT = text(
+    """
+    SELECT (SELECT count(*) FROM audit_events WHERE account_id = :account AND activity_type IS NOT NULL)
+         + (SELECT count(*) FROM ocr_jobs WHERE account_id = :account AND status IN ('completed', 'failed')
+             AND finished_at IS NOT NULL)
     """
 )
 
@@ -158,11 +167,14 @@ class ReportService:
                 durations_ms=list(session.scalars(_DURATIONS, values)),
             )
 
-    def activity(self, who: SignedIn, limit: int) -> list[Activity]:
+    def activity(self, who: SignedIn, page: PageRequest) -> Page[Activity]:
+        """Newest first."""
         account = self._allow(who)
         with self._uow_factory() as uow:
-            rows = uow.session.execute(_ACTIVITY, {"account": account, "limit": limit}).mappings()
-            return [Activity(**row) for row in rows]
+            total = uow.session.scalar(_ACTIVITY_COUNT, {"account": account})
+            values = {"account": account, "limit": page.page_size, "offset": page.offset}
+            rows = uow.session.execute(_ACTIVITY, values).mappings().all()
+            return Page.of((Activity(**row) for row in rows), request=page, total=total)
 
     def _allow(self, who: SignedIn) -> uuid.UUID:
         actor = who.actor()

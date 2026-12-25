@@ -1,7 +1,8 @@
-"""/auth: session, login, sign-up, logout and password re-check."""
+"""/auth: session, open workspace, login, sign-up, forgotten password, logout, password re-check."""
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Request, Response
@@ -23,6 +24,19 @@ class LoginBody(ApiModel):
 
 class SignupBody(LoginBody):
     name: Short
+
+
+class ResetBody(ApiModel):
+    email: Short
+
+
+class NewPasswordBody(ResetBody):
+    code: Short
+    new_password: Short
+
+
+class WorkspaceChoiceBody(ApiModel):
+    workspace_id: uuid.UUID
 
 
 class PasswordBody(ApiModel):
@@ -57,6 +71,22 @@ def _set_cookie(request: Request, response: Response, token: str) -> None:
 @router.get("/session")
 def get_session(who: Who) -> dict:
     return session_body(who)
+
+
+@router.put("/session/workspace", status_code=204)
+def open_workspace(body: WorkspaceChoiceBody, who: Who, services: ServicesDep) -> None:
+    services.workspaces.open(who, body.workspace_id)
+
+
+@router.post("/password-reset", status_code=204)
+def request_password_reset(body: ResetBody, services: ServicesDep, info: RequestInfoDep) -> None:
+    """The same answer for every address, with or without an account."""
+    services.password_reset.request(body.email, info)
+
+
+@router.post("/password-reset/confirm", status_code=204)
+def reset_password(body: NewPasswordBody, services: ServicesDep, info: RequestInfoDep) -> None:
+    services.password_reset.confirm(body.email, body.code, body.new_password, info)
 
 
 @router.post("/login")

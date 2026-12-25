@@ -53,7 +53,8 @@ Who = Annotated[SignedIn, Depends(get_signed_in)]
 
 
 def signed_in_or_key(scope: str) -> Callable[..., SignedIn]:
-    """For routes that programs may call too, with an ``X-API-Key`` that has ``scope``."""
+    """For routes that programs may call too, with a key that has ``scope``, sent as
+    ``Authorization: Bearer <key>`` or ``X-API-Key: <key>``."""
 
     def resolve(
         request: Request,
@@ -61,7 +62,11 @@ def signed_in_or_key(scope: str) -> Callable[..., SignedIn]:
         info: RequestInfoDep,
         token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
         api_key: Annotated[str | None, Header(alias="X-API-Key", max_length=200)] = None,
+        authorization: Annotated[str | None, Header(max_length=300)] = None,
     ) -> SignedIn:
+        if api_key is None and authorization is not None:
+            kind, _, value = authorization.partition(" ")
+            api_key = value.strip() if kind.lower() == "bearer" else ""  # "" is refused as a wrong key
         if api_key is None:
             return services.auth.authenticate(token, info)
         call = services.keys.accept_call(
@@ -97,6 +102,11 @@ FromDay = Annotated[date | None, Query(alias="from")]
 ToDay = Annotated[date | None, Query(alias="to")]
 
 
+def present(body: dict) -> dict:
+    """Leave out what is not known yet; the frontend's optional fields are never null."""
+    return {key: value for key, value in body.items() if value is not None}
+
+
 def page_body(page, to_item) -> dict:
     return {
         "items": [to_item(item) for item in page.items],
@@ -106,10 +116,8 @@ def page_body(page, to_item) -> dict:
     }
 
 
-async def read_file(request: Request) -> bytes:
-    """The request body as a file. Stops as soon as it is too large, whatever
-    Content-Length says."""
-    limit = request.app.state.settings.upload_max_bytes
+async def read_body(request: Request, limit: int) -> bytes:
+    """Stops as soon as the body is too large, whatever Content-Length says."""
     data = bytearray()
     async for chunk in request.stream():
         data += chunk

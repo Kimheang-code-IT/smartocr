@@ -12,11 +12,11 @@
 | **FR-03** Preview and correction | Preview, corrections beside the original text, "reviewed" state | `test_api_documents_db` | **Implemented for development** | Version history of corrections (`E03`) |
 | **FR-04** Classification | None | — | **Not started** | `D7` scope unresolved; tables deliberately excluded |
 | **FR-05** Structured fields | None | — | **Not started** | `F01` field contract (`D5`); extraction module owned with Kimheang |
-| **FR-06** AI assistant | Stored conversations with fixed answers, marked as mock | `test_api_reports_db` | **Partial: no AI model** | Model decision |
+| **FR-06** AI assistant | Stored conversations with fixed answers, marked as mock; proposed actions run after "Confirm" | `test_api_assistant_db` | **Partial: no AI model** | Model decision |
 | **FR-07** Document management | Folders, search, filters, move, copy, rename, trash, restore, permanent delete | `test_api_documents_db` | **Implemented for development** | Retention decision for trash |
 | **FR-08** Export | None | — | **Not started** | Reports/export owned by Kimheang; `F06` contract |
 | **FR-09** Reporting | Dashboard, date-range report, activity, platform numbers | `test_api_reports_db` | **Implemented for development** | Report screen, export |
-| **FR-10** User security | Development login, sessions, three workspace roles, platform roles, audit log | `test_api_auth_db`, `test_api_members_db` | **Partial: development login** | OIDC (`D4`), role names, Kimheang's review |
+| **FR-10** User security | Development login, sessions, password reset, several workspaces, three workspace roles, platform roles, audit log | `test_api_auth_db`, `test_api_members_db`, `test_api_contract_db` | **Partial: development login** | OIDC (`D4`), role names, Kimheang's review |
 | **FR-11** Developer management | API keys: create once, rotate, revoke; usage and a monthly limit | `test_api_developer_db` | **Implemented for development** | Plans and quotas (`R-09`) |
 | **FR-12** Public OCR API | `POST /ocr/extract` and result with an API key | `test_api_developer_db` | **Implemented for development** | Kimheang's review of the contract |
 | **FR-13** Operations | DB migration/rollback verified locally; no CI/deploy | DB suite 32 passed (2026-12-09) | **Partial — local only** | No CI (`B-08`), no staging, no backup/restore drill |

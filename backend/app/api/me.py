@@ -101,10 +101,7 @@ def remove_avatar(who: Who, services: ServicesDep) -> dict:
 
 @router.post("/email")
 def request_email_change(body: EmailBody, who: Who, services: ServicesDep, reauth: Reauth = None) -> dict:
-    pending, code = services.account.request_email_change(who, body.email, reauth)
-    # DEVELOPMENT ONLY: without a mail service the code can only be shown here.
-    # The whole login is refused outside development (see create_app).
-    return {"pending_email": pending, "demo_code": code}
+    return {"pending_email": services.account.request_email_change(who, body.email, reauth)}
 
 
 @router.post("/email/confirm")

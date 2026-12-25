@@ -11,6 +11,7 @@ from app.api.auth import Short
 from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body
 from app.api.ocr import error_message
 from app.api.workspace import audit_body
+from app.modules.billing.service import FREE_PLAN
 from app.modules.users.platform_service import PlatformUserView
 
 router = APIRouter(prefix="/admin", tags=["platform administration"])
@@ -122,9 +123,9 @@ def overview(who: Who, services: ServicesDep) -> dict:
 
 @router.get("/workspaces")
 def list_workspaces(who: Who, page: Paging, services: ServicesDep) -> dict:
-    # There are no plans and no workspace suspension yet, so every workspace is active.
+    # There are no paid plans and no workspace suspension yet, so every workspace is active.
     return page_body(
-        services.platform_stats.workspaces(who, page), lambda row: {**row, "plan": None, "status": "active"}
+        services.platform_stats.workspaces(who, page), lambda row: {**row, "plan": FREE_PLAN["name"], "status": "active"}
     )
 
 
@@ -154,7 +155,7 @@ def system_health(who: Who, services: ServicesDep) -> dict:
             {
                 "job_id": row["job_id"],
                 # Not the file name: administrators do not see document contents.
-                "document": f"Document {str(row['document_id'])[:8]}",
+                "document_name": f"Document {str(row['document_id'])[:8]}",
                 "at": row["at"],
                 "error": error_message(row["error_code"]),
             }
@@ -162,4 +163,12 @@ def system_health(who: Who, services: ServicesDep) -> dict:
         ],
         "api_requests": data["totals"]["api_requests"],
         "api_errors": data["totals"]["api_errors"],
+        "services": [
+            {"key": "api", "status": "operational", "detail": "Answered this request."},
+            {"key": "database", "status": "operational", "detail": "Answered this request."},
+            {"key": "queue", "status": "operational", "detail": f"{jobs['queued']} waiting, {jobs['processing']} running."},
+            # The API cannot see the worker or its model, so it does not claim that they work.
+            {"key": "ocr_model", "status": "unknown", "detail": "Runs in the OCR worker, which reports no health yet."},
+            {"key": "storage", "status": "unknown", "detail": "Not checked."},
+        ],
     }

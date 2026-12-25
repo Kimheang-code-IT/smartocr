@@ -9,9 +9,10 @@ by Kimheang**, and must not be deployed. Three parts are development stand-ins:
 | Sign-in | Email and password in our database | The OIDC login (`D4`, Kimheang) |
 | OCR | A placeholder that **does not read documents**; every text says so | The dots.ocr adapter and page renderer (Kimheang) |
 | File storage | A folder on this computer | The R2 adapter (`B-11`) |
+| Email | Codes are printed in the API terminal | A mail service |
 
 `APP_ENV=production` refuses to start with any of them. Details and the list of
-routes: `docs/09-implementation/backend/API-http-api-2026-12-25.md`.
+limits: `docs/09-implementation/backend/API2-frontend-contract-2026-12-25.md`.
 
 ## Run it
 
@@ -38,10 +39,15 @@ export APP_ENV=development DEVELOPMENT_LOGIN=true DEVELOPMENT_OCR_ENGINE=true
 export STORAGE_DIR="$HOME/smartocr-files" FRONTEND_ORIGINS=http://localhost:3000
 ```
 
-Create the tables and the demo data (once; choose your own password):
+Create or update the tables. Do this again after every update of the code:
 
 ```bash
 .venv/bin/alembic upgrade head
+```
+
+Add the demo data (once; choose your own password):
+
+```bash
 SEED_PASSWORD=choose-one .venv/bin/python -m scripts.seed_demo
 ```
 
@@ -57,21 +63,19 @@ Terminal 2, the worker:
 .venv/bin/python -m worker.main
 ```
 
-Terminal 3, the frontend, from the patched `frontend/` folder (see below). `pnpm`
-is only needed for the first install; `npx pnpm install` works without it.
+Terminal 3, the frontend, from `frontend/`. The first line is needed once, and
+again when `package.json` changes.
 
 ```bash
-export NEXT_PUBLIC_SMARTOCR_API_MODE=http
-export NEXT_PUBLIC_SMARTOCR_API_BASE_URL=http://localhost:8000
-node_modules/.bin/next dev -p 3000
+npx --yes pnpm@11.9.0 install --frozen-lockfile
+NEXT_PUBLIC_SMARTOCR_API_BASE_URL=http://localhost:8000 node_modules/.bin/next dev -p 3000
 ```
 
 The seed creates `demo@smartocr.local` (workspace owner) and `admin@smartocr.local`
 (platform administrator) with the password you chose. Interactive route list:
 <http://localhost:8000/docs>.
 
-The frontend needs the changes in
-`docs/09-implementation/handoffs/2026-12-25-frontend-http-adapter.md`. Open it as
+Without the address the frontend shows its own sample data. Open it as
 `http://localhost:3000`, not `127.0.0.1`: the session cookie belongs to one name.
 
 One FastAPI application owns the HTTP API. Business logic is organized into

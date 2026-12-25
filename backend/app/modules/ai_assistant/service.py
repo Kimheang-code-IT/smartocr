@@ -1,35 +1,39 @@
-"""The assistant's conversations, with fixed answers instead of an AI model (DEC-33).
+"""The assistant's conversations (DEC-33, DEC-35).
 
-There is no language model behind this. ``build_reply`` recognizes a few English
-questions and answers them from the database; everything else gets an honest "not
-available". The API marks every message with ``mock: true`` so the screen can say so.
-A real assistant replaces ``build_reply`` only.
+There is no language model behind this; ``replies.py`` answers set phrases from the
+database, and every message says ``mock: true``.
+
+An action is stored with the answer as a proposal and runs once, after the person
+confirms it. It runs through the same services as the screens, so the person's own
+role decides what is allowed. If the server stops in the middle, the action stays
+"running" and is not repeated.
 """
 
 from __future__ import annotations
 
-import re
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.uow import UnitOfWork
 from app.modules.ai_assistant.models import AssistantMessage, AssistantThread
+from app.modules.ai_assistant.phrases import Speaker, language_of
+from app.modules.ai_assistant.replies import Reply, build_reply, documents_block
 from app.modules.auth.context import SignedIn
-from app.modules.documents.item_queries import Item, ItemFilters, ItemQueries
+from app.modules.documents.item_service import ItemService
+from app.modules.ocr.job_service import OcrJobService
 from app.shared.authorization import Authorizer
 from app.shared.context import Scope
-from app.shared.errors import ResourceNotFound, ValidationFailed
-from app.shared.pagination import PageRequest
+from app.shared.errors import Conflict, DomainError, ResourceNotFound, ValidationFailed
+from app.shared.pagination import Page, PageRequest
 
 MAX_MESSAGE = 4000
 TITLE_LENGTH = 42
-EXCERPT_LINES = 6
-SHOWN_FAILURES = 10
-NOTE = "_Automatic answer from your workspace data. No AI model is connected._"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,21 +44,28 @@ class Exchange:
 
 
 class AssistantService:
-    def __init__(self, *, uow_factory: Callable[[], UnitOfWork], authorizer: Authorizer) -> None:
+    def __init__(
+        self, *, uow_factory: Callable[[], UnitOfWork], authorizer: Authorizer, items: ItemService,
+        jobs: OcrJobService,
+    ) -> None:
         self._uow_factory = uow_factory
         self._authorizer = authorizer
+        self._items = items
+        self._jobs = jobs
 
-    def threads(self, who: SignedIn) -> list[AssistantThread]:
+    def threads(self, who: SignedIn, page: PageRequest) -> Page[AssistantThread]:
         self._allow(who)
+        own = (AssistantThread.user_id == who.user_id, AssistantThread.account_id == who.account_id)
         with self._uow_factory() as uow:
-            return list(
-                uow.session.scalars(
-                    select(AssistantThread)
-                    .where(AssistantThread.user_id == who.user_id, AssistantThread.account_id == who.account_id)
-                    .order_by(AssistantThread.updated_at.desc(), AssistantThread.id)
-                    .limit(100)
-                )
-            )
+            total = uow.session.scalar(select(func.count()).select_from(AssistantThread).where(*own)) or 0
+            rows = uow.session.scalars(
+                select(AssistantThread)
+                .where(*own)
+                .order_by(AssistantThread.updated_at.desc(), AssistantThread.id)
+                .limit(page.page_size)
+                .offset(page.offset)
+            ).all()
+            return Page.of(rows, request=page, total=total)
 
     def thread(self, who: SignedIn, thread_id: uuid.UUID) -> tuple[AssistantThread, list[AssistantMessage]]:
         self._allow(who)
@@ -71,6 +82,7 @@ class AssistantService:
         self, who: SignedIn, text: str, *, thread_id: uuid.UUID | None, document_id: uuid.UUID | None
     ) -> Exchange:
         scope = self._allow(who)
+        started = time.monotonic()
         text = text.strip()
         if not text or len(text) > MAX_MESSAGE or "\x00" in text:
             raise ValidationFailed(
@@ -90,20 +102,109 @@ class AssistantService:
                 thread.updated_at = func.now()
             session.flush()
             reply = build_reply(session, scope, text, document_id)
-            messages = []
-            for role, content in (("user", text), ("assistant", reply)):
-                message = AssistantMessage(
-                    thread_id=thread.id, role=role, text=content, document_id=document_id
-                )
-                session.add(message)
-                session.flush()
-                messages.append(message)
-            return Exchange(thread.id, *messages)
+            question = AssistantMessage(thread_id=thread.id, role="user", text=text, document_id=document_id)
+            session.add(question)
+            session.flush()
+            answer = _add_answer(session, thread.id, document_id, reply, started)
+            return Exchange(thread.id, question, answer)
+
+    # -- answering a proposal ---------------------------------------------------------
+
+    def run_action(self, who: SignedIn, message_id: uuid.UUID) -> None:
+        self._allow(who)
+        with self._uow_factory() as uow:
+            message = _proposal(uow.session, who, message_id)
+            action = message.action
+            thread_id, document_id, say = message.thread_id, message.document_id, Speaker(language_of(message.text))
+            # Saved before the work starts: a second click finds "running" and is refused.
+            message.action = {**action, "status": "running"}
+        try:
+            reply, status = self._perform(who, action, say), "done"
+        except DomainError as error:
+            reply, status = Reply(error.message), "failed"
+        except Exception:
+            self._finish(message_id, thread_id, document_id, Reply(say("went_wrong")), "failed")
+            raise
+        self._finish(message_id, thread_id, document_id, reply, status)
+
+    def cancel_action(self, who: SignedIn, message_id: uuid.UUID) -> None:
+        self._allow(who)
+        with self._uow_factory() as uow:
+            message = _proposal(uow.session, who, message_id)
+            message.action = {**message.action, "status": "cancelled"}
+
+    def rate(self, who: SignedIn, message_id: uuid.UUID, rating: str | None) -> None:
+        self._allow(who)
+        with self._uow_factory() as uow:
+            message = _own_message(uow.session, who, message_id)
+            if message.role != "assistant":
+                raise ResourceNotFound("answer")
+            message.rating = rating
+
+    def _perform(self, who: SignedIn, action: dict[str, Any], say: Speaker) -> Reply:
+        targets = [uuid.UUID(target) for target in action["target_ids"]]
+        if action["type"] == "create_folder":
+            folder = self._items.create_folder(who, name=action["value"], parent_id=None)
+            return Reply(say("folder_done"), blocks=[{"type": "folder", "id": str(folder.id), "name": folder.name}])
+        if action["type"] == "rename_document":
+            document = self._items.rename(who, targets[0], name=action["value"], version=None)
+            return Reply(say("rename_done"), blocks=[documents_block([document])])
+
+        started, refused = [], []
+        for name, document_id in zip(action["items"], targets, strict=True):
+            try:
+                self._start_ocr(who, document_id, retry=action["type"] == "retry_ocr")
+                started.append(self._items.get(who, document_id))
+            except DomainError as error:
+                refused.append(f"- {name}: {error.message}")
+        if not started:
+            raise Conflict("\n".join([say("all_failed"), *refused]))
+        lines = [say("ocr_started", count=len(started))]
+        if refused:
+            lines += ["", say("some_failed"), *refused]
+        return Reply("\n".join(lines), blocks=[documents_block(started)])
+
+    def _start_ocr(self, who: SignedIn, document_id: uuid.UUID, *, retry: bool) -> None:
+        last = self._jobs.list(who, PageRequest(1, 1, 1), document_id=document_id).items if retry else ()
+        if last and last[0].status == "failed":
+            self._jobs.retry(who, last[0].job.id)
+        else:
+            self._jobs.start(who, document_id, {}, request_key=None)
+
+    def _finish(
+        self, message_id: uuid.UUID, thread_id: uuid.UUID, document_id: uuid.UUID | None, reply: Reply, status: str
+    ) -> None:
+        with self._uow_factory() as uow:
+            message = uow.session.get(AssistantMessage, message_id)
+            if message is None:  # the conversation was deleted while the action ran
+                return
+            message.action = {**message.action, "status": status}
+            uow.session.get_one(AssistantThread, thread_id).updated_at = func.now()
+            _add_answer(uow.session, thread_id, document_id, reply)
 
     def _allow(self, who: SignedIn) -> Scope:
         actor = who.actor()
         self._authorizer.authorize(actor, "documents.get")
         return actor.scope()
+
+
+def _add_answer(
+    session: Session, thread_id: uuid.UUID, document_id: uuid.UUID | None, reply: Reply, started: float | None = None
+) -> AssistantMessage:
+    extras: dict[str, Any] = {}
+    if reply.blocks:
+        extras["blocks"] = reply.blocks
+    if reply.suggestions:
+        extras["suggestions"] = reply.suggestions
+    if reply.steps and started is not None:
+        extras["thinking"] = {"steps": reply.steps, "duration_ms": round((time.monotonic() - started) * 1000)}
+    message = AssistantMessage(
+        thread_id=thread_id, role="assistant", text=reply.text, document_id=document_id,
+        action=reply.action, extras=extras or None,
+    )
+    session.add(message)
+    session.flush()
+    return message
 
 
 def _thread(session: Session, who: SignedIn, thread_id: uuid.UUID) -> AssistantThread:
@@ -119,48 +220,27 @@ def _thread(session: Session, who: SignedIn, thread_id: uuid.UUID) -> AssistantT
     return thread
 
 
-def build_reply(session: Session, scope: Scope, question: str, document_id: uuid.UUID | None) -> str:
-    asks = lambda words: re.search(rf"\b({words})", question, re.IGNORECASE) is not None  # noqa: E731
-    items = ItemQueries(session)
-    if document_id is not None:
-        document = items.get(scope, document_id)
-        if document is None or document.kind != "file":
-            return "The selected document was not found. It may have been deleted."
-        if document.trashed_at is not None:
-            return "This document is in the trash. Restore it first, or ask about another document."
-        return _about(document, status_only=asks("status|state|progress"))
-
-    def count(filters: ItemFilters) -> tuple[int, tuple[Item, ...]]:
-        page = items.list(scope, PageRequest(1, SHOWN_FAILURES, SHOWN_FAILURES), filters)
-        return page.total, page.items
-
-    if asks("failed|failure"):
-        number, failed = count(ItemFilters(everywhere=True, ocr_status="failed"))
-        if not number:
-            return f"No document has a failed OCR run.\n\n{NOTE}"
-        names = "\n".join(f"- {item.name}" for item in failed)
-        more = f"\n- and {number - len(failed)} more" if number > len(failed) else ""
-        return f"OCR failed for {number} document(s):\n{names}{more}\n\nRetry them in the Extraction queue.\n\n{NOTE}"
-    if asks("how many|count|number of|files|documents"):
-        files, _ = count(ItemFilters(everywhere=True, files_only=True))
-        folders, _ = count(ItemFilters(everywhere=True, type="folder"))
-        return f"This workspace has **{files} documents** in **{folders} folders**, without the trash.\n\n{NOTE}"
-    return (
-        "No AI model is connected, so I can only answer a few questions:\n"
-        "- How many documents are there?\n"
-        "- Which documents failed?\n"
-        "- With a document selected: its OCR status and the beginning of its text."
+def _own_message(session: Session, who: SignedIn, message_id: uuid.UUID) -> AssistantMessage:
+    """Locked until the transaction ends."""
+    message = session.scalar(
+        select(AssistantMessage)
+        .join(AssistantThread, AssistantThread.id == AssistantMessage.thread_id)
+        .where(
+            AssistantMessage.id == message_id,
+            AssistantThread.user_id == who.user_id,
+            AssistantThread.account_id == who.account_id,
+        )
+        .with_for_update(of=AssistantMessage)
     )
+    if message is None:
+        raise ResourceNotFound("message")
+    return message
 
 
-def _about(document: Item, *, status_only: bool) -> str:
-    status = (document.ocr_status or "").replace("_", " ")
-    answer = f"**{document.name}**: OCR status **{status}**."
-    if not status_only:
-        if document.text:
-            lines = document.text.splitlines()
-            excerpt = "\n> ".join(lines[:EXCERPT_LINES])
-            answer += f"\n\nBeginning of the text:\n> {excerpt}"
-        else:
-            answer += " There is no text yet. Run OCR first."
-    return f"{answer}\n\n{NOTE}"
+def _proposal(session: Session, who: SignedIn, message_id: uuid.UUID) -> AssistantMessage:
+    message = _own_message(session, who, message_id)
+    if message.action is None:
+        raise ResourceNotFound("action")
+    if message.action["status"] != "proposed":
+        raise Conflict("That action was already answered.")
+    return message

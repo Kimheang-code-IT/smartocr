@@ -94,6 +94,14 @@ Read `documents/trash_retention.py`, then `claim_next` and `_within_account_limi
 49. Somebody restores a document while the clean-up runs. What stops it from being deleted?
 50. Why does `_within_account_limit` count again after it has the lock?
 
+## I. The frontend of main (added 2026-12-25, `DEC-35`)
+
+Read `app/shared/signed_links.py`, `auth/password_reset.py`, `users/workspace_service.py` and `settings/service.py`.
+51. A file link works without a login. What limits the damage when somebody copies it?
+52. Why does the answer to "forgot password" not say whether the address has an account?
+53. A person loses access to the workspace they have open. What do they see next?
+54. Two administrators save the same settings. What happens to the second one?
+
 ## Review log
 
 | Date | File | Result (reviewed / corrected / open question) | Notes |

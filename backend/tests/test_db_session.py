@@ -9,7 +9,8 @@ from __future__ import annotations
 import importlib
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Column, MetaData, Table, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 
 from app.db import session as session_module
@@ -35,6 +36,24 @@ def test_no_module_level_engine_or_session() -> None:
     assert not isinstance(getattr(module, "engine", None), Engine)
     assert getattr(module, "engine", None) is None
     assert getattr(module, "SessionLocal", None) is None
+
+
+def test_khmer_works_in_a_database_without_utf8(engine: Engine) -> None:
+    """``initdb`` makes a SQL_ASCII database on a computer without a language setting."""
+
+    name = "smartocr_ascii_test"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as admin:
+        admin.execute(text(f"CREATE DATABASE {name} ENCODING 'SQL_ASCII' TEMPLATE template0"))
+        ascii_engine = create_db_engine(engine.url.set(database=name).render_as_string(hide_password=False))
+        try:
+            with ascii_engine.begin() as connection:
+                connection.execute(text("CREATE TABLE t (plain text, data jsonb)"))
+                table = Table("t", MetaData(), Column("plain", Text), Column("data", JSONB))
+                connection.execute(table.insert().values(plain="ខ្មែរ", data={"text": "ខ្មែរ"}))
+                assert connection.execute(table.select()).one() == ("ខ្មែរ", {"text": "ខ្មែរ"})
+        finally:
+            ascii_engine.dispose()
+            admin.execute(text(f"DROP DATABASE {name}"))
 
 
 def test_connection_check(engine: Engine) -> None:

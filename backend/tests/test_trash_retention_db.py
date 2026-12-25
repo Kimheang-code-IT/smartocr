@@ -53,15 +53,15 @@ def test_the_owners_days_decide_and_the_file_goes_too(api, owner):
     assert left(api) == ["default-6-days.png", "default-8-days.png", "default-in-use.png", "quick-6-days.png", "quick-in-use.png"]
     clean(api)
     assert api.sql("SELECT count(*) FROM object_deletions WHERE deleted_at IS NULL") == [(0,)]
-    entries = ok(quick.get("/api/v1/workspace/audit-logs"))["items"]
+    entries = ok(quick.get("/api/v1/audit-logs"))["items"]
     gone = [e for e in entries if e["action"] == "Delete"]
     assert {e["resource"] for e in gone} == {"quick-old.png", "quick-8-days.png"}
     assert gone[0]["actor_id"] is None and "after 7 days in the trash" in gone[0]["details"]
 
 
 def test_a_folder_goes_after_its_content_and_restored_items_stay(api, owner):
-    outer = ok(owner.post(f"{DOCS}/folders", json={"name": "Outer"}), 201)
-    inner = ok(owner.post(f"{DOCS}/folders", json={"name": "Inner", "parent_id": outer["id"]}), 201)
+    outer = ok(owner.post("/api/v1/folders", json={"name": "Outer"}), 201)
+    inner = ok(owner.post("/api/v1/folders", json={"name": "Inner", "parent_id": outer["id"]}), 201)
     upload(owner, "deep.png", parent=inner["id"])
     saved = upload(owner, "saved.png", parent=outer["id"])
     trash(api, owner, outer, 40)

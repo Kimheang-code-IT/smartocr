@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # Approved upload limits (design decisions of 2026-12-21); the 50-page limit is
     # checked by the worker, because the API does not open PDF files.
     upload_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
+    link_signing_key: str = Field(
+        default="",
+        description="Secret for the short-lived file links. Empty: a new one at every start.",
+    )
+    link_seconds: int = Field(default=3600, ge=60, description="How long a file link works.")
     batch_max_items: int = Field(default=100, ge=1)
     ocr_max_attempts: int = Field(default=3, ge=1)
     # The number the frontend shows; plans with other limits do not exist yet.

@@ -1,5 +1,7 @@
 # HTTP API for the existing frontend (development version)
 
+> **Changed the same day by `API2-frontend-contract-2026-12-25.md` (`DEC-35`)** for the new frontend on `main`. Sections 3 (email), 5, 8 and 9 describe the first version. The current list of routes is at `/docs` of the running API.
+
 ## 1. Identification
 
 | Field | Value |

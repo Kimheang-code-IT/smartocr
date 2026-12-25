@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -22,15 +23,18 @@ class Api:
     database_url: str
     storage_dir: Path
     clients: list[TestClient] = field(default_factory=list)
+    #: What would have been emailed: (address, purpose, code)
+    codes: list[tuple[str, str, str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        self.app = create_app(
-            Settings(
-                _env_file=None, database_url=self.database_url, app_env="development",
-                development_login=True, storage_dir=str(self.storage_dir), frontend_origins=ORIGIN,
-                log_level="warning",
+        with patch("app.services.print_code", lambda *sent: self.codes.append(sent)):
+            self.app = create_app(
+                Settings(
+                    _env_file=None, database_url=self.database_url, app_env="development",
+                    development_login=True, storage_dir=str(self.storage_dir), frontend_origins=ORIGIN,
+                    log_level="warning",
+                )
             )
-        )
 
     def browser(self) -> TestClient:
         client = TestClient(self.app, headers={"origin": ORIGIN, "user-agent": "Mozilla/5.0 (Mac OS X) Chrome/1"})
@@ -49,7 +53,7 @@ class Api:
 
     def member(self, owner: TestClient, email: str, role: str) -> TestClient:
         """Invite somebody into the owner's workspace and let them sign up."""
-        ok(owner.post("/api/v1/workspace/members", json={"name": email, "email": email, "role": role}), 201)
+        ok(owner.post("/api/v1/members", json={"name": email, "email": email, "role": role}), 201)
         return self.signup(email, name=email)
 
     def sql(self, statement: str, **values):

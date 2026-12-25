@@ -75,14 +75,20 @@ class ApiKeyService:
 
     # -- managing keys (signed-in people only) ----------------------------------------
 
-    def list(self, who: SignedIn) -> list[ApiKey]:
+    def list(self, who: SignedIn, page: PageRequest) -> Page[ApiKey]:
+        """Newest first."""
         account_id = self._allow(who, "keys.view")
+        where = ApiKey.account_id == account_id
         with self._uow_factory() as uow:
-            return list(
-                uow.session.scalars(
-                    select(ApiKey).where(ApiKey.account_id == account_id).order_by(ApiKey.created_at.desc(), ApiKey.id)
-                )
-            )
+            total = uow.session.scalar(select(func.count()).select_from(ApiKey).where(where)) or 0
+            rows = uow.session.scalars(
+                select(ApiKey)
+                .where(where)
+                .order_by(ApiKey.created_at.desc(), ApiKey.id)
+                .limit(page.page_size)
+                .offset(page.offset)
+            ).all()
+            return Page.of(rows, request=page, total=total)
 
     def create(self, who: SignedIn, label: str) -> CreatedKey:
         self._allow(who, "keys.manage")

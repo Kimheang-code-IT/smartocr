@@ -56,6 +56,11 @@ class UserSession(CreatedAtMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, _user_fk("user_sessions"), nullable=False)
     token_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The open workspace; ``NULL`` means the person's first one.
+    active_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("accounts.id", ondelete="SET NULL", name="fk_user_sessions_active_account_id_accounts"),
+        nullable=True,
+    )
     device: Mapped[str] = mapped_column(Text, nullable=False)
     last_active_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -95,6 +100,17 @@ class EmailChange(CreatedAtMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, _user_fk("email_changes"), primary_key=True)
     new_email: Mapped[str] = mapped_column(Text, nullable=False)
+    code_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    failed_attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
+
+
+class PasswordReset(CreatedAtMixin, Base):
+    """A code to choose a new password. One per person; a new request replaces it."""
+
+    __tablename__ = "password_resets"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, _user_fk("password_resets"), primary_key=True)
     code_hash: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     failed_attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))

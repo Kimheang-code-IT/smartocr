@@ -34,8 +34,8 @@ def key_body(key: ApiKey) -> dict:
 
 
 def created_body(created: CreatedKey) -> dict:
-    """``secret`` is in this answer only. It cannot be read again."""
-    return {"key": key_body(created.key), "secret": created.secret}
+    """``one_time_secret`` is in this answer only. It cannot be read again."""
+    return {"summary": key_body(created.key), "one_time_secret": created.secret}
 
 
 def event_body(event: UsageEvent) -> dict:
@@ -51,8 +51,8 @@ def event_body(event: UsageEvent) -> dict:
 
 
 @router.get("/keys")
-def list_keys(who: Who, services: ServicesDep) -> list[dict]:
-    return [key_body(key) for key in services.keys.list(who)]
+def list_keys(who: Who, page: Paging, services: ServicesDep) -> dict:
+    return page_body(services.keys.list(who, page), key_body)
 
 
 @router.post("/keys", status_code=201)
@@ -83,6 +83,7 @@ def usage(
         "quota_used": summary.quota_used,
         "by_day": [{"date": day, "requests": n, "errors": errors} for day, n, errors in summary.by_day],
         "by_endpoint": [{"endpoint": endpoint, "requests": n} for endpoint, n in summary.by_endpoint],
+        "caption": "Requests made with an API key. Days are UTC.",
     }
 
 
