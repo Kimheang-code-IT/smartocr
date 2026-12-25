@@ -16,6 +16,7 @@ from app.modules.documents.models import (  # noqa: F401
     Document,
     DocumentPage,
     Folder,
+    ObjectDeletion,
 )
 from app.modules.ocr.models import (  # noqa: F401
     OcrJob,

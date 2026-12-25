@@ -28,6 +28,7 @@ CORE_TABLES = {
     "ocr_jobs",
     "ocr_job_attempts",
     "page_results",
+    "object_deletions",
 }
 
 

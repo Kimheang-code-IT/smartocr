@@ -175,3 +175,47 @@ class DocumentPage(CreatedAtMixin, Base):
         ),
         CheckConstraint("page_number >= 1", name="number_positive"),
     )
+
+
+class ObjectDeletion(CreatedAtMixin, Base):
+    """Durable queue of storage objects that must be deleted later (review #6).
+
+    A failed upload can leave a staged object behind when both the commit and
+    the compensating delete fail. The promise is written here in its own
+    transaction instead of being held only in memory, so a crash does not
+    forget it. ``deleted_at`` is set by the clean-up run; rows stay for
+    audit. The key is account-prefixed and checked like ``documents.storage_key``.
+
+    Status: added under `DEC-29` (Kimheang review #6). Written and processed by
+    ``object_cleanup.py``.
+    """
+
+    __tablename__ = "object_deletions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("storage_key", name="uq_object_deletions_storage_key"),
+        ForeignKeyConstraint(
+            ["account_id"],
+            ["accounts.id"],
+            ondelete="RESTRICT",
+            name="fk_object_deletions_account_id_accounts",
+        ),
+        CheckConstraint("attempts >= 0", name="attempts_non_negative"),
+        CheckConstraint(
+            "storage_key LIKE account_id::text || '/%'",
+            name="storage_key_prefix",
+        ),
+        Index(
+            "ix_object_deletions_pending",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )

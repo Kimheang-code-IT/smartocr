@@ -127,7 +127,7 @@ def _revisions_in_order(alembic_config: Config) -> list[str]:
 def test_revision_chain_is_linear(alembic_config: Config) -> None:
     """Precondition for stepping: one head, one base, no branches."""
     revisions = _revisions_in_order(alembic_config)
-    assert revisions == ["0001", "0002", "0003"]
+    assert revisions == ["0001", "0002", "0003", "0004"]
 
 
 def test_each_step_restores_the_catalog_of_that_revision(
@@ -229,7 +229,7 @@ def test_upgrade_and_downgrade_preserve_existing_rows(
 
     # Upgrade a database that already holds data.
     command.upgrade(alembic_config, "head")
-    _assert_at(migrated_engine, "0003")
+    _assert_at(migrated_engine, "0004")
     assert snapshot_0002_rows() == before
 
     # The new revision's tables accept rows referencing pre-existing data,

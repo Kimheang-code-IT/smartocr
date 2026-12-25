@@ -17,6 +17,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     PrimaryKeyConstraint,
     Text,
@@ -50,6 +51,10 @@ class User(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     oidc_subject: Mapped[str] = mapped_column(Text, nullable=False)
+    # DEC-29 / Kimheang review #2: identity is (issuer, subject); the subject
+    # alone is not assumed globally unique. Required (DEC-31): UNIQUE treats NULLs
+    # as different, so an empty issuer would allow a duplicate subject.
+    oidc_issuer: Mapped[str] = mapped_column(Text, nullable=False)
     email: Mapped[str] = mapped_column(Text, nullable=False)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     position: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -57,7 +62,7 @@ class User(TimestampMixin, Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("oidc_subject", name="uq_users_oidc_subject"),
+        UniqueConstraint("oidc_issuer", "oidc_subject", name="uq_users_oidc_issuer_oidc_subject"),
         # Case-insensitive email uniqueness; PostgreSQL allows an expression
         # index but not a UNIQUE constraint here.
         Index("uq_users_email_lower", text("lower(email)"), unique=True),
@@ -78,7 +83,16 @@ class Role(TimestampMixin, Base):
     is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     __table_args__ = (
-        UniqueConstraint("account_id", "key", name="uq_roles_account_id_key"),
+        # Referenced by memberships' composite FK (DEC-29 / review #11).
+        UniqueConstraint("id", "account_id", name="uq_roles_id_account_id"),
+        # Review #12: case-insensitive workspace role keys, consistently.
+        Index(
+            "uq_roles_account_id_lower_key",
+            "account_id",
+            text("lower(key)"),
+            unique=True,
+            postgresql_where=text("account_id IS NOT NULL"),
+        ),
         # NULL account_id means "system role"; NULLs are distinct in a normal
         # UNIQUE constraint, so a partial index is required (F-A04-02).
         Index(
@@ -119,13 +133,20 @@ class Membership(TimestampMixin, Base):
     account_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("accounts.id", ondelete="RESTRICT", name="fk_memberships_account_id_accounts"), nullable=False
     )
-    role_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("roles.id", ondelete="RESTRICT", name="fk_memberships_role_id_roles"), nullable=False
-    )
+    role_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'active'"))
 
     __table_args__ = (
         PrimaryKeyConstraint("user_id", "account_id", name="pk_memberships"),
+        # Review #11: a membership's role must belong to the same account.
+        # System/platform roles have account_id NULL, so they cannot be assigned
+        # to a workspace membership (platform roles stay separate).
+        ForeignKeyConstraint(
+            ["role_id", "account_id"],
+            ["roles.id", "roles.account_id"],
+            ondelete="RESTRICT",
+            name="fk_memberships_role_id_account_id_roles",
+        ),
         CheckConstraint(
             "status IN ('active','invited','disabled')",
             name="status",

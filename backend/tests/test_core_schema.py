@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import create_session_factory
 from app.modules.documents.models import Document, DocumentPage, Folder
-from app.modules.ocr.models import OcrJob, PageResult
+from app.modules.ocr.models import OcrJob, OcrJobAttempt, PageResult
 from app.modules.users.models import Account, Membership, Role, User
 
 pytestmark = pytest.mark.db
@@ -27,6 +27,7 @@ def _make_account(session: Session, tag: str) -> tuple[Account, User, Role]:
     account = Account(name=f"Account {tag}")
     user = User(
         oidc_subject=f"sub-{tag}",
+        oidc_issuer="https://idp.example.test",
         email=f"{tag}@example.com",
         display_name=f"User {tag}",
     )
@@ -77,6 +78,21 @@ def _make_job(session: Session, account: Account, document: Document) -> OcrJob:
     return job
 
 
+def _make_attempt(
+    session: Session, account: Account, job: OcrJob, *, attempt_number: int = 1
+) -> OcrJobAttempt:
+    attempt = OcrJobAttempt(
+        job_id=job.id,
+        account_id=account.id,
+        attempt_number=attempt_number,
+        worker_id="test-worker",
+        lease_token=uuid.uuid4(),
+    )
+    session.add(attempt)
+    session.flush()
+    return attempt
+
+
 @pytest.fixture()
 def session(migrated_engine):
     factory = create_session_factory(migrated_engine)
@@ -114,7 +130,7 @@ def test_email_uniqueness_is_case_insensitive(session: Session) -> None:
     _make_account(session, "alpha")
 
     with pytest.raises(IntegrityError):
-        session.add(User(oidc_subject="other-sub", email="ALPHA@example.com", display_name="Other"))
+        session.add(User(oidc_subject="other-sub", oidc_issuer="https://idp.example.test", email="ALPHA@example.com", display_name="Other"))
         session.flush()
 
 
@@ -244,6 +260,9 @@ def test_duplicate_page_result_is_rejected(session: Session) -> None:
     account, user, _ = _make_account(session, "alpha")
     document = _make_document(session, account, user)
     job = _make_job(session, account, document)
+    _make_attempt(session, account, job)
+    session.add(DocumentPage(document_id=document.id, account_id=account.id, page_number=1))
+    session.flush()
     session.add(
         PageResult(
             job_id=job.id,

@@ -73,6 +73,11 @@ def test_f05_db_02_counts_reconcile_with_the_fixture_rows(world):
     review = add_document(world, "review.pdf")
     record(world, simulate_claim(world, start(world, review, "r")), completed(1, page(1, "z")))
     with world.engine.begin() as c:
+        # Recording a successful attempt now sets 'pending' (review §3). Accept
+        # the re-run document so the counts keep their intended six statuses,
+        # and keep review.pdf pending for needs_review.
+        c.execute(text("UPDATE documents SET review_state='accepted' WHERE id=:d"),
+                  {"d": world.document_id})
         c.execute(text("UPDATE documents SET review_state='pending' WHERE id=:d"), {"d": review})
     running = add_document(world, "running.pdf")
     simulate_claim(world, start(world, running, "p"))
@@ -101,6 +106,11 @@ def test_f05_db_03_only_completing_attempt_pages_of_completed_jobs_count(world):
     first = simulate_claim(world, job_id)
     record(world, first, AttemptOutcome(kind="retry", attempt_number=1, error_code="t", retry_after_seconds=0.0))
     with world.engine.begin() as c:  # a stray attempt-1 row must not be counted
+        c.execute(
+            text("INSERT INTO document_pages (document_id, account_id, page_number) "
+                 "VALUES (:d, :a, 1)"),
+            {"a": first.account_id, "d": first.document_id},
+        )
         c.execute(
             text("INSERT INTO page_results (id, job_id, account_id, document_id, page_number, attempt_number, raw_text) "
                  "VALUES (gen_random_uuid(), :j, :a, :d, 1, 1, 'stale')"),

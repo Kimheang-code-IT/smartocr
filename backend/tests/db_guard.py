@@ -48,7 +48,7 @@ PROTECTED_NAMES = frozenset({
 ALLOWED_TABLES = frozenset({  # the provisional draft, plus suite-owned helpers
     "accounts", "users", "roles", "role_permissions", "memberships",
     "folders", "documents", "document_pages",
-    "ocr_jobs", "ocr_job_attempts", "page_results",
+    "ocr_jobs", "ocr_job_attempts", "page_results", "object_deletions",
     "alembic_version", "_b02_probe",
 })
 PROVISIONING_MARKER = "smartocr.test_disposable"      # database-level setting, value must be "yes"

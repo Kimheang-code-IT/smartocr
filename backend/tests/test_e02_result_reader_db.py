@@ -57,11 +57,15 @@ def test_e02_db_03_completed_text_is_page_ordered_with_provenance(world):
     claimed = simulate_claim(world, job_id)
     record(world, claimed, completed(1, page(3, "three"), page(1, "Café"), page(2, "ខ្មែរ")))
     result = view(world)
-    assert result.status == "completed" and result.text.job_id == job_id
+    # Kimheang review §3: a successful attempt sets review_state='pending' in the
+    # same transaction, so the derived status is needs_review until accepted.
+    assert result.status == "needs_review" and result.text.job_id == job_id
     assert [p.page_number for p in result.text.pages] == [1, 2, 3]
     first = result.text.pages[0]
     assert first.raw_text == "Café" and first.normalized_text == "Café" and first.unicode_policy == "NFC;test-v1"
     assert result.text.joined() == "Café\fខ្មែរ\fthree"
+    set_review_state(world, "accepted")
+    assert view(world).status == "completed"
 
 
 def test_e02_db_04_pending_review_shows_needs_review(world):
@@ -99,6 +103,12 @@ def test_e02_db_07_only_the_completing_attempts_pages_are_read(world):
     record(world, first, AttemptOutcome(kind="retry", attempt_number=1, error_code="t", retry_after_seconds=0.0))
     # A stray attempt-1 row (not written by the recorder) must not leak into the result.
     with world.engine.begin() as c:
+        # Review #25: page_results now needs the document_pages row too.
+        c.execute(
+            text("INSERT INTO document_pages (document_id, account_id, page_number) "
+                 "VALUES (:d, :a, 1)"),
+            {"a": first.account_id, "d": first.document_id},
+        )
         c.execute(
             text("INSERT INTO page_results (id, job_id, account_id, document_id, page_number, attempt_number, raw_text) "
                  "VALUES (gen_random_uuid(), :j, :a, :d, 1, 1, 'stale')"),

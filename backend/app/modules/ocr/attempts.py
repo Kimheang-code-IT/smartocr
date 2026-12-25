@@ -48,7 +48,10 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from sqlalchemy import and_, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
+
+from app.modules.documents.models import Document, DocumentPage
 
 from app.db.uow import UnitOfWork
 from app.modules.ocr.lifecycle import validate_transition
@@ -66,6 +69,8 @@ from app.modules.ocr.repository import OcrJobRecord, _record as _job_record
 _JOBS = OcrJob.__table__
 _ATTEMPTS = OcrJobAttempt.__table__
 _PAGES = PageResult.__table__
+_DOCUMENTS = Document.__table__
+_DOCUMENT_PAGES = DocumentPage.__table__
 _JOB_COLUMNS = tuple(_JOBS.c)
 
 _TRANSITION = {
@@ -215,6 +220,43 @@ class AttemptRecorder:
     def _insert_pages(self, claimed: ClaimedJob, outcome: AttemptOutcome) -> None:
         if not outcome.pages:
             raise ValueError("a completed outcome must carry pages")
+        # Review #25 (DEC-29): page_results must reference document_pages, so the
+        # page facts are written first in this same transaction. A re-run of the
+        # same document keeps the existing rows (no dimensions are known here).
+        self._session.execute(
+            pg_insert(_DOCUMENT_PAGES)
+            .values(
+                [
+                    dict(
+                        document_id=claimed.document_id,
+                        account_id=claimed.account_id,
+                        page_number=page.page_number,
+                    )
+                    for page in outcome.pages
+                ]
+            )
+            .on_conflict_do_nothing(
+                index_elements=[_DOCUMENT_PAGES.c.document_id, _DOCUMENT_PAGES.c.page_number]
+            )
+        )
+        # Kimheang review §3: page_count and review_state move in the same
+        # transaction as the successful result.
+        page_count = self._session.execute(
+            select(func.count())
+            .select_from(_DOCUMENT_PAGES)
+            .where(
+                _DOCUMENT_PAGES.c.document_id == claimed.document_id,
+                _DOCUMENT_PAGES.c.account_id == claimed.account_id,
+            )
+        ).scalar_one()
+        self._session.execute(
+            update(_DOCUMENTS)
+            .where(
+                _DOCUMENTS.c.id == claimed.document_id,
+                _DOCUMENTS.c.account_id == claimed.account_id,
+            )
+            .values(page_count=page_count, review_state="pending", updated_at=func.now())
+        )
         self._session.execute(
             insert(_PAGES),
             [

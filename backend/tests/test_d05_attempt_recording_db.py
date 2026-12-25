@@ -87,7 +87,7 @@ class World:
 def world(migrated_engine: Engine) -> World:
     with session_scope(create_session_factory(migrated_engine)) as session:
         account, other = Account(name="A"), Account(name="B")
-        user = User(oidc_subject="sub-a", email="a@example.com", display_name="a")
+        user = User(oidc_subject="sub-a", oidc_issuer="https://idp.example.test", email="a@example.com", display_name="a")
         session.add_all([account, other, user])
         session.flush()
         make_member(session, account.id, user.id)

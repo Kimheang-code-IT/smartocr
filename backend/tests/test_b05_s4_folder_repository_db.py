@@ -45,7 +45,7 @@ def tenants(migrated_engine: Engine) -> tuple[Tenant, Tenant]:
     with session_scope(create_session_factory(migrated_engine)) as session:
         for tag in ("a", "b"):
             account = Account(name=f"Account {tag}")
-            user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
+            user = User(oidc_subject=f"sub-{tag}", oidc_issuer="https://idp.example.test", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
             make_member(session, account.id, user.id)

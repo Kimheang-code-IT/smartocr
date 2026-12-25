@@ -46,6 +46,9 @@ class OcrJob(TimestampMixin, Base):
     lease_owner: Mapped[str | None] = mapped_column(Text, nullable=True)
     lease_token: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Review #10 (DEC-29): the result shape this job's output conforms to.
+    # Value supplied once D5's real response is available; NULL until then.
+    result_schema_version: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -71,11 +74,21 @@ class OcrJob(TimestampMixin, Base):
             "status IN ('pending','queued','processing','completed','failed')",
             name="status",
         ),
-        CheckConstraint("attempt_count >= 0", name="attempt_range"),
+        # Reviews #8 and #20: a positive budget and a count inside it.
+        CheckConstraint(
+            "max_attempts > 0 AND attempt_count >= 0 AND attempt_count <= max_attempts",
+            name="attempt_range",
+        ),
         CheckConstraint(
             "((lease_owner IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL) "
             "OR (lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL))",
             name="lease_all_or_none",
+        ),
+        # Review #23: a processing job always carries its complete lease.
+        CheckConstraint(
+            "(status <> 'processing') OR (lease_owner IS NOT NULL "
+            "AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)",
+            name="lease_required_processing",
         ),
         Index("ix_ocr_jobs_document_id_created_at", "document_id", "created_at"),
         Index(
@@ -83,6 +96,13 @@ class OcrJob(TimestampMixin, Base):
             "status",
             "next_retry_at",
             postgresql_where=text("status = 'queued'"),
+        ),
+        # Review #24: one active job per document for the MVP.
+        Index(
+            "uq_ocr_jobs_active_document",
+            "document_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending','queued','processing')"),
         ),
         Index(
             "ix_ocr_jobs_lease_expiry",
@@ -154,6 +174,20 @@ class PageResult(CreatedAtMixin, Base):
             ["documents.id", "documents.account_id"],
             ondelete="CASCADE",
             name="fk_page_results_document_id_account_id_documents",
+        ),
+        # Review #21: a page result must belong to an existing attempt.
+        ForeignKeyConstraint(
+            ["job_id", "attempt_number"],
+            ["ocr_job_attempts.job_id", "ocr_job_attempts.attempt_number"],
+            ondelete="CASCADE",
+            name="fk_page_results_job_id_attempt_number_ocr_job_attempts",
+        ),
+        # Review #25: and to an existing document page.
+        ForeignKeyConstraint(
+            ["document_id", "page_number"],
+            ["document_pages.document_id", "document_pages.page_number"],
+            ondelete="CASCADE",
+            name="fk_page_results_document_id_page_number_document_pages",
         ),
         CheckConstraint("page_number >= 1", name="page_positive"),
         CheckConstraint("attempt_number >= 1", name="attempt_positive"),

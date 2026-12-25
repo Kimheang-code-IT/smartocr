@@ -62,7 +62,7 @@ def tenants(migrated_engine: Engine) -> tuple[Tenant, Tenant]:
     for tag in ("a", "b"):
         with session_scope(create_session_factory(migrated_engine)) as session:
             account = Account(name=f"Account {tag}")
-            user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
+            user = User(oidc_subject=f"sub-{tag}", oidc_issuer="https://idp.example.test", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
             make_member(session, account.id, user.id)
@@ -211,7 +211,14 @@ def test_s5_db_20_get_and_list_are_scoped_newest_first_and_paged(migrated_engine
     ids = []
     for n in range(5):  # separate transactions, so created_at increases
         with uow(migrated_engine) as w:
-            ids.append(SqlOcrJobRepository(w.session).submit(a.scope, job(a.doc_id, f"k{n}")).job.id)
+            job_id = SqlOcrJobRepository(w.session).submit(a.scope, job(a.doc_id, f"k{n}")).job.id
+            ids.append(job_id)
+            # Review #24: only one active job per document, so close it before
+            # the next submission (history still has five rows).
+            w.session.execute(
+                text("UPDATE ocr_jobs SET status='completed', finished_at=now() WHERE id=:j"),
+                {"j": job_id},
+            )
     with uow(migrated_engine) as w:
         repo = SqlOcrJobRepository(w.session)
         assert repo.get(a.scope, ids[0]) is not None
@@ -222,6 +229,18 @@ def test_s5_db_20_get_and_list_are_scoped_newest_first_and_paged(migrated_engine
     assert listed == list(reversed(ids))
     assert pages[0].total == 5
     assert foreign.total == 0 and foreign.items == ()
+
+
+def test_s5_db_24_a_second_active_job_is_refused_as_a_conflict(migrated_engine, tenants):
+    """Kimheang review #24: one pending/queued/processing job per document."""
+    a, _ = tenants
+    with uow(migrated_engine) as w:
+        SqlOcrJobRepository(w.session).submit(a.scope, job(a.doc_id, "first"))
+    with pytest.raises(Conflict) as refused:
+        with uow(migrated_engine) as w:
+            SqlOcrJobRepository(w.session).submit(a.scope, job(a.doc_id, "second"))
+    assert refused.value.details["reason"] == "active_job"
+    assert job_count(migrated_engine) == 1
 
 
 def test_s5_db_21_rolled_back_unit_leaves_no_job(migrated_engine, tenants):
