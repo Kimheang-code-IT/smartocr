@@ -16,8 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { FilterHorizontalIcon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ListFilter, X } from "lucide-react";
 import { OCR_STATUS_LABEL } from "@/lib/formatters";
 import type { FileBrowserQuery, OcrStatus } from "@/lib/types";
 import type { DocumentTypeFilter } from "@/lib/types";
@@ -70,8 +69,8 @@ export function DocumentsFilterMenu({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="outline" size="sm">
-            <HugeiconsIcon icon={FilterHorizontalIcon} strokeWidth={2} className="size-4" />
+          <Button variant="outline" size="sm" aria-label="Filters">
+            <ListFilter className="size-4" />
             <span className="hidden sm:inline">Filters</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
@@ -87,6 +86,7 @@ export function DocumentsFilterMenu({
           <label className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">Type</span>
             <Select
+              items={TYPE_OPTIONS}
               value={filters.type ?? "all"}
               onValueChange={(v) =>
                 onFiltersChange({ ...filters, type: v && v !== "all" ? (v as DocumentTypeFilter) : undefined })
@@ -108,6 +108,7 @@ export function DocumentsFilterMenu({
           <label className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">Owner</span>
             <Select
+              items={{ all: "Anyone", ...Object.fromEntries(owners.map((o) => [o.id, o.name])) }}
               value={filters.ownerId ?? "all"}
               onValueChange={(v) =>
                 onFiltersChange({ ...filters, ownerId: v && v !== "all" ? v : undefined })
@@ -130,6 +131,7 @@ export function DocumentsFilterMenu({
           <label className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">Source</span>
             <Select
+              items={{ all: "Any source", demo: "Library", upload: "Uploaded", api: "API" }}
               value={filters.source ?? "all"}
               onValueChange={(v) =>
                 onFiltersChange({
@@ -143,9 +145,9 @@ export function DocumentsFilterMenu({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Any source</SelectItem>
-                <SelectItem value="demo">Demo library</SelectItem>
-                <SelectItem value="upload">Uploaded (session)</SelectItem>
-                <SelectItem value="api">API (demo)</SelectItem>
+                <SelectItem value="demo">Library</SelectItem>
+                <SelectItem value="upload">Uploaded</SelectItem>
+                <SelectItem value="api">API</SelectItem>
               </SelectContent>
             </Select>
           </label>
@@ -153,6 +155,7 @@ export function DocumentsFilterMenu({
           <label className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">OCR status</span>
             <Select
+              items={STATUS_OPTIONS}
               value={filters.ocrStatus ?? "all"}
               onValueChange={(v) =>
                 onFiltersChange({ ...filters, ocrStatus: v && v !== "all" ? (v as OcrStatus) : undefined })
@@ -174,6 +177,7 @@ export function DocumentsFilterMenu({
           <label className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">Modified</span>
             <Select
+              items={{ any: "Any time", today: "Today", week: "Last 7 days", month: "Last 30 days" }}
               value={filters.modified}
               onValueChange={(v) =>
                 onFiltersChange({ ...filters, modified: (v ?? "any") as DocumentsFilterState["modified"] })
@@ -192,7 +196,7 @@ export function DocumentsFilterMenu({
           </label>
 
           <Button variant="ghost" size="sm" onClick={() => onFiltersChange({ modified: "any" })}>
-            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-4" />
+            <X className="size-4" />
             Clear filters
           </Button>
         </div>
@@ -200,3 +204,4 @@ export function DocumentsFilterMenu({
     </Popover>
   );
 }
+

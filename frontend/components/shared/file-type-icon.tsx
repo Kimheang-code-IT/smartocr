@@ -1,12 +1,11 @@
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Folder01Icon,
-  FolderClosedIcon,
-  Pdf02Icon,
-  Image02Icon,
-  File02Icon,
-  Csv02Icon,
-} from "@hugeicons/core-free-icons";
+  Folder,
+  FolderClosed,
+  FileText,
+  Image,
+  File,
+  FileSpreadsheet,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileTypeBucket } from "@/lib/formatters";
 
@@ -27,35 +26,32 @@ export function FileTypeIcon({
 }) {
   if (folder) {
     return (
-      <HugeiconsIcon
-        icon={FolderClosedIcon}
-        strokeWidth={2}
-        className={cn("size-4 text-amber-600 dark:text-amber-400", className)}
+      <FolderClosed
+        className={cn("size-4 text-amber-700 dark:text-amber-400", className)}
       />
     );
   }
   const bucket = fileTypeBucket({ mimeType: mimeType ?? "", name: name ?? "" });
-  const icon =
+  const Icon =
     bucket === "pdf"
-      ? Pdf02Icon
+      ? FileText
       : bucket === "image"
-        ? Image02Icon
+        ? Image
         : bucket === "spreadsheet"
-          ? Csv02Icon
-          : File02Icon;
+          ? FileSpreadsheet
+          : File;
   return (
-    <HugeiconsIcon
-      icon={icon}
-      strokeWidth={2}
+    <Icon
       className={cn(
         "size-4 text-muted-foreground",
         bucket === "pdf" && "text-red-500",
         bucket === "image" && "text-violet-500",
-        bucket === "spreadsheet" && "text-emerald-600",
+        bucket === "spreadsheet" && "text-emerald-700",
         className,
       )}
     />
   );
 }
 
-export { Folder01Icon };
+export { Folder };
+

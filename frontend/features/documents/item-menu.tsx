@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import {
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -12,23 +12,21 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  EyeIcon,
-  Edit02Icon,
-  MoveToIcon,
-  Copy01Icon,
-  Download01Icon,
-  TrashIcon,
-  Recycle01Icon,
-  Delete02Icon,
-  ComputerTerminalIcon,
-  RoboticIcon,
-  ExternalLinkIcon,
-  PlayIcon,
-} from "@hugeicons/core-free-icons";
+  Eye,
+  Pencil,
+  FolderInput,
+  Copy,
+  Download,
+  Trash2,
+  Recycle,
+  SquareTerminal,
+  Bot,
+  ExternalLink,
+  Play,
+} from "lucide-react";
 import { ROUTES } from "@/lib/config/env";
-import { OCR_STATUS_LABEL } from "@/lib/formatters";
+import { canRunOcr, OCR_STATUS_LABEL } from "@/lib/formatters";
 import type { Document, FileSystemItem } from "@/lib/types";
 import { useAssistant } from "@/components/assistant/assistant-context";
 import { getApi } from "@/lib/api/api-client";
@@ -53,7 +51,7 @@ export type ItemMenuAction = {
 export async function downloadDocument(doc: Document): Promise<void> {
   const source = doc.localObjectUrl ?? doc.previewFixtureUrl;
   if (!source) {
-    toast.error(`No downloadable file is attached to "${doc.name}".`);
+    showProblem(`No downloadable file is attached to "${doc.name}".`);
     return;
   }
   try {
@@ -68,7 +66,7 @@ export async function downloadDocument(doc: Document): Promise<void> {
     link.remove();
     URL.revokeObjectURL(url);
   } catch {
-    toast.error(`Download failed for "${doc.name}".`);
+    showProblem(`Download failed for "${doc.name}".`);
   }
 }
 
@@ -92,13 +90,12 @@ export function useItemActions(options: {
   const busy = doc ? ["queued", "processing"].includes(doc.ocrStatus) : false;
 
   const mutate = React.useCallback(
-    async (fn: () => Promise<unknown>, successMessage?: string) => {
+    async (fn: () => Promise<unknown>) => {
       try {
         await fn();
-        if (successMessage) toast.success(successMessage);
         onAfterMutate?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Action failed in the demo.");
+        showProblem(error instanceof Error ? error.message : "Something went wrong. Try again.");
       }
     },
     [onAfterMutate],
@@ -111,17 +108,16 @@ export function useItemActions(options: {
         {
           id: "restore",
           label: "Restore",
-          icon: <HugeiconsIcon icon={Recycle01Icon} strokeWidth={2} className="size-4" />,
+          icon: <Recycle className="size-4" />,
           onSelect: () =>
             void mutate(
               () => api.documents.restore([item.id]),
-              `Restored "${item.name}"`,
             ),
         },
         {
           id: "destroy",
           label: "Delete forever",
-          icon: <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} className="size-4" />,
+          icon: <Trash2 className="size-4" />,
           destructive: true,
           onSelect: onDestroyForever,
         },
@@ -132,7 +128,7 @@ export function useItemActions(options: {
       {
         id: "open",
         label: "Open",
-        icon: <HugeiconsIcon icon={ExternalLinkIcon} strokeWidth={2} className="size-4" />,
+        icon: <ExternalLink className="size-4" />,
         onSelect: () =>
           isFolder
             ? router.push(`${ROUTES.documents}?folderId=${item.id}`)
@@ -141,29 +137,28 @@ export function useItemActions(options: {
       {
         id: "rename",
         label: "Rename",
-        icon: <HugeiconsIcon icon={Edit02Icon} strokeWidth={2} className="size-4" />,
+        icon: <Pencil className="size-4" />,
         onSelect: onRename,
       },
       {
         id: "move",
         label: "Move…",
-        icon: <HugeiconsIcon icon={MoveToIcon} strokeWidth={2} className="size-4" />,
+        icon: <FolderInput className="size-4" />,
         onSelect: onMove,
       },
       {
         id: "copy",
         label: "Make a copy",
-        icon: <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} className="size-4" />,
+        icon: <Copy className="size-4" />,
         onSelect: () =>
           void mutate(
             () => api.documents.copy(item.id, item.parentId),
-            `Copy of "${item.name}" created`,
           ),
       },
       {
         id: "trash",
         label: "Move to trash",
-        icon: <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />,
+        icon: <Trash2 className="size-4" />,
         destructive: true,
         separatorBefore: true,
         onSelect: onTrash,
@@ -178,7 +173,7 @@ export function useItemActions(options: {
             {
               id: "preview",
               label: "Preview",
-              icon: <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-4" />,
+              icon: <Eye className="size-4" />,
               onSelect: onPreview,
             },
           ]
@@ -186,30 +181,30 @@ export function useItemActions(options: {
       {
         id: "run-ocr",
         label: busy ? `OCR ${OCR_STATUS_LABEL[doc?.ocrStatus ?? "not_processed"]}` : "Run OCR",
-        icon: <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />,
-        disabled: busy,
+        icon: <Play className="size-4" />,
+        disabled: busy || !canRunOcr(item),
         onSelect: () =>
           void mutate(
             () => api.ocr.start(item.id),
-            `OCR queued for "${item.name}"`,
           ),
       },
       {
         id: "ocr-workspace",
         label: "Open in OCR Workspace",
-        icon: <HugeiconsIcon icon={ComputerTerminalIcon} strokeWidth={2} className="size-4" />,
+        icon: <SquareTerminal className="size-4" />,
+        disabled: !canRunOcr(item),
         onSelect: () => router.push(`${ROUTES.ocr}?documentId=${item.id}`),
       },
       {
         id: "download",
         label: "Download",
-        icon: <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />,
+        icon: <Download className="size-4" />,
         onSelect: () => void downloadDocument(doc!),
       },
       {
         id: "ask-ai",
         label: "Ask AI about this",
-        icon: <HugeiconsIcon icon={RoboticIcon} strokeWidth={2} className="size-4" />,
+        icon: <Bot className="size-4" />,
         onSelect: () => openAssistant({ documentId: item.id, documentName: item.name }),
       },
       ...common,
@@ -230,7 +225,7 @@ export function ItemMenuItems({ actions }: { actions: ItemMenuAction[] }) {
           <DropdownMenuItem
             disabled={action.disabled}
             variant={action.destructive ? "destructive" : "default"}
-            onSelect={action.onSelect}
+            onClick={action.onSelect}
           >
             {action.icon}
             {action.label}
@@ -250,7 +245,7 @@ export function ContextMenuItems({ actions }: { actions: ItemMenuAction[] }) {
           <ContextMenuItem
             disabled={action.disabled}
             variant={action.destructive ? "destructive" : "default"}
-            onSelect={action.onSelect}
+            onClick={action.onSelect}
           >
             {action.icon}
             {action.label}
@@ -260,3 +255,4 @@ export function ContextMenuItems({ actions }: { actions: ItemMenuAction[] }) {
     </>
   );
 }
+

@@ -1,5 +1,8 @@
-import { createSeedData, type SeedData } from "@/lib/mock/fixtures";
+import { createOtherWorkspaces, createSeedData, type SeedData } from "@/lib/mock/fixtures";
 import { compareNames, fileTypeBucket, stableHash } from "@/lib/formatters";
+import { bumpVersion, subscribeData } from "@/lib/api/data-version";
+import { active, DEFAULT_WORKSPACE_ID, workspaceKey } from "@/lib/mock/active-workspace";
+import { RUNTIME } from "@/lib/config/runtime";
 import type {
   ActivityEvent,
   AuditLogEntry,
@@ -13,7 +16,6 @@ import type {
   Id,
   OcrJob,
   Paginated,
-  Preferences,
   RoleDefinition,
   User,
 } from "@/lib/types";
@@ -24,36 +26,159 @@ import type {
  * ONE store for the whole app: Documents, OCR jobs, dashboard metrics,
  * reports, assistant context and usage all read from here, and every
  * mutation bumps a version so all subscribed screens refresh.
- * In-memory only by design — refresh resets to fixtures (documented in UI).
+ * Saved in this browser (localStorage), so work survives a reload. File
+ * contents are not saved, only their details.
  */
 
-type Listener = () => void;
+let data!: SeedData;
 
-const listeners = new Set<Listener>();
-let version = 0;
-let data: SeedData = createSeedData();
+// ── Workspaces ─────────────────────────────────────────────────────────────
+// `data` holds the open workspace. Accounts and role templates are shared;
+// everything in CONTENT_KEYS belongs to one workspace and is parked while
+// another one is open.
 
-export function subscribeData(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export { DEFAULT_WORKSPACE_ID, workspaceKey, subscribeData };
+
+const CONTENT_KEYS = [
+  "folders", "documents", "jobs", "apiKeys", "usageEvents", "threads", "messages", "activity", "audit",
+] as const;
+type Content = Pick<SeedData, (typeof CONTENT_KEYS)[number]>;
+
+const emptyContent = (): Content => ({
+  folders: [], documents: [], jobs: [], apiKeys: [], usageEvents: [], threads: [], messages: [], activity: [], audit: [],
+});
+const openContent = (): Content =>
+  Object.fromEntries(CONTENT_KEYS.map((key) => [key, data[key]])) as unknown as Content;
+
+const parked = new Map<Id, Content>();
+
+function openWorkspace(id: Id): void {
+  if (id === active.id) return;
+  parked.set(active.id, openContent());
+  Object.assign(data, parked.get(id) ?? emptyContent());
+  parked.delete(id);
+  active.id = id;
 }
 
-export function getDataVersion(): number {
-  return version;
+export function getActiveWorkspaceId(): Id {
+  return active.id;
+}
+
+export function setActiveWorkspace(id: Id): void {
+  if (id === active.id) return;
+  openWorkspace(id);
+  notifyDataChanged();
+}
+
+/** Runs synchronous work (background OCR steps) inside another workspace. */
+export function inWorkspace(id: Id, work: () => void): void {
+  const previous = active.id;
+  openWorkspace(id);
+  try {
+    work();
+  } finally {
+    openWorkspace(previous);
+  }
+}
+
+export function contentOf(id: Id): Content {
+  return id === active.id ? openContent() : (parked.get(id) ?? emptyContent());
+}
+
+/** One content list across every workspace (platform administration). */
+export function listAll<K extends keyof Content>(key: K): Content[K] {
+  return [data, ...parked.values()].flatMap((content) => content[key] as unknown[]) as Content[K];
 }
 
 export function notifyDataChanged(): void {
-  version += 1;
-  for (const listener of listeners) listener();
+  scheduleSave();
+  bumpVersion();
 }
 
-export function useResetToken(): number {
-  // Re-exported hook lives in api-client.ts to avoid a react import here.
-  return version;
+// ── Persistence ────────────────────────────────────────────────────────────
+
+/** Change the version when the sample data or its shape changes. */
+const STORE_KEY = "smartocr.demo.store.v2";
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+function saveNow(): void {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  try {
+    window.localStorage.setItem(
+      STORE_KEY,
+      // Object URLs die with the page, so they are never saved.
+      JSON.stringify({ activeWorkspaceId: active.id, data, parked: [...parked] }, (key, value: unknown) =>
+        key === "localObjectUrl" ? undefined : value,
+      ),
+    );
+  } catch {
+    // Storage full or blocked: the data still works until the page closes.
+  }
+}
+
+const persist = typeof window !== "undefined" && RUNTIME.mode === "mock";
+
+function scheduleSave(): void {
+  if (!persist) return;
+  saveTimer ??= setTimeout(saveNow, 150);
+}
+
+function loadSaved(): boolean {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(STORE_KEY) ?? "null") as {
+      activeWorkspaceId?: unknown;
+      data?: SeedData;
+      parked?: [Id, Content][];
+    } | null;
+    const keys = ["users", "roles", ...CONTENT_KEYS] as const;
+    if (!saved?.data || typeof saved.activeWorkspaceId !== "string" || !Array.isArray(saved.parked)) return false;
+    if (!keys.every((key) => Array.isArray(saved.data?.[key]))) return false;
+    data = saved.data;
+    active.id = saved.activeWorkspaceId;
+    parked.clear();
+    for (const [id, content] of saved.parked) parked.set(id, { ...emptyContent(), ...content });
+    return true;
+  } catch {
+    return false; // unreadable: keep the sample data
+  }
+}
+
+function loadSamples(): void {
+  data = createSeedData();
+  parked.clear();
+  for (const [id, content] of createOtherWorkspaces()) parked.set(id, content);
+}
+
+if (!persist || !loadSaved()) loadSamples();
+
+if (persist) {
+  window.addEventListener("pagehide", () => {
+    if (saveTimer) saveNow();
+  });
+  // Another tab saved: show its data, but keep this tab's workspace open.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORE_KEY || !event.newValue) return;
+    const open = active.id;
+    if (!loadSaved()) return;
+    openWorkspace(open);
+    bumpVersion();
+  });
+}
+
+const resetListeners = new Set<() => void>();
+
+/** Lets the mock API re-apply per-user data (saved profiles) after a reset. */
+export function onDemoReset(listener: () => void): void {
+  resetListeners.add(listener);
 }
 
 export function resetDemoData(): void {
-  data = createSeedData();
+  const open = active.id;
+  active.id = DEFAULT_WORKSPACE_ID;
+  loadSamples();
+  openWorkspace(open);
+  for (const listener of resetListeners) listener();
   notifyDataChanged();
 }
 
@@ -317,26 +442,8 @@ export function removeUser(id: Id): void {
 
 // ── Preferences ────────────────────────────────────────────────────────────
 
-const DEFAULT_PREFERENCES: Preferences = {
-  defaultDocumentsView: "list",
-  emailNotifications: false,
-  ocrAutoRunOnUpload: false,
-  locale: "en",
-  timezone: "UTC",
-  showSampleCaptions: true,
-};
-
-let preferences: Preferences = { ...DEFAULT_PREFERENCES };
-
-export function getPreferences(): Preferences {
-  return { ...preferences };
-}
-
-export function setPreferences(next: Preferences): Preferences {
-  preferences = { ...next };
-  notifyDataChanged();
-  return { ...preferences };
-}
+// Personal preferences are stored per user by the mock account store
+// (lib/mock/account-store.ts), not in this shared workspace store.
 
 // ── Query helpers (single implementation shared by every screen) ───────────
 

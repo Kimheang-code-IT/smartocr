@@ -1,15 +1,11 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
-import {
-  createColumnHelper,
-  
-} from "@tanstack/react-table";
 
-import { Badge } from "@/components/ui/badge";
+import { showProblem } from "@/lib/problem";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -27,56 +23,75 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  TrashIcon,
-  Cancel01Icon,
-  Upload01Icon,
-  Add01Icon,
-  SortByDown01Icon,
-  ArrowUp01Icon,
-  ArrowDown01Icon,
-  GridViewIcon,
-  ListViewIcon,
-  MoreVerticalCircle01Icon,
-  Folder01Icon,
-  Alert02Icon,
-} from "@hugeicons/core-free-icons";
+  Trash2,
+  Upload,
+  Plus,
+  ChevronDown,
+  Download,
+  FolderInput,
+  RotateCcw,
+  X,
+  LayoutGrid,
+  List,
+  EllipsisVertical,
+  Folder as FolderIcon,
+  FolderPlus,
+  ChevronRight,
+  Pencil,
+  CircleAlert,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 import { DocumentsFilterMenu } from "@/features/documents/filter-menu";
 import { DocumentGrid } from "@/features/documents/document-grid";
-import { NewFolderDialog, RenameDialog, MoveDialog } from "@/features/documents/dialogs";
-import { UploadDialog } from "@/features/documents/upload-dialog";
-import { DocumentPreviewSheet } from "@/features/documents/preview-sheet";
-import { ItemMenuItems, useItemActions } from "@/features/documents/item-menu";
-import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
+import { useIdlePreload, useOpenedOnce } from "@/hooks/use-idle-preload";
+import {
+  ContextMenuItems,
+  ItemMenuItems,
+  downloadDocument,
+  useItemActions,
+} from "@/features/documents/item-menu";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
 import { EmptyState } from "@/components/shared/states";
-import { DataTable, type DataTableColumns, type DataTableMeta } from "@/components/shared/data-table";
+import {
+  ListPager,
+  ListTable,
+  LogSearch,
+  type ListColumn,
+  type SortState,
+} from "@/components/shared/list-table";
+import { useSession } from "@/lib/session";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client";
-import { ROUTES } from "@/lib/config/env";
+import { ROUTES, UPLOAD_LIMITS } from "@/lib/config/env";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { CATEGORY_LABEL, formatBytes, formatRelative } from "@/lib/formatters";
 import type {
   FileBrowserQuery,
   FileSystemItem,
   Folder,
-  Preferences,
 } from "@/lib/types";
-import type { RowSelectionState } from "@tanstack/react-table";
-import {
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+import { usePreferences } from "@/lib/preferences";
+import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+
+const loadDialogs = () => import("@/features/documents/dialogs");
+const loadUpload = () => import("@/features/documents/upload-dialog");
+const loadPreview = () => import("@/features/documents/preview-sheet");
+const loadAllDialogs = () => Promise.all([loadDialogs(), loadUpload(), loadPreview()]);
+const NewFolderDialog = dynamic(() => loadDialogs().then((module) => module.NewFolderDialog), { ssr: false });
+const RenameDialog = dynamic(() => loadDialogs().then((module) => module.RenameDialog), { ssr: false });
+const MoveDialog = dynamic(() => loadDialogs().then((module) => module.MoveDialog), { ssr: false });
+const UploadDialog = dynamic(() => loadUpload().then((module) => module.UploadDialog), { ssr: false });
+const DocumentPreviewSheet = dynamic(() => loadPreview().then((module) => module.DocumentPreviewSheet), { ssr: false });
 
 /**
- * Google Drive-like Documents browser (spec §5/§12) on the shared DataTable
- * in SERVER mode: the central mock repository paginates/sorts/filters via
- * `queryFileSystem`, and the same data feeds the grid view. Every action
- * mutates the shared store so dashboard/reports/OCR reflect the change.
+ * Google Drive-like Documents browser (spec §5/§12) on the shared ListTable.
+ * The mock repository paginates/sorts/filters on the "server"
+ * (`documents.list`), and the same page of data feeds the grid view. Every
+ * action mutates the shared store so dashboard/reports/OCR reflect it.
  */
 
-const PAGE_SIZE = 10;
-const columnHelper = createColumnHelper<FileSystemItem>();
+const PAGE_SIZE = 50;
 
 function modifiedRange(modified: DocumentsFilterState["modified"]): { from?: string; to?: string } {
   if (modified === "any") return {};
@@ -99,6 +114,7 @@ const EMPTY_FILTERS: DocumentsFilterState = { modified: "any" };
 
 export function DocumentsPage() {
   const router = useRouter();
+  const { session } = useSession();
   const searchParams = useSearchParams();
   const version = useDataVersion();
   const folderId = searchParams.get("folderId") || null;
@@ -122,7 +138,14 @@ export function DocumentsPage() {
   const [confirmTrash, setConfirmTrash] = React.useState<FileSystemItem[] | null>(null);
   const [confirmDestroy, setConfirmDestroy] = React.useState<FileSystemItem[] | null>(null);
 
-  const prefs = useMockQuery(() => getApi().preferences.get(), []);
+  // Drive-style "drop files anywhere": the upload dialog is remounted (key)
+  // with the dropped files pre-queued.
+  const [droppedFiles, setDroppedFiles] = React.useState<File[]>([]);
+  const [uploadKey, setUploadKey] = React.useState(0);
+  const [dragOver, setDragOver] = React.useState(false);
+  const dragDepth = React.useRef(0);
+
+  const { prefs, update: updatePrefs } = usePreferences();
   const users = useMockQuery(() => getApi().auth.listUsers(), []);
   const ownersById = React.useMemo(
     () => new Map((users.data ?? []).map((u) => [u.id, u.name])),
@@ -130,7 +153,7 @@ export function DocumentsPage() {
   );
 
   // View preference is derived until the user explicitly toggles (no effect).
-  const view: "list" | "grid" = viewOverride ?? prefs.data?.defaultDocumentsView ?? "list";
+  const view: "list" | "grid" = viewOverride ?? prefs.documents.defaultView;
   const viewMode = trashed ? "list" : view;
 
   // Re-open the upload dialog whenever the ?upload=1 param reappears.
@@ -180,392 +203,481 @@ export function DocumentsPage() {
     (filters.ocrStatus ? 1 : 0) +
     (filters.modified !== "any" ? 1 : 0);
 
-  const onRowSelectionChange = (state: RowSelectionState) => {
-    setSelected(new Set(Object.keys(state).filter((id) => state[id])));
-  };
-
   const selectedItems = items.filter((i) => selected.has(i.id));
 
   const changeView = async (next: "list" | "grid") => {
     setViewOverride(next);
-    if (prefs.data) {
-      const nextPrefs: Preferences = { ...prefs.data, defaultDocumentsView: next };
-      try {
-        await getApi().preferences.set(nextPrefs);
-      } catch {
-        // Preference persistence is best-effort in the demo.
-      }
+    try {
+      // Remembered as the default view (Settings › Document Preferences).
+      await updatePrefs({ documents: { defaultView: next } });
+    } catch {
+      // The view still changes for this visit; the saved default is unchanged.
     }
   };
 
-  // Dialog-opening callbacks (used by the table columns, grid and dialogs).
-  // Dialog-opening callbacks. Mutations bump the shared store version, so
-  // queries refresh automatically; stale selections are pruned by deriving
-  // rowSelection from the current items (no effect needed).
-  const rowSelection: RowSelectionState = Object.fromEntries(
-    [...selected]
-      .filter((id) => items.some((i) => i.id === id))
-      .map((id) => [id, true]),
-  );
   const afterMutate = () => {};
+  const newFolderSeen = useOpenedOnce(newFolderOpen);
+  const uploadSeen = useOpenedOnce(uploadOpen);
+  const renameSeen = useOpenedOnce(renameItem !== null);
+  const moveSeen = useOpenedOnce(moveItems.length > 0);
+  const previewSeen = useOpenedOnce(previewId !== null);
+  useIdlePreload(loadAllDialogs);
   const openPreview = (item: FileSystemItem) => setPreviewId(item.id);
   const openRename = (item: FileSystemItem) => setRenameItem(item);
   const openMove = (items: FileSystemItem[]) => setMoveItems(items);
   const queueTrash = (items: FileSystemItem[]) => setConfirmTrash(items);
   const queueDestroy = (items: FileSystemItem[]) => setConfirmDestroy(items);
 
+  const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+  const dropHandlers = trashed
+    ? {}
+    : {
+        onDragEnter: (e: React.DragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          dragDepth.current += 1;
+          setDragOver(true);
+        },
+        onDragOver: (e: React.DragEvent) => {
+          if (isFileDrag(e)) e.preventDefault();
+        },
+        onDragLeave: (e: React.DragEvent) => {
+          if (!isFileDrag(e)) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDragOver(false);
+        },
+        onDrop: (e: React.DragEvent) => {
+          if (!isFileDrag(e)) return;
+          e.preventDefault();
+          dragDepth.current = 0;
+          setDragOver(false);
+          const files = Array.from(e.dataTransfer.files);
+          if (!files.length) return;
+          if (files.length > UPLOAD_LIMITS.maxFilesPerBatch) {
+            showProblem(
+              `Only the first ${UPLOAD_LIMITS.maxFilesPerBatch} files were added — that's the limit per upload.`,
+            );
+          }
+          setDroppedFiles(files);
+          setUploadKey((k) => k + 1);
+          setUploadOpen(true);
+        },
+      };
+
+  const openUpload = () => {
+    setDroppedFiles([]);
+    setUploadOpen(true);
+  };
+
+  const currentFolder = pathQuery.data?.at(-1);
+  const currentFolderName = folderId ? (currentFolder?.name ?? "this folder") : "My documents";
+
   const setFiltersAndReset = (next: DocumentsFilterState) => {
     setFilters(next);
     setPage(1);
   };
 
-  const onSortingChange = (updater: unknown) => {
-    const next = updater as { id: string; desc: boolean }[];
-    if (next.length === 0) {
-      setSortBy("name");
-      setSortDirection("asc");
-      return;
-    }
-    const first = next[0]!;
-    setSortBy(first.id as FileBrowserQuery["sortBy"]);
-    setSortDirection(first.desc ? "desc" : "asc");
+  const sort: SortState = { id: sortBy, direction: sortDirection };
+  const onSortChange = (next: SortState) => {
+    setSortBy(next.id as FileBrowserQuery["sortBy"]);
+    setSortDirection(next.direction);
   };
 
-  // Columns (React Compiler memoizes this automatically in app code that it
-  // can compile; the grid/table re-render cheaply otherwise).
-  const columns: DataTableColumns<FileSystemItem> = [
-    columnHelper.accessor("name", {
-        header: "Name",
-        cell: ({ row }) => {
-          const item = row.original;
-          const isFolder = item.kind === "folder";
-          const doc = item.kind === "file" ? item : undefined;
-          if (isFolder) {
-            return (
-              <Link
-                href={`${ROUTES.documents}?folderId=${item.id}`}
-                className="flex min-w-0 max-w-[340px] items-center gap-2 rounded-md outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                lang="und"
-                title={item.name}
-              >
-                <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span className="truncate font-medium">{item.name}</span>
-              </Link>
-            );
-          }
-          return (
-            <span className="flex min-w-0 max-w-[340px] items-center gap-2" lang="und" title={item.name}>
-              <FileTypeIcon mimeType={doc?.mimeType} name={doc?.name} className="size-4 shrink-0" />
-              <span className="truncate">{item.name}</span>
-              {doc && doc.ocrStatus === "failed" ? (
-                <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-3.5 shrink-0 text-red-500" />
-              ) : null}
-            </span>
-          );
-        },
-        meta: { headerName: "Name" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor((row) => ownersById.get(row.ownerId) ?? row.ownerId, {
-        id: "owner",
-        header: "Owner",
-        enableSorting: false,
-        meta: { headerName: "Owner", headerClassName: "hidden md:table-cell", cellClassName: "hidden md:table-cell" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor((row) => (row.kind === "folder" ? "Folder" : CATEGORY_LABEL[row.category] ?? row.category), {
-        id: "category",
-        header: "Type",
-        meta: { headerName: "Type", headerClassName: "hidden sm:table-cell", cellClassName: "hidden sm:table-cell" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("updatedAt", {
-        header: "Modified",
-        cell: (info) => (
-          <span className="whitespace-nowrap text-xs" title={formatRelative(info.getValue())}>
-            {formatRelative(info.getValue())}
+  const openItem = (item: FileSystemItem) => {
+    if (trashed) return;
+    if (item.kind === "folder") router.push(`${ROUTES.documents}?folderId=${item.id}`);
+    else setPreviewId(item.id);
+  };
+
+  const restore = async (targets: FileSystemItem[]) => {
+    try {
+      await getApi().documents.restore(targets.map((i) => i.id));
+      setSelected(new Set());
+    } catch (error) {
+      showProblem(error instanceof Error ? error.message : "Restore failed.");
+    }
+  };
+
+  const downloadAll = async (targets: FileSystemItem[]) => {
+    const files = targets.filter((i) => i.kind === "file");
+    if (!files.length) {
+      showProblem("Folders can't be downloaded yet — select files instead.");
+      return;
+    }
+    for (const file of files) await downloadDocument(file);
+  };
+
+  const menuHandlers = {
+    trashed,
+    onPreview: openPreview,
+    onRename: openRename,
+    onMove: openMove,
+    onTrash: queueTrash,
+    onDestroyForever: queueDestroy,
+    onAfterMutate: afterMutate,
+  };
+
+  // Keyboard shortcuts: "/" search · Esc clear selection · Delete → trash.
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target?.closest("input, textarea, select, [contenteditable=true]");
+      if (document.querySelector("[role=dialog], [role=alertdialog], [role=menu]")) return;
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+      } else if (event.key === "Escape" && selectedItems.length) {
+        setSelected(new Set());
+      } else if ((event.key === "Delete" || event.key === "Backspace") && !typing && selectedItems.length) {
+        event.preventDefault();
+        if (trashed) setConfirmDestroy(selectedItems);
+        else setConfirmTrash(selectedItems);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selectedItems, trashed]);
+
+  const columns: ListColumn<FileSystemItem>[] = [
+    {
+      id: "name",
+      header: "Name",
+      className: "w-full max-w-0",
+      sortable: true,
+      required: true,
+      cell: (item) => {
+        const doc = item.kind === "file" ? item : undefined;
+        return (
+          <span className="flex min-w-0 items-center gap-3" lang="und" title={item.name}>
+            {doc ? (
+              <FileTypeIcon mimeType={doc.mimeType} name={doc.name} className="size-5 shrink-0" />
+            ) : (
+              <FolderIcon className="size-5 shrink-0 fill-amber-400/30 text-amber-500 dark:text-amber-400" />
+            )}
+            <span className={cn("truncate", !doc && "font-medium")}>{item.name}</span>
+            {doc?.ocrStatus === "failed" ? (
+              <CircleAlert className="size-3.5 shrink-0 text-red-500" aria-label="OCR failed" />
+            ) : null}
           </span>
-        ),
-        meta: { headerName: "Modified", headerClassName: "hidden lg:table-cell", cellClassName: "hidden lg:table-cell" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor((row) => (row.kind === "file" ? row.sizeBytes : -1), {
-        id: "sizeBytes",
-        header: "Size",
-        cell: ({ row }) => (
-          <span className="whitespace-nowrap text-xs">
-            {row.original.kind === "file" ? formatBytes(row.original.sizeBytes) : "—"}
-          </span>
-        ),
-        meta: { headerName: "Size", headerClassName: "hidden sm:table-cell", cellClassName: "hidden sm:table-cell" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor((row) => (row.kind === "file" ? row.ocrStatus : ""), {
-        id: "ocrStatus",
-        header: "OCR status",
-        enableSorting: false,
-        cell: ({ row }) =>
-          row.original.kind === "file" ? (
-            <DocumentStatusBadge status={row.original.ocrStatus} className="text-[10px]" />
-          ) : (
-            <span className="text-xs text-muted-foreground">—</span>
-          ),
-        meta: { searchable: false, headerName: "OCR status" } satisfies DataTableMeta,
-      }),
-      columnHelper.display({
-        id: "actions",
-        header: "",
-        meta: { searchable: false, headerName: "Actions" } satisfies DataTableMeta,
-        cell: ({ row }) => (
-          <DocumentRowActions
-            item={row.original}
-            onPreview={openPreview}
-            onRename={openRename}
-            onMove={openMove}
-            onTrash={queueTrash}
-            onDestroyForever={queueDestroy}
-            onAfterMutate={afterMutate}
-          />
-        ),
-      }),
+        );
+      },
+    },
+    {
+      id: "owner",
+      header: "Owner",
+      className: "hidden w-40 xl:table-cell",
+      cell: (item) => (
+        <span className="block truncate text-muted-foreground">
+          {item.ownerId === session?.user.id ? "me" : (ownersById.get(item.ownerId) ?? "—")}
+        </span>
+      ),
+    },
+    {
+      id: "updatedAt",
+      header: "Modified",
+      sortable: true,
+      className: "hidden w-36 md:table-cell",
+      cell: (item) => (
+        <span className="whitespace-nowrap text-muted-foreground" title={new Date(item.updatedAt).toUTCString()}>
+          {formatRelative(item.updatedAt)}
+        </span>
+      ),
+    },
+    {
+      id: "category",
+      header: "Type",
+      sortable: true,
+      className: "hidden w-32 lg:table-cell",
+      cell: (item) => (
+        <span className="text-muted-foreground">
+          {item.kind === "folder" ? "Folder" : (CATEGORY_LABEL[item.category] ?? item.category)}
+        </span>
+      ),
+    },
+    {
+      id: "sizeBytes",
+      header: "Size",
+      sortable: true,
+      className: "hidden w-24 sm:table-cell",
+      cell: (item) => (
+        <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+          {item.kind === "file" ? formatBytes(item.sizeBytes) : "—"}
+        </span>
+      ),
+    },
+    {
+      id: "actions",
+      header: "",
+      required: true,
+      align: "right",
+      // Wide enough for the buttons that appear on hover, so they never cover another column.
+      className: "w-14 md:pl-28",
+      cell: (item) => <DocumentRowActions item={item} {...menuHandlers} />,
+    },
   ];
+
+  const quickActions = (item: FileSystemItem) =>
+    trashed ? (
+      <QuickAction label="Restore" onClick={() => void restore([item])}>
+        <RotateCcw className="size-4" />
+      </QuickAction>
+    ) : (
+      <>
+        {item.kind === "file" ? (
+          <QuickAction label="Download" onClick={() => void downloadDocument(item)}>
+            <Download className="size-4" />
+          </QuickAction>
+        ) : (
+          <QuickAction label="Rename" onClick={() => openRename(item)}>
+            <Pencil className="size-4" />
+          </QuickAction>
+        )}
+        <QuickAction label="Move" onClick={() => openMove([item])}>
+          <FolderInput className="size-4" />
+        </QuickAction>
+        <QuickAction label="Move to trash" onClick={() => queueTrash([item])}>
+          <Trash2 className="size-4" />
+        </QuickAction>
+      </>
+    );
+
+  const isRootEmpty = !trashed && !search && activeFilterCount === 0;
+  const total = listing.data?.total ?? 0;
+
+  const toolbar =
+    selectedItems.length > 0 ? (
+      <SelectionBar
+        count={selectedItems.length}
+        trashed={trashed}
+        onClear={() => setSelected(new Set())}
+        onDownload={() => void downloadAll(selectedItems)}
+        onMove={() => setMoveItems(selectedItems)}
+        onTrash={() => setConfirmTrash(selectedItems)}
+        onRestore={() => void restore(selectedItems)}
+        onDestroyForever={() => setConfirmDestroy(selectedItems)}
+      />
+    ) : (
+      <div className="flex min-h-9 flex-wrap items-center gap-2">
+        <LogSearch
+          inputRef={searchRef}
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder={trashed ? "Search trash" : `Search ${folderId ? currentFolderName : "documents"}`}
+        />
+        {!trashed ? (
+          <DocumentsFilterMenu
+            filters={filters}
+            onFiltersChange={setFiltersAndReset}
+            owners={users.data ?? []}
+            activeFilterCount={activeFilterCount}
+          />
+        ) : null}
+        {activeFilterCount > 0 ? (
+          <Button variant="ghost" size="sm" onClick={() => setFiltersAndReset(EMPTY_FILTERS)}>
+            Clear filters
+          </Button>
+        ) : null}
+        <div className="ml-auto flex items-center gap-2">
+          {!trashed ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button />}>
+                <Plus className="size-4" />
+                New
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={() => setNewFolderOpen(true)}>
+                  <FolderPlus className="size-4" />
+                  New folder
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={openUpload}>
+                  <Upload className="size-4" />
+                  Upload files
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {!trashed ? (
+            <div className="flex items-center rounded-lg border p-0.5" role="group" aria-label="View mode">
+              <Button
+                variant={viewMode === "list" ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
+                onClick={() => void changeView("list")}
+              >
+                <List className="size-4" />
+              </Button>
+              <Button
+                variant={viewMode === "grid" ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+                onClick={() => void changeView("grid")}
+              >
+                <LayoutGrid className="size-4" />
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+
+  const pager = (
+    <ListPager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
+  );
 
   return (
     <AppPageLayout scroll="fill">
-      <div className="flex min-h-0 flex-1 flex-col">
-        {trashed ? (
-          <div className="flex flex-wrap items-center gap-2 pb-3">
-            <Badge variant="outline" className="gap-1 font-normal">
-              <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-3.5" />
-              Trash view
-            </Badge>
-            <Button variant="ghost" size="sm" onClick={() => router.push(ROUTES.documents)}>
-              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-4" />
-              Back to my files
-            </Button>
-          </div>
-        ) : null}
-
-        <DataTable<FileSystemItem>
-          data={items}
-          columns={columns}
-          loading={listing.loading}
-          error={listing.error}
-          onRefresh={afterMutate}
-          searchValue={searchInput}
-          onSearchChange={setSearchInput}
-          searchPlaceholder={trashed ? "Search trash…" : "Search this folder"}
-          filters={
-            trashed ? undefined : (
-              <DocumentsFilterMenu
-                filters={filters}
-                onFiltersChange={setFiltersAndReset}
-                owners={users.data ?? []}
-                activeFilterCount={activeFilterCount}
-              />
-            )
-          }
-          activeFilterCount={activeFilterCount}
-          onFiltersReset={() => setFiltersAndReset(EMPTY_FILTERS)}
-          banner={
-            selectedItems.length > 0 ? (
-              <BulkActionsBar
-                count={selectedItems.length}
-                trashed={trashed}
-                onClear={() => setSelected(new Set())}
-                onMove={() => setMoveItems(selectedItems)}
-                onTrash={() => setConfirmTrash(selectedItems)}
-                onRestore={() => {
-                  void (async () => {
-                    try {
-                      await getApi().documents.restore(selectedItems.map((i) => i.id));
-                      toast.success(`Restored ${selectedItems.length} item(s)`);
-                      afterMutate();
-                    } catch (error) {
-                      toast.error(error instanceof Error ? error.message : "Restore failed.");
-                    }
-                  })();
-                }}
-                onDestroyForever={() => setConfirmDestroy(selectedItems)}
-              />
-            ) : null
-          }
-          enableColumnVisibility={false}
-          enableRowSelection={!trashed}
-          rowSelection={rowSelection}
-          onRowSelectionChange={onRowSelectionChange}
-          sorting={[{ id: sortBy, desc: sortDirection === "desc" }]}
-          onSortingChange={onSortingChange}
-          manualSorting
-          manualPagination
-          pageCount={listing.data?.totalPages ?? 1}
-          total={listing.data?.total}
-          pagination={{ pageIndex: page - 1, pageSize: PAGE_SIZE }}
-          onPaginationChange={(p) => setPage(Math.max(1, p.pageIndex + 1))}
-          rowId={(item) => item.id}
-          density="compact"
-          emptyTitle={
-            trashed
-              ? "Trash is empty"
-              : search
-                ? "No files match your search"
-                : activeFilterCount > 0
-                  ? "No files match these filters"
-                  : folderId
-                    ? "This folder is empty"
-                    : "Welcome to My Documents"
-          }
-          emptyDescription={
-            trashed
-              ? "Deleted items appear here and can be restored or removed forever."
-              : search || activeFilterCount > 0
-                ? "Try different keywords or clear some filters."
-                : "Create a folder or upload a document to get started."
-          }
-          onRowClick={(item) => {
-            if (trashed) return;
-            if (item.kind === "folder") {
-              router.push(`${ROUTES.documents}?folderId=${item.id}`);
-            } else {
-              setPreviewId(item.id);
-            }
-          }}
-          toolbarActions={
-            <>
-              {!trashed ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button />}>
-                    <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-4" />
-                    New
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuItem onSelect={() => setNewFolderOpen(true)}>
-                      <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-4" />
-                      New folder
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setUploadOpen(true)}>
-                      <HugeiconsIcon icon={Upload01Icon} strokeWidth={2} className="size-4" />
-                      Upload files
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : null}
-              {!trashed && folderId && pathQuery.data && pathQuery.data.length > 0 ? (
-                <FolderActionsMenu
-                  folder={pathQuery.data[pathQuery.data.length - 1]!}
-                  onRenameFolder={(folder) => setRenameItem(folder)}
-                  onTrashFolder={(folder) => setConfirmTrash([folder])}
-                />
-              ) : null}              {!trashed ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button variant="outline" aria-label="Sort" />}>
-                    <HugeiconsIcon icon={SortByDown01Icon} strokeWidth={2} className="size-4" />
-                    <span className="hidden sm:inline">Sort</span>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setSortBy("name");
-                        setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-                      }}
-                    >
-                      <HugeiconsIcon icon={sortDirection === "asc" ? ArrowUp01Icon : ArrowDown01Icon} strokeWidth={2} className="size-4" />
-                      Name ({sortDirection === "asc" ? "A–Z" : "Z–A"})
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setSortBy("updatedAt");
-                        setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-                      }}
-                    >
-                      Modified first / last
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setSortBy("name");
-                        setSortDirection("asc");
-                      }}
-                    >
-                      Reset sorting
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : null}
-              {!trashed ? (
-                <div className="flex items-center rounded-lg border p-0.5" role="group" aria-label="View mode">
-                  <Button
-                    variant={viewMode === "list" ? "secondary" : "ghost"}
-                    size="icon-sm"
-                    aria-label="List view"
-                    aria-pressed={viewMode === "list"}
-                    onClick={() => void changeView("list")}
-                  >
-                    <HugeiconsIcon icon={ListViewIcon} strokeWidth={2} className="size-4" />
-                  </Button>
-                  <Button
-                    variant={viewMode === "grid" ? "secondary" : "ghost"}
-                    size="icon-sm"
-                    aria-label="Grid view"
-                    aria-pressed={viewMode === "grid"}
-                    onClick={() => void changeView("grid")}
-                  >
-                    <HugeiconsIcon icon={GridViewIcon} strokeWidth={2} className="size-4" />
-                  </Button>
-                </div>
-              ) : null}
-              <Button variant="outline" onClick={() => router.push(`${ROUTES.documents}?trashed=1`)} aria-pressed={trashed}>
-                <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
-                <span className="hidden sm:inline">Trash</span>
-              </Button>
-            </>
-          }
+      <div className="relative flex min-h-0 flex-1 flex-col" {...dropHandlers}>
+        <DriveHeader
+          trashed={trashed}
+          path={folderId ? (pathQuery.data ?? []) : []}
+          onNewFolder={() => setNewFolderOpen(true)}
+          onUpload={openUpload}
+          onRenameFolder={(folder) => setRenameItem(folder)}
+          onTrashFolder={(folder) => setConfirmTrash([folder])}
         />
 
-        {viewMode === "grid" && !listing.loading && !listing.error ? (
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pt-3">
-            {items.length === 0 ? (
-              <EmptyState
-                icon={<HugeiconsIcon icon={Upload01Icon} strokeWidth={2} className="size-8" />}
-                title="No items to show in grid view"
-                description="Switch to list view for filters, or upload documents."
-              />
-            ) : (
-              <DocumentGrid
-                items={items}
-                selected={selected}
-                onToggleSelect={(id, checked) => {
-                  setSelected((prev) => {
-                    const next = new Set(prev);
-                    if (checked) next.add(id);
-                    else next.delete(id);
-                    return next;
-                  });
-                }}
-                onPreview={(item) => setPreviewId(item.id)}
-                onRename={setRenameItem}
-                onMove={setMoveItems}
-                onTrash={setConfirmTrash}
-                onDestroyForever={setConfirmDestroy}
-                onAfterMutate={afterMutate}
-                trashed={trashed}
-              />
-            )}
+        {dragOver ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary/5 backdrop-blur-[1px]"
+          >
+            <div className="flex flex-col items-center gap-2 rounded-2xl bg-background px-6 py-5 text-center shadow-lg">
+              <Upload className="size-6 text-primary" />
+              <p className="font-medium">Drop files to upload</p>
+              <p className="text-sm text-muted-foreground" lang="und">
+                to {currentFolderName}
+              </p>
+            </div>
           </div>
         ) : null}
+
+        <div className="pb-3">{toolbar}</div>
+
+        {viewMode === "list" ? (
+          <ListTable<FileSystemItem>
+            columns={columns}
+            rows={items}
+            rowKey={(item) => item.id}
+            rowLabel={(item) => item.name}
+            loading={listing.loading}
+            error={listing.error}
+            errorTitle="Couldn't load documents"
+            variant="raised"
+            density="compact"
+            pageSize={false}
+            selected={selected}
+            onSelectedChange={setSelected}
+            sort={sort}
+            onSortChange={onSortChange}
+            onRowClick={openItem}
+            rowContextMenu={(item) => <RowContextItems item={item} {...menuHandlers} />}
+            rowActions={quickActions}
+            footer={pager}
+            emptyTitle={
+              trashed
+                ? "Trash is empty"
+                : search
+                  ? "No files match your search"
+                  : activeFilterCount > 0
+                    ? "No files match these filters"
+                    : "This folder is empty"
+            }
+            emptyDescription={
+              trashed
+                ? "Deleted items appear here and can be restored or removed forever."
+                : "Try different keywords or clear some filters."
+            }
+            empty={
+              isRootEmpty ? (
+                <div className="flex flex-col items-center">
+                  <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                    <Upload className="size-5" />
+                  </span>
+                  <p className="mt-3 text-sm font-medium">
+                    {folderId ? "This folder is empty" : "No documents yet"}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Drop files here, or upload from your computer.
+                  </p>
+                  <div className="mt-4 flex gap-2">
+                    <Button size="sm" onClick={openUpload}>
+                      <Upload className="size-4" />
+                      Upload files
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setNewFolderOpen(true)}>
+                      <FolderPlus className="size-4" />
+                      New folder
+                    </Button>
+                  </div>
+                </div>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {listing.loading && !listing.data ? null : items.length === 0 ? (
+                <EmptyState
+                  icon={<Upload className="size-8" />}
+                  title={search || activeFilterCount ? "Nothing matches" : "This folder is empty"}
+                  description="Drop files here, or use New › Upload files."
+                />
+              ) : (
+                <DocumentGrid
+                  items={items}
+                  selected={selected}
+                  onToggleSelect={(id, checked) => {
+                    setSelected((prev) => {
+                      const next = new Set(prev);
+                      if (checked) next.add(id);
+                      else next.delete(id);
+                      return next;
+                    });
+                  }}
+                  onPreview={(item) => setPreviewId(item.id)}
+                  onRename={setRenameItem}
+                  onMove={setMoveItems}
+                  onTrash={setConfirmTrash}
+                  onDestroyForever={setConfirmDestroy}
+                  onAfterMutate={afterMutate}
+                  trashed={trashed}
+                />
+              )}
+            </div>
+            <div className="overflow-hidden rounded-xl">{pager}</div>
+          </div>
+        )}
       </div>
 
       {/* Dialogs */}
-      <NewFolderDialog
-        open={newFolderOpen}
-        onOpenChange={setNewFolderOpen}
-        parentId={folderId}
-        onCreated={() => afterMutate()}
-      />
-      <UploadDialog
+      {newFolderSeen ? (
+        <NewFolderDialog
+          open={newFolderOpen}
+          onOpenChange={setNewFolderOpen}
+          parentId={folderId}
+          onCreated={() => afterMutate()}
+        />
+      ) : null}
+      {uploadSeen ? <UploadDialog
+        key={uploadKey}
+        initialFiles={droppedFiles}
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         parentId={folderId}
-        defaultAutoRun={prefs.data?.ocrAutoRunOnUpload ?? false}
-      />
-      <RenameDialog item={renameItem} onOpenChange={(open) => !open && setRenameItem(null)} onRenamed={afterMutate} />
-      <MoveDialog items={moveItems} onOpenChange={(open) => !open && setMoveItems([])} onMoved={afterMutate} />
-      <DocumentPreviewSheet documentId={previewId} onOpenChange={(open) => !open && setPreviewId(null)} />
+        defaultAutoRun={prefs.documents.ocrAutoRunOnUpload}
+      /> : null}
+      {renameSeen ? (
+        <RenameDialog item={renameItem} onOpenChange={(open) => !open && setRenameItem(null)} onRenamed={afterMutate} />
+      ) : null}
+      {moveSeen ? (
+        <MoveDialog items={moveItems} onOpenChange={(open) => !open && setMoveItems([])} onMoved={afterMutate} />
+      ) : null}
+      {previewSeen ? (
+        <DocumentPreviewSheet documentId={previewId} onOpenChange={(open) => !open && setPreviewId(null)} />
+      ) : null}
 
       <AlertDialog open={!!confirmTrash} onOpenChange={(open) => !open && setConfirmTrash(null)}>
         <AlertDialogContent>
@@ -586,10 +698,9 @@ export function DocumentsPage() {
                   if (!confirmTrash) return;
                   try {
                     await getApi().documents.trash(confirmTrash.map((i) => i.id));
-                    toast.success(`Moved ${confirmTrash.length} item(s) to trash`);
                     afterMutate();
                   } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "Move to trash failed.");
+                    showProblem(error instanceof Error ? error.message : "Move to trash failed.");
                   } finally {
                     setConfirmTrash(null);
                   }
@@ -607,8 +718,7 @@ export function DocumentsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete forever?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the mock record(s) and their OCR job history. It cannot
-              be undone (local records only).
+              This permanently deletes the selected items and their OCR history. You can&apos;t undo this.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -619,10 +729,9 @@ export function DocumentsPage() {
                   if (!confirmDestroy) return;
                   try {
                     await getApi().documents.removePermanently(confirmDestroy.map((i) => i.id));
-                    toast.success(`Deleted ${confirmDestroy.length} item(s) forever`);
                     afterMutate();
                   } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "Delete failed.");
+                    showProblem(error instanceof Error ? error.message : "Delete failed.");
                   } finally {
                     setConfirmDestroy(null);
                   }
@@ -638,71 +747,180 @@ export function DocumentsPage() {
   );
 }
 
-/** Current-folder actions (moved from the former in-page breadcrumb). */
-function FolderActionsMenu({
-  folder,
+/**
+ * Drive-style page header: clickable folder path whose last segment opens
+ * the current-folder menu (new folder, upload, rename, trash), plus
+ * My documents / Trash tabs.
+ */
+function DriveHeader({
+  trashed,
+  path,
+  onNewFolder,
+  onUpload,
   onRenameFolder,
   onTrashFolder,
 }: {
-  folder: Folder;
+  trashed: boolean;
+  path: Folder[];
+  onNewFolder: () => void;
+  onUpload: () => void;
   onRenameFolder: (folder: Folder) => void;
   onTrashFolder: (folder: Folder) => void;
 }) {
+  const current = path.at(-1);
+  // Long paths collapse the middle: My documents › … › parent › current.
+  const ancestors = path.slice(0, -1);
+  const shownAncestors = ancestors.length > 2 ? ancestors.slice(-1) : ancestors;
+  const collapsed = ancestors.length > 2;
+
+  const tab = (active: boolean) =>
+    cn(
+      "flex items-center gap-1.5 rounded-md px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+      active ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+    );
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button variant="outline" size="sm" aria-label={`Actions for folder ${folder.name}`} />
-        }
-      >
-        <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} className="size-4" />
-        <span className="hidden sm:inline max-w-[140px] truncate">{folder.name}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuItem onSelect={() => onRenameFolder(folder)}>Rename folder</DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={() => onTrashFolder(folder)}>
-          Move folder to trash
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+      {trashed ? (
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight">Trash</h1>
+          <p className="text-sm text-muted-foreground">
+            Items in trash can be restored or deleted forever.
+          </p>
+        </div>
+      ) : (
+        <nav aria-label="Folder path" className="flex min-w-0 items-center gap-0.5 text-lg">
+          {current ? (
+            <Link
+              href={ROUTES.documents}
+              className="shrink-0 rounded-md px-2 py-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              My documents
+            </Link>
+          ) : null}
+          {collapsed ? (
+            <>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              <span className="px-1 text-muted-foreground" title={ancestors.slice(0, -1).map((f) => f.name).join(" › ")}>
+                …
+              </span>
+            </>
+          ) : null}
+          {shownAncestors.map((folder) => (
+            <React.Fragment key={folder.id}>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              <Link
+                href={`${ROUTES.documents}?folderId=${folder.id}`}
+                className="max-w-40 truncate rounded-md px-2 py-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                lang="und"
+                title={folder.name}
+              >
+                {folder.name}
+              </Link>
+            </React.Fragment>
+          ))}
+          {current ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" /> : null}
+          <h1 className="flex min-w-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  className="h-auto min-w-0 gap-1 px-2 py-1 text-lg font-semibold"
+                  aria-label={`Actions for ${current?.name ?? "My documents"}`}
+                />
+              }
+            >
+              <span className="truncate" lang="und" title={current?.name}>
+                {current?.name ?? "My documents"}
+              </span>
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-52">
+              <DropdownMenuItem onClick={onNewFolder}>
+                <FolderPlus className="size-4" />
+                New folder
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onUpload}>
+                <Upload className="size-4" />
+                Upload files
+              </DropdownMenuItem>
+              {current ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => onRenameFolder(current)}>
+                    <Pencil className="size-4" />
+                    Rename folder
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" onClick={() => onTrashFolder(current)}>
+                    <Trash2 className="size-4" />
+                    Move folder to trash
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          </h1>
+        </nav>
+      )}
+
+      <nav aria-label="Documents location" className="flex rounded-lg bg-muted p-0.5">
+        <Link href={ROUTES.documents} aria-current={!trashed ? "page" : undefined} className={tab(!trashed)}>
+          <FolderIcon className="size-4" />
+          My documents
+        </Link>
+        <Link
+          href={`${ROUTES.documents}?trashed=1`}
+          aria-current={trashed ? "page" : undefined}
+          className={tab(trashed)}
+        >
+          <Trash2 className="size-4" />
+          Trash
+        </Link>
+      </nav>
+    </div>
   );
 }
 
-/** Row kebab menu wired to the page-level dialog callbacks. */
-function DocumentRowActions({
-  item,
-  onPreview,
-  onRename,
-  onMove,
-  onTrash,
-  onDestroyForever,
-  onAfterMutate,
-}: {
-  item: FileSystemItem;
+type MenuHandlers = {
+  trashed?: boolean;
   onPreview: (item: FileSystemItem) => void;
   onRename: (item: FileSystemItem) => void;
   onMove: (items: FileSystemItem[]) => void;
   onTrash: (items: FileSystemItem[]) => void;
   onDestroyForever: (items: FileSystemItem[]) => void;
   onAfterMutate: () => void;
-}) {
-  const actions = useItemActions({
+};
+
+function useRowActions({ item, ...h }: MenuHandlers & { item: FileSystemItem }) {
+  return useItemActions({
     item,
-    onPreview: item.kind === "file" ? () => onPreview(item) : undefined,
-    onRename: () => onRename(item),
-    onMove: () => onMove([item]),
-    onTrash: () => onTrash([item]),
-    onDestroyForever: () => onDestroyForever([item]),
-    onAfterMutate,
+    trashed: h.trashed,
+    onPreview: item.kind === "file" ? () => h.onPreview(item) : undefined,
+    onRename: () => h.onRename(item),
+    onMove: () => h.onMove([item]),
+    onTrash: () => h.onTrash([item]),
+    onDestroyForever: () => h.onDestroyForever([item]),
+    onAfterMutate: h.onAfterMutate,
   });
+}
+
+/** Row kebab menu wired to the page-level dialog callbacks. */
+function DocumentRowActions(props: MenuHandlers & { item: FileSystemItem }) {
+  const actions = useRowActions(props);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="icon-xs" aria-label={`Actions for ${item.name}`} />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-full"
+            aria-label={`More actions for ${props.item.name}`}
+          />
         }
       >
-        <HugeiconsIcon icon={MoreVerticalCircle01Icon} strokeWidth={2} className="size-4" />
+        <EllipsisVertical className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <ItemMenuItems actions={actions} />
@@ -711,51 +929,93 @@ function DocumentRowActions({
   );
 }
 
-function BulkActionsBar({
+/** Right-click menu for a list row (rendered only while open). */
+function RowContextItems(props: MenuHandlers & { item: FileSystemItem }) {
+  const actions = useRowActions(props);
+  return <ContextMenuItems actions={actions} />;
+}
+
+/** Small icon button shown on row hover. */
+function QuickAction({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="rounded-full"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** Drive-style bar that replaces the toolbar while items are selected. */
+function SelectionBar({
   count,
+  trashed,
   onClear,
+  onDownload,
   onMove,
   onTrash,
   onRestore,
   onDestroyForever,
-  trashed,
 }: {
   count: number;
+  trashed: boolean;
   onClear: () => void;
+  onDownload: () => void;
   onMove: () => void;
   onTrash: () => void;
-  onRestore?: () => void;
-  onDestroyForever?: () => void;
-  trashed?: boolean;
+  onRestore: () => void;
+  onDestroyForever: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-primary/5 px-3 py-2">
-      <Badge variant="secondary">{count} selected</Badge>
+    <div
+      role="toolbar"
+      aria-label="Selected items"
+      className="flex min-h-9 flex-wrap items-center gap-1 rounded-full bg-muted py-0.5 pr-2 pl-1"
+    >
+      <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="Clear selection" title="Clear selection (Esc)" onClick={onClear}>
+        <X className="size-4" />
+      </Button>
+      <span className="pr-3 pl-1 text-sm font-medium tabular-nums">{count} selected</span>
       {trashed ? (
         <>
-          <Button size="sm" variant="outline" onClick={onRestore}>
+          <Button variant="ghost" size="sm" onClick={onRestore}>
+            <RotateCcw className="size-4" />
             Restore
           </Button>
-          <Button size="sm" variant="destructive" onClick={onDestroyForever}>
+          <Button variant="ghost" size="sm" className="text-red-600 dark:text-red-400" onClick={onDestroyForever}>
+            <Trash2 className="size-4" />
             Delete forever
           </Button>
         </>
       ) : (
         <>
-          <Button size="sm" variant="outline" onClick={onMove}>
-            Move
-          </Button>
-          <Button size="sm" variant="outline" disabled title="Bulk download is limited to individual file downloads from the preview menu.">
+          <Button variant="ghost" size="sm" onClick={onDownload}>
+            <Download className="size-4" />
             Download
           </Button>
-          <Button size="sm" variant="destructive" onClick={onTrash}>
+          <Button variant="ghost" size="sm" onClick={onMove}>
+            <FolderInput className="size-4" />
+            Move
+          </Button>
+          <Button variant="ghost" size="sm" title="Move to trash (Delete)" onClick={onTrash}>
+            <Trash2 className="size-4" />
             Trash
           </Button>
         </>
       )}
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}>
-        Clear selection
-      </Button>
     </div>
   );
 }

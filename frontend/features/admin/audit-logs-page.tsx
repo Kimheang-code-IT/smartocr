@@ -1,222 +1,279 @@
 "use client";
 
 import * as React from "react";
-import { createColumnHelper } from "@tanstack/react-table";
+import { ArrowRight, Settings } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { DataTable, type DataTableColumns, type DataTableMeta } from "@/components/shared/data-table";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
-import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client";
-import { formatDateTime } from "@/lib/formatters";
-import type { AuditLogEntry, AuditSeverity } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { PageHeader } from "@/components/shared/page-header";
+import { getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
+import { downloadTextFile, toCsv } from "@/lib/formatters";
+import type { AuditChange, AuditLogEntry, AuditSeverity } from "@/lib/types";
+import {
+  ExportButton,
+  formatLogTime,
+  inRange,
+  LogSearch,
+  LogTable,
+  RangeMenu,
+  RefreshButton,
+  StackedCell,
+  StatusDot,
+  ViewMenu,
+  type LogColumn,
+  type LogRange,
+  type LogTone,
+} from "@/features/logs/log-table";
 
 /**
- * Audit Logs (Administration module, ERPNext Audit Trail style):
- * chronological record of who did what — seeded trail + every admin
- * mutation performed in the demo is appended by the mock service.
+ * Logs › Audit (Administration module): chronological record of who changed
+ * what — seeded trail + every admin mutation performed in the demo is
+ * appended by the mock service.
  */
 
-const SEVERITY_LABEL: Record<AuditSeverity, string> = {
-  info: "Info",
-  warning: "Warning",
-  critical: "Critical",
+/** Past-tense label and dot colour for each audit verb. */
+const ACTION: Record<string, { label: string; tone: LogTone }> = {
+  Create: { label: "Created", tone: "success" },
+  Start: { label: "Started", tone: "success" },
+  Review: { label: "Reviewed", tone: "info" },
+  Update: { label: "Updated", tone: "info" },
+  Archive: { label: "Archived", tone: "warning" },
+  Cancel: { label: "Cancelled", tone: "warning" },
+  Disable: { label: "Disabled", tone: "warning" },
+  Enable: { label: "Enabled", tone: "success" },
+  Fail: { label: "Failed", tone: "danger" },
+  Revoke: { label: "Revoked", tone: "danger" },
+  Delete: { label: "Deleted", tone: "danger" },
 };
 
-const SEVERITY_BADGE: Record<AuditSeverity, string> = {
-  info: "bg-slate-500/15 text-slate-700 dark:text-slate-300",
-  warning: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  critical: "bg-red-500/15 text-red-700 dark:text-red-300",
+const SEVERITY: Record<AuditSeverity, { label: string; className: string }> = {
+  info: { label: "Info", className: "text-muted-foreground" },
+  warning: { label: "Warning", className: "text-amber-800 dark:text-amber-400" },
+  critical: { label: "Critical", className: "text-red-700 dark:text-red-400" },
 };
 
-function initialsOf(name: string): string {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase() || "U";
+const isSystem = (entry: AuditLogEntry) =>
+  entry.userId === "system" || entry.userName.toLowerCase() === "system";
+
+/** Audit row + the actor's email resolved from the workspace user list. */
+type AuditRow = AuditLogEntry & { actorEmail?: string };
+
+/**
+ * "Field  value" or "Field  old → new" for a single change; a list of
+ * field names ("Name, Scopes +1") for several; `details` when absent.
+ */
+function ChangeCell({ entry }: { entry: AuditRow }) {
+  const changes: AuditChange[] = entry.changes ?? [];
+  if (changes.length === 0) {
+    return (
+      <span className="line-clamp-2 text-muted-foreground" lang="und">
+        {entry.details}
+      </span>
+    );
+  }
+  const [first] = changes;
+  if (changes.length === 1 && (first.to != null || first.from != null)) {
+    return (
+      <span className="flex min-w-0 items-center gap-2 whitespace-nowrap" title={entry.details}>
+        <span className="text-muted-foreground">{first.field}</span>
+        {first.from != null ? (
+          <>
+            <span className="max-w-32 truncate">{first.from}</span>
+            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </>
+        ) : null}
+        <span className="max-w-40 truncate" lang="und">
+          {first.to ?? "None"}
+        </span>
+      </span>
+    );
+  }
+  const shown = changes.slice(0, 3).map((change) => change.field);
+  const extra = changes.length - shown.length;
+  return (
+    <span className="block truncate text-muted-foreground" title={entry.details}>
+      {shown.join(", ")}
+      {extra > 0 ? ` +${extra}` : ""}
+    </span>
+  );
 }
 
-const columnHelper = createColumnHelper<AuditLogEntry>();
+const COLUMNS: LogColumn<AuditRow>[] = [
+  {
+    id: "time",
+    header: "Time",
+    required: true,
+    className: "w-44 whitespace-nowrap tabular-nums text-muted-foreground",
+    cell: (entry) => formatLogTime(entry.at),
+  },
+  {
+    id: "action",
+    header: "Action",
+    className: "w-36",
+    cell: (entry) => {
+      const action = ACTION[entry.action] ?? { label: entry.action, tone: "neutral" };
+      return <StatusDot tone={action.tone}>{action.label}</StatusDot>;
+    },
+  },
+  {
+    id: "resource",
+    header: "Resource",
+    className: "w-72 max-w-72",
+    cell: (entry) =>
+      entry.resource ? (
+        <span lang="und">
+          <StackedCell primary={entry.resource} secondary={entry.doctype} />
+        </span>
+      ) : (
+        <span className="whitespace-nowrap">{entry.doctype}</span>
+      ),
+  },
+  {
+    id: "change",
+    header: "Change",
+    className: "max-w-md",
+    cell: (entry) => <ChangeCell entry={entry} />,
+  },
+  {
+    id: "severity",
+    header: "Severity",
+    className: "hidden w-28 md:table-cell",
+    cell: (entry) => (
+      <span className={SEVERITY[entry.severity].className}>
+        {SEVERITY[entry.severity].label}
+      </span>
+    ),
+  },
+  {
+    id: "changedBy",
+    header: "Changed by",
+    className: "hidden w-64 sm:table-cell",
+    cell: (entry) => (
+      <span className="flex min-w-0 items-center gap-2.5">
+        {isSystem(entry) ? (
+          <Settings className="size-5 shrink-0 text-muted-foreground" />
+        ) : (
+          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground uppercase">
+            {entry.userName.trim()[0] ?? "U"}
+          </span>
+        )}
+        <span className="truncate" title={entry.userName}>
+          {isSystem(entry) ? "System" : (entry.actorEmail ?? entry.userName)}
+        </span>
+      </span>
+    ),
+  },
+];
 
-export function AuditLogsPage() {
+/**
+ * `workspace` → Logs › Audit inside the workspace (admin service).
+ * `platform`  → admin portal; goes through the guarded platform service.
+ */
+export function AuditLogsPage({ scope = "workspace" }: { scope?: "workspace" | "platform" }) {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const auditQuery = useMockQuery(() => getApi().admin.listAuditLogs(), [version, refreshKey]);
+  const query = useMockQuery(async (): Promise<AuditRow[]> => {
+    const api = getApi();
+    const service = scope === "platform" ? api.platform : api.admin;
+    const [entries, users] = await Promise.all([
+      service.listAuditLogs(),
+      service.listUsers().catch(() => []),
+    ]);
+    const emailById = new Map(users.map((user) => [user.id, user.email]));
+    return entries.map((entry) => ({ ...entry, actorEmail: emailById.get(entry.userId) }));
+  }, [version, scope]);
 
-  const [severityFilter, setSeverityFilter] = React.useState("all");
-  const [doctypeFilter, setDoctypeFilter] = React.useState("all");
-  const [dateFrom, setDateFrom] = React.useState("");
-  const [dateTo, setDateTo] = React.useState("");
-
-  const doctypes = React.useMemo(
-    () =>
-      [...new Set((auditQuery.data ?? []).map((entry) => entry.doctype))].sort(),
-    [auditQuery.data],
-  );
+  const [search, setSearch] = React.useState("");
+  const [range, setRange] = React.useState<LogRange>("all");
+  // Severity stays available from View, hidden by default like the reference.
+  const [hidden, setHidden] = React.useState<Set<string>>(() => new Set(["severity"]));
+  const deferredSearch = React.useDeferredValue(search);
 
   const rows = React.useMemo(() => {
-    let list = [...(auditQuery.data ?? [])];
-    if (severityFilter !== "all") list = list.filter((e) => e.severity === severityFilter);
-    if (doctypeFilter !== "all") list = list.filter((e) => e.doctype === doctypeFilter);
-    if (dateFrom) list = list.filter((e) => e.at.slice(0, 10) >= dateFrom);
-    if (dateTo) list = list.filter((e) => e.at.slice(0, 10) <= dateTo);
-    return list;
-  }, [auditQuery.data, severityFilter, doctypeFilter, dateFrom, dateTo]);
+    const needle = deferredSearch.trim().toLowerCase();
+    return (query.data ?? [])
+      .filter((entry) => inRange(entry.at, range))
+      .filter(
+        (entry) =>
+          !needle ||
+          [
+            entry.userName,
+            entry.actorEmail,
+            entry.resource,
+            entry.doctype,
+            entry.details,
+            entry.action,
+          ].some((field) => field?.toLowerCase().includes(needle)),
+      )
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }, [query.data, range, deferredSearch]);
 
-  const activeFilterCount =
-    (severityFilter !== "all" ? 1 : 0) +
-    (doctypeFilter !== "all" ? 1 : 0) +
-    (dateFrom ? 1 : 0) +
-    (dateTo ? 1 : 0);
-
-  const columns = React.useMemo<DataTableColumns<AuditLogEntry>>(
-    () => [
-      columnHelper.accessor("at", {
-        header: "Time",
-        cell: (info) => (
-          <span className="whitespace-nowrap text-xs">{formatDateTime(info.getValue())}</span>
-        ),
-        meta: { searchable: false, headerName: "Time" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("userName", {
-        header: "User",
-        cell: ({ row }) => (
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-primary text-[10px] font-medium text-sidebar-primary-foreground">
-              {initialsOf(row.original.userName)}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm">{row.original.userName}</span>
-            </span>
-          </div>
-        ),
-        meta: { headerName: "User" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("action", {
-        header: "Action",
-        cell: (info) => (
-          <span className="whitespace-nowrap text-sm">{info.getValue()}</span>
-        ),
-        meta: { headerName: "Action" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("doctype", {
-        header: "Doctype",
-        cell: (info) => (
-          <Badge variant="outline" className="border-transparent bg-slate-500/15 font-normal">
-            {info.getValue()}
-          </Badge>
-        ),
-        meta: { searchable: false, headerName: "Doctype" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("details", {
-        header: "Details",
-        cell: (info) => (
-          <span className="line-clamp-2 text-xs text-muted-foreground">{info.getValue()}</span>
-        ),
-        meta: { headerName: "Details" } satisfies DataTableMeta,
-      }),
-      columnHelper.accessor("severity", {
-        header: "Severity",
-        cell: ({ row }) => (
-          <Badge
-            variant="outline"
-            className={cn(
-              "border-transparent font-normal",
-              SEVERITY_BADGE[row.original.severity],
-            )}
-          >
-            {SEVERITY_LABEL[row.original.severity]}
-          </Badge>
-        ),
-        meta: { searchable: false, headerName: "Severity" } satisfies DataTableMeta,
-      }),
-    ],
-    [],
+  const oldest = query.data?.reduce<string | null>(
+    (min, entry) => (!min || entry.at < min ? entry.at : min),
+    null,
   );
 
+  const exportCsv = () => {
+    const csv = toCsv([
+      ["time", "action", "resource", "type", "change", "severity", "changed_by"],
+      ...rows.map((entry) => [
+        entry.at,
+        entry.action,
+        entry.resource ?? "",
+        entry.doctype,
+        entry.details,
+        entry.severity,
+        entry.actorEmail ?? entry.userName,
+      ]),
+    ]);
+    downloadTextFile("audit-log.csv", csv, "text/csv");
+  };
+
   return (
-    <AppPageLayout>
+    <AppPageLayout scroll="fill">
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-4">
-          <h1 className="text-lg font-semibold">Audit Logs</h1>
-          <p className="text-sm text-muted-foreground">
-            Audit trail of workspace activity — document changes, OCR runs, user and role
-            administration. Every admin action in the demo is appended here.
-          </p>
-        </div>
-        <DataTable<AuditLogEntry>
-          data={rows}
-          columns={columns}
-          loading={auditQuery.loading}
-          error={auditQuery.error}
-          onRefresh={() => setRefreshKey((k) => k + 1)}
-          searchPlaceholder="Search the trail by user, action or details…"
-          filters={
+        <PageHeader
+          title={scope === "platform" ? "Audit logs" : "Audit"}
+          description={
+            oldest
+              ? `${scope === "platform" ? "Platform and workspace" : "Workspace"} changes. Complete history from ${new Intl.DateTimeFormat("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  timeZone: "UTC",
+                }).format(new Date(oldest))}. Earlier history may be partial.`
+              : "Workspace changes — documents, OCR runs, users and roles."
+          }
+          actions={
             <>
-              <Select value={severityFilter} onValueChange={(v) => setSeverityFilter(v ?? "all")}>
-                <SelectTrigger className="w-full sm:w-36" aria-label="Filter by severity">
-                  <SelectValue placeholder="Severity" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All severities</SelectItem>
-                  <SelectItem value="info">Info</SelectItem>
-                  <SelectItem value="warning">Warning</SelectItem>
-                  <SelectItem value="critical">Critical</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={doctypeFilter} onValueChange={(v) => setDoctypeFilter(v ?? "all")}>
-                <SelectTrigger className="w-full sm:w-36" aria-label="Filter by doctype">
-                  <SelectValue placeholder="Doctype" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All doctypes</SelectItem>
-                  {doctypes.map((doctype) => (
-                    <SelectItem key={doctype} value={doctype}>
-                      {doctype}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                type="date"
-                value={dateFrom}
-                max={dateTo || undefined}
-                onChange={(e) => setDateFrom(e.currentTarget.value)}
-                aria-label="From date"
-                className="w-full sm:w-36"
+              <LogSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search people and resources"
               />
-              <Input
-                type="date"
-                value={dateTo}
-                min={dateFrom || undefined}
-                onChange={(e) => setDateTo(e.currentTarget.value)}
-                aria-label="To date"
-                className="w-full sm:w-36"
+              <ViewMenu columns={COLUMNS} hidden={hidden} onHiddenChange={setHidden} />
+              <RangeMenu value={range} onChange={setRange} />
+              <ExportButton onClick={exportCsv} />
+              <RefreshButton
+                label="Refresh audit log"
+                spinning={query.loading}
+                onClick={refreshQueries}
               />
             </>
           }
-          activeFilterCount={activeFilterCount}
-          onFiltersReset={() => {
-            setSeverityFilter("all");
-            setDoctypeFilter("all");
-            setDateFrom("");
-            setDateTo("");
-          }}
-          density="compact"
-          rowId={(entry) => entry.id}
-          emptyTitle="No audit entries match the filters"
-          emptyDescription="Try clearing the severity, doctype or date filters."
+        />
+        <LogTable
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(entry) => entry.id}
+          hidden={hidden}
+          loading={query.loading}
+          error={query.error}
+          onRetry={refreshQueries}
+          emptyTitle={search || range !== "all" ? "No matching entries" : "No audit entries"}
+          emptyDescription={
+            search || range !== "all"
+              ? "Try a different search or a wider date range."
+              : "Workspace activity will appear here as it happens."
+          }
         />
       </div>
     </AppPageLayout>

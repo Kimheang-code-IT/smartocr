@@ -3,12 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
 import {
   createColumnHelper,
   
 } from "@tanstack/react-table";
 
+import { showProblem } from "@/lib/problem";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -18,14 +18,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { RefreshIcon, EyeIcon, Alert02Icon } from "@hugeicons/core-free-icons";
+import { RefreshCw, Eye, CircleAlert } from "lucide-react";
 import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { DataTable, type DataTableColumns, type DataTableMeta } from "@/components/shared/data-table";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
-import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client";
+import { PageHeader } from "@/components/shared/page-header";
+import { listJobRows } from "@/lib/api/job-rows";
+import { getApi, useMockQuery, useDataVersion, refreshQueries } from "@/lib/api/api-client";
 import { ROUTES } from "@/lib/config/env";
-import { formatDateTime, formatDuration, OCR_STATUS_LABEL } from "@/lib/formatters";
+import { formatDateTime, formatDuration, CATEGORY_LABEL, OCR_STATUS_LABEL } from "@/lib/formatters";
 import type { Document, OcrJob, OcrStatus } from "@/lib/types";
 
 /**
@@ -48,21 +49,15 @@ export function ExtractionQueuePage() {
   const version = useDataVersion();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [refreshKey, setRefreshKey] = React.useState(0);
   const statusFilter = (searchParams.get("status") as OcrStatus | null) ?? "all";
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [fromDate, setFromDate] = React.useState("");
   const [toDate, setToDate] = React.useState("");
 
-  const jobsQuery = useMockQuery(() => getApi().ocr.listJobs(), [version, refreshKey]);
-  const docsQuery = useMockQuery(() => getApi().documents.searchAll(""), [version, refreshKey]);
-  const docsById = React.useMemo(
-    () => new Map((docsQuery.data ?? []).map((d) => [d.id, d])),
-    [docsQuery.data],
-  );
+  const jobsQuery = useMockQuery(listJobRows, [version]);
 
   const rows = React.useMemo(() => {
-    let list = (jobsQuery.data ?? []).map((job) => ({ job, doc: docsById.get(job.documentId) }));
+    let list = (jobsQuery.data ?? []).map((job) => ({ job, doc: job.document }));
     if (statusFilter !== "all") list = list.filter((r) => r.job.status === statusFilter);
     if (categoryFilter !== "all") {
       list = list.filter((r) => r.doc?.category === categoryFilter);
@@ -70,14 +65,13 @@ export function ExtractionQueuePage() {
     if (fromDate) list = list.filter((r) => r.job.createdAt.slice(0, 10) >= fromDate);
     if (toDate) list = list.filter((r) => r.job.createdAt.slice(0, 10) <= toDate);
     return list;
-  }, [jobsQuery.data, docsById, statusFilter, categoryFilter, fromDate, toDate]);
+  }, [jobsQuery.data, statusFilter, categoryFilter, fromDate, toDate]);
 
   const retry = async (row: JobRow) => {
     try {
       await getApi().ocr.retry(row.job.id);
-      toast.success(`Retry queued (attempt ${row.job.attempt + 1}).`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Retry failed.");
+      showProblem(error instanceof Error ? error.message : "Retry failed.");
     }
   };
 
@@ -97,8 +91,8 @@ export function ExtractionQueuePage() {
 
   const filters = (
     <>
-      <Select value={statusFilter} onValueChange={(v) => setStatusFilter((v ?? "all") as OcrStatus | "all")}>
-        <SelectTrigger className="w-full sm:w-44" aria-label="Filter by status">
+      <Select items={{ all: "All statuses", ...OCR_STATUS_LABEL }} value={statusFilter} onValueChange={(v) => setStatusFilter((v ?? "all") as OcrStatus | "all")}>
+        <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-44" aria-label="Filter by status">
           <SelectValue placeholder="Status" />
         </SelectTrigger>
         <SelectContent>
@@ -110,15 +104,15 @@ export function ExtractionQueuePage() {
           ))}
         </SelectContent>
       </Select>
-      <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v ?? "all")}>
-        <SelectTrigger className="w-full sm:w-40" aria-label="Filter by category">
+      <Select items={{ all: "All categories", ...CATEGORY_LABEL }} value={categoryFilter} onValueChange={(v) => setCategoryFilter(v ?? "all")}>
+        <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-40" aria-label="Filter by category">
           <SelectValue placeholder="Category" />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All categories</SelectItem>
           {["invoice", "receipt", "form", "report", "other"].map((category) => (
-            <SelectItem key={category} value={category} className="capitalize">
-              {category}
+            <SelectItem key={category} value={category}>
+              {CATEGORY_LABEL[category] ?? category}
             </SelectItem>
           ))}
         </SelectContent>
@@ -129,7 +123,7 @@ export function ExtractionQueuePage() {
         max={toDate || undefined}
         onChange={(e) => setFromDate(e.currentTarget.value)}
         aria-label="Submitted from"
-        className="w-full sm:w-36"
+        className="w-[calc(50%-0.25rem)] sm:w-36"
       />
       <Input
         type="date"
@@ -137,7 +131,7 @@ export function ExtractionQueuePage() {
         min={fromDate || undefined}
         onChange={(e) => setToDate(e.currentTarget.value)}
         aria-label="Submitted to"
-        className="w-full sm:w-36"
+        className="w-[calc(50%-0.25rem)] sm:w-36"
       />
     </>
   );
@@ -196,7 +190,7 @@ export function ExtractionQueuePage() {
         cell: ({ row }) =>
           row.original.job.errorMessage ? (
             <p className="flex max-w-[280px] items-start gap-1 text-[11px] text-red-600 dark:text-red-400">
-              <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="mt-0.5 size-3 shrink-0" />
+              <CircleAlert className="mt-0.5 size-3 shrink-0" />
               {row.original.job.errorMessage}
             </p>
           ) : row.original.job.durationMs ? (
@@ -229,11 +223,11 @@ export function ExtractionQueuePage() {
                   aria-label="Open result document"
                   render={<Link href={ROUTES.documentDetail(doc.id)} />}
                 >
-                  <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-3.5" />
+                  <Eye className="size-3.5" />
                 </Button>
               ) : (
                 <Button size="icon-xs" variant="ghost" disabled aria-label="Document deleted">
-                  <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-3.5" />
+                  <Eye className="size-3.5" />
                 </Button>
               )}
               <Button
@@ -242,7 +236,7 @@ export function ExtractionQueuePage() {
                 disabled={busy || job.status === "completed"}
                 onClick={() => void retry(row.original)}
               >
-                <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} className="size-3.5" />
+                <RefreshCw className="size-3.5" />
                 Retry
               </Button>
             </div>
@@ -255,12 +249,14 @@ export function ExtractionQueuePage() {
 
   return (
     <AppPageLayout>
+      <div className="flex flex-col">
+      <PageHeader title="OCR jobs" description="Follow running jobs and retry the ones that failed." />
       <DataTable<JobRow>
         data={rows}
         columns={columns}
-        loading={jobsQuery.loading || docsQuery.loading}
+        loading={jobsQuery.loading}
         error={jobsQuery.error}
-        onRefresh={() => setRefreshKey((k) => k + 1)}
+        onRefresh={refreshQueries}
         searchPlaceholder="Search jobs, files, errors…"
         filters={filters}
         activeFilterCount={activeFilterCount}
@@ -275,13 +271,15 @@ export function ExtractionQueuePage() {
         emptyTitle={statusFilter === "all" ? "No jobs yet" : `No ${OCR_STATUS_LABEL[statusFilter as OcrStatus]} jobs`}
         emptyDescription={
           statusFilter === "all"
-            ? "Run OCR from the Documents browser or the OCR Workspace to create simulated jobs."
+            ? "Run OCR on a document and it will appear here."
             : "Try a different filter combination."
         }
         onRowClick={(row) => {
           if (row.doc) router.push(ROUTES.documentDetail(row.doc.id));
         }}
       />
+      </div>
     </AppPageLayout>
   );
 }
+

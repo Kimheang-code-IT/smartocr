@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 
 /**
  * Consistent empty / error / loading states reused across the app (spec
@@ -27,7 +28,7 @@ export function EmptyState({
       role="status"
     >
       {icon ? <div className="text-muted-foreground opacity-60">{icon}</div> : null}
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h2 className="text-sm font-medium">{title}</h2>
       {description ? (
         <p className="max-w-sm text-sm text-muted-foreground">{description}</p>
       ) : null}
@@ -38,8 +39,11 @@ export function EmptyState({
 
 export function LoadingState({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground" role="status">
-      <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+    <div
+      role="status"
+      className="flex flex-col items-center justify-center gap-3 py-12 text-sm text-muted-foreground"
+    >
+      <Spinner className="size-6" />
       {label}
     </div>
   );
