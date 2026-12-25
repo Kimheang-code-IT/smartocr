@@ -5,8 +5,7 @@ Encodes ONLY the drafted five-state proposal from
 A02 §7/§9: internal execution states ``pending → queued → processing →
 completed | failed``, terminal ``completed``/``failed``, and the drafted
 transitions. Pure validation only — **no claiming, no leasing, no
-persistence**: the queue mechanism (D3) is an open decision, so D03/D06
-stay blocked. The frontend presentation mapping (A02 §9; R-04) is
+persistence**: those are in ``queue.py`` and ``attempts.py``. The frontend presentation mapping (A02 §9; R-04) is
 Kimheang's to confirm and is deliberately absent.
 
 Values that require approval never appear as constants here: the retry
@@ -40,7 +39,7 @@ TERMINAL_STATES: frozenset[str] = frozenset({"completed", "failed"})
 
 @dataclass(frozen=True, slots=True)
 class JobTransition:
-    """One drafted transition (D01-T1…T7; D01-T8 is the reject rule)."""
+    """One drafted transition (D01-T1…T7b; D01-T8 is the reject rule)."""
 
     from_state: str | None  # None = job creation
     to_state: str
@@ -67,6 +66,9 @@ ALLOWED_TRANSITIONS: tuple[JobTransition, ...] = (
     JobTransition("processing", "failed", "terminal_failure", True),
     # D01-T7: lease-expiry recovery; the fencing token rotates (no holder lease).
     JobTransition("processing", "queued", "lease_expired_requeued", False),
+    # D01-T7b: the lease expired on the last allowed attempt (ADR-003 §8.1, F-D06-01).
+    # Listed after T6, which stays the default match for processing -> failed.
+    JobTransition("processing", "failed", "lease_expired_exhausted", False),
 )
 
 #: The worker writes that require the current lease token (drafted guards).
@@ -94,10 +96,12 @@ def validate_transition(
     """Return the drafted transition for ``from_state -> to_state`` or raise.
 
     Two drafted transitions share ``processing -> queued`` (a retryable failure
-    and a lease expiry) and differ in their lease guard. When ``trigger`` is
+    and a lease expiry), and two share ``processing -> failed``. In both pairs
+    only the worker's own write needs the lease. When ``trigger`` is
     supplied it selects the exact row; without it the first match is returned
     for backward compatibility. Callers handling lease expiry must pass
-    ``trigger="lease_expired_requeued"`` (review fix).
+    ``trigger="lease_expired_requeued"`` (review fix) or
+    ``trigger="lease_expired_exhausted"``.
 
     Raises :class:`InvalidTransition` for unknown states, a creation into
     anything but ``pending`` (D01-T1), any transition out of a terminal

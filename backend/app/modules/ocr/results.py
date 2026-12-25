@@ -104,6 +104,10 @@ def validate_page_results(
                 f"page {page_number}: raw_text must be a str, got "
                 f"{type(item.raw_text).__name__}"
             )
+        if "\x00" in item.raw_text:
+            # Valid UTF-8, but PostgreSQL text columns cannot store it. Without
+            # this check the write fails and every retry repeats the failure.
+            raise UndecodableResult(f"page {page_number}: raw_text contains a NUL character")
         if len(item.raw_text.encode("utf-8")) > max_raw_bytes_per_page:
             raise RawTextTooLarge(
                 f"page {page_number}: raw_text is larger than the caller-supplied "
