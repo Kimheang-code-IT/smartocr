@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -60,9 +61,27 @@ def test_upload_refuses_other_files(api, owner, data, status, code):
     assert not [path for path in api.storage_dir.rglob("*") if path.is_file()]
 
 
+def test_the_same_file_again_gets_a_number(api, owner):
+    inside = folder(owner, "Invoices")
+    for expected in ("scan.png", "scan (2).png", "scan (3).png"):
+        assert upload(owner, "scan.png")["name"] == expected
+    assert upload(owner, "SCAN.png")["name"] == "SCAN (4).png"
+    assert upload(owner, "scan.png", parent=inside["id"])["name"] == "scan.png"
+    long = "x" * 230 + ".png"
+    assert upload(owner, long)["name"] == long
+
+
+def test_uploads_at_the_same_moment_all_succeed(api, owner):
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(lambda _: send_file(owner, "scan.png"), range(4)))
+    assert sorted(ok(answer, 201)["name"] for answer in answers) == [
+        "scan (2).png", "scan (3).png", "scan (4).png", "scan.png"
+    ]
+    assert len([path for path in api.storage_dir.rglob("*") if path.is_file()]) == 8  # bytes + type
+
+
 def test_a_refused_name_leaves_no_file_behind(api, owner):
     upload(owner, "scan.png")
-    refused(send_file(owner, "SCAN.png"), 409, "name_conflict")
     refused(send_file(owner, "  "), 422, "validation")
     assert len([path for path in api.storage_dir.rglob("*") if path.is_file()]) == 2  # bytes + type
 

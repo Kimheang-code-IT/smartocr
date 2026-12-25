@@ -144,14 +144,28 @@ class ItemService:
             return _view(uow.session, scope, folder.id)
 
     def upload(self, who: SignedIn, stream: BinaryIO, *, name: str, parent_id: uuid.UUID | None) -> Item:
-        return self._store(who, stream, _clean_name(name), parent_id, "{name} uploaded")
+        return self._store_numbered(who, stream, name, parent_id, "{name} uploaded")
 
     def upload_with_key(self, who: SignedIn, stream: BinaryIO, *, name: str) -> Item:
-        """A program cannot answer "this name is taken", so it gets "scan (2).pdf"."""
-        scope = self._allow(who, "documents.upload")
-        with self._uow_factory() as uow:
-            free = _free_name(uow.session, scope, _clean_name(name), None, first="", next_one=" ({number})")
-        return self._store(who, stream, free, None, "{name} uploaded with an API key", source="api")
+        return self._store_numbered(who, stream, name, None, "{name} uploaded with an API key", source="api")
+
+    def _store_numbered(
+        self, who: SignedIn, stream: BinaryIO, name: str, parent_id: uuid.UUID | None, details: str,
+        source: str = "upload",
+    ) -> Item:
+        """An upload is never refused because of its name: the second "scan.pdf" becomes "scan (2).pdf"."""
+        scope, name = self._allow(who, "documents.upload"), _clean_name(name)
+        tries = 5
+        while True:
+            with self._uow_factory() as uow:
+                free = _free_name(uow.session, scope, name, parent_id, first="", next_one=" ({number})")
+            try:
+                return self._store(who, stream, free, parent_id, details, source=source)
+            except Conflict as error:  # another upload took the name in the meantime
+                tries -= 1
+                if error.details.get("field") != "name" or not tries:
+                    raise
+                stream.seek(0)
 
     def copy(self, who: SignedIn, item_id: uuid.UUID, *, parent_id: uuid.UUID | None) -> Item:
         """A copy has its own stored file and starts without OCR results."""
@@ -483,6 +497,8 @@ def _free_name(
             )
         )
     )
+    if not first and name.lower() not in used:
+        return name
     stem, extension = re.fullmatch(r"(.+?)(\.[^.]+)?", name, re.DOTALL).groups()
     number = 1
     while True:

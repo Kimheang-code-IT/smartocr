@@ -41,6 +41,8 @@ Migration `0008` only adds: tables `password_resets` and `shared_settings`, thre
 
 Saving Khmer corrections failed with an error 500 when the database was created without UTF-8 (`SQL_ASCII`). The normal test databases use UTF-8, so the tests had not shown it. The API now sends UTF-8 and stores Khmer directly. `test_db_session.py` has a test for it.
 
+**Found by the owner on the Mac:** uploading a file again was refused with 409, because its name was already used in the folder. The frontend on sample data allows it. The second `scan.pdf` is now saved as `scan (2).pdf`. Renaming to a used name is still refused.
+
 ## 5. Limits
 
 1. **No mail service.** Codes for a new password or email address are printed in the API terminal. Anybody who can read that terminal can use them.

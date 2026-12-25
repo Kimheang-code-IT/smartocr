@@ -18,6 +18,7 @@
 | Frontend unit tests | 293 passed |
 | All 19 pages of the demo account and 12 pages of the administrator | Opened with data from the API, no failed request |
 | `http-mode.spec.ts` (8) | 7 passed, 1 failed: Khmer corrections gave an error 500 (record, section 4). After the fix that test passed |
+| After the change for repeated uploads: the seven API and seed test files that use documents | 72 passed, with two new tests; the rest was not repeated |
 
 The eight browser tests: login and wrong password; upload, OCR, correction in Khmer, search, download; folders and trash; assistant with "Confirm"; new workspace; API key used by a program; platform settings; suspending a person.
 
