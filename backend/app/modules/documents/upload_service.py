@@ -20,6 +20,11 @@ Joins the pieces that already exist into one business operation
    sink to save it in ``object_deletions``. If the sink fails as well, the key
    is logged as an error, because then no other record of the file exists.
 
+7. If the error comes from COMMIT itself, the row may exist (for example, the
+   connection broke before the answer arrived). The object is then kept and
+   handed to the sink too; the clean-up deletes it only if no document uses it
+   (``F-C04-01``).
+
 Errors are translated to domain errors: intake policy → ``ValidationFailed`` /
 ``PayloadTooLarge`` / ``UnsupportedMediaType``; storage failure →
 ``StorageUnavailable`` (no key in the message).
@@ -49,6 +54,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import BinaryIO
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.uow import UnitOfWork
@@ -75,6 +81,7 @@ from app.shared.intake import (
 )
 from app.shared.storage.port import StorageError, StoragePort
 from app.shared.storage.upload import (
+    CommitOutcomeUnknownError,
     CompensationFailedError,
     ObjectDeletionObligation,
     commit_staged_object,
@@ -165,15 +172,27 @@ class DocumentUploadService:
             storage_key=staged.key,
         )
 
+        commit_started = False
+
         def commit() -> DocumentRecord:
+            nonlocal commit_started
             with self._uow_factory() as uow:
-                return self._repository_factory(uow.session).add(actor.scope(), new_document)
+                record = self._repository_factory(uow.session).add(actor.scope(), new_document)
+                commit_started = True  # leaving this block sends COMMIT
+            return record
+
+        def outcome_unknown(error: Exception) -> bool:
+            # Before COMMIT, an error always means a rollback. During COMMIT,
+            # only a constraint error proves that nothing was saved.
+            return commit_started and not isinstance(error, IntegrityError)
 
         try:
-            return commit_staged_object(self._storage, staged.key, commit)
-        except CompensationFailedError as failure:
-            # Both the commit and the clean-up failed: hand over the promise to
-            # delete later, then report the ORIGINAL failure to the caller.
+            return commit_staged_object(
+                self._storage, staged.key, commit, outcome_unknown=outcome_unknown
+            )
+        except (CompensationFailedError, CommitOutcomeUnknownError) as failure:
+            # The object could not be deleted, or must not be deleted yet: hand
+            # it over for later, then report the ORIGINAL failure to the caller.
             try:
                 self._obligation_sink(failure.obligation)
             except Exception as sink_error:

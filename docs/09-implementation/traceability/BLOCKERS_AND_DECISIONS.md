@@ -131,6 +131,7 @@
 | 2026-12-23 | FST wording check reported by the owner (`DEC-30`) | `B-09` updated; the owner starts the line-by-line review with section A of the review checklist. No code changed, no tests run | `B-09` stays open for the code review |
 | 2026-12-23 | Job queue and worker loop (`DEC-32`) | Claim, heartbeat, recovery, worker loop and shutdown built and tested with fakes. `F-D06-01` closed (T7b); `F-D04-01` found and fixed (NUL in OCR text). **528 passed** on a Linux copy (`EV-2026-12-23-D03`). Not committed | `B-07`: D3 stays Open until the team and supervisor approve ADR-003, but no longer stops the code. A real run needs the engine adapter and page renderer (Kimheang) and R2 (`B-11`) |
 | 2026-12-25 | Storage delete contract and clean-up list (`DEC-29` items #27 and #6) | `delete` returns nothing (closes `F-C02-02`); failed deletions are saved and retried. New open finding `F-C04-01`: a broken connection during COMMIT can leave a document without its file. **541 passed** on a Linux copy (`EV-2026-12-25-C06`). Not committed | `B-05`: cursor pagination still to agree. C06 purge and orphan search still wait for the retention decision |
+| 2026-12-25 | Local commits and `F-C04-01` | Committed locally, not pushed: `0c0c003`, `b7bff8f`, `569c28d`. Then fixed `F-C04-01`: an upload whose COMMIT result is unknown keeps its file and records it for the clean-up. **546 passed** on the Mac | None opened or closed |
 
 ## Part 4 — Items requiring teammate review (not blockers)
 

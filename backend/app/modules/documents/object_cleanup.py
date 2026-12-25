@@ -85,14 +85,25 @@ class DeletionQueue:
                 .on_conflict_do_nothing(index_elements=[_DELETIONS.c.storage_key])
             )
 
-    def run_once(self, storage: StoragePort, *, limit: int, max_attempts: int) -> CleanupReport:
-        """Try up to ``limit`` waiting deletions, each at most once."""
-        if limit < 1 or max_attempts < 1:
-            raise ValueError("limit and max_attempts must be >= 1")
+    def run_once(
+        self, storage: StoragePort, *, limit: int, max_attempts: int, min_age_seconds: float
+    ) -> CleanupReport:
+        """Try up to ``limit`` waiting deletions, each at most once.
+
+        Rows younger than ``min_age_seconds`` wait, so a COMMIT that was still
+        running when its upload gave up can finish first (``F-C04-01``).
+        """
+        if limit < 1 or max_attempts < 1 or min_age_seconds < 0:
+            raise ValueError("limit and max_attempts must be >= 1, min_age_seconds >= 0")
         with self._uow_factory() as uow:
             waiting = uow.session.execute(
                 select(_DELETIONS.c.id, _DELETIONS.c.storage_key, _DELETIONS.c.attempts)
-                .where(_DELETIONS.c.deleted_at.is_(None), _DELETIONS.c.attempts < max_attempts)
+                .where(
+                    _DELETIONS.c.deleted_at.is_(None),
+                    _DELETIONS.c.attempts < max_attempts,
+                    _DELETIONS.c.created_at
+                    <= func.now() - func.make_interval(0, 0, 0, 0, 0, 0, min_age_seconds),
+                )
                 # Fewest attempts first, so rows that keep failing cannot
                 # block the newer ones.
                 .order_by(_DELETIONS.c.attempts, _DELETIONS.c.created_at, _DELETIONS.c.id)

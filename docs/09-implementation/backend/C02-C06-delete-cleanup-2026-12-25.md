@@ -8,9 +8,9 @@
 | Owner | Un Vongvechika (@Ladychka) |
 | Date | 2026-12-25 |
 | Source | Kimheang's review items #27 and #6 (`DEC-29`) |
-| Status (implementation) | Implemented, AI-drafted, not committed |
+| Status (implementation) | Implemented, AI-drafted. Main slice `569c28d` (local commit, not pushed). The `F-C04-01` fix came after it |
 | Status (verification) | Passed for stated tests: `evidence-index/2026-12-25-C02-C06-cleanup-pytest.md` |
-| Base | `c5253c1` + uncommitted `0004` slice + uncommitted queue slice |
+| Base | `b7bff8f` |
 | Reviewer | Owner's line-by-line review pending. Kimheang: not reviewed |
 
 ## 2. Problem
@@ -28,7 +28,7 @@
 | `app/modules/documents/object_cleanup.py` | New: `DeletionQueue.record` and `run_once` |
 | `app/modules/documents/upload_service.py` | If saving the clean-up entry fails, the user still gets the original error and the file key is logged |
 | `app/modules/documents/models.py` | Comment only |
-| Tests | `test_c06_object_cleanup_db.py` (new, 12); one new unit test in `test_b05_s6_upload_service.py`; two existing delete tests changed to the new contract |
+| Tests | `test_c06_object_cleanup_db.py` (new, 17); one new unit test in `test_b05_s6_upload_service.py`; two existing delete tests changed to the new contract |
 
 No migration. The table and its rules come from `0004`.
 
@@ -50,11 +50,15 @@ No migration. The table and its rules come from `0004`.
 ## 5. For the person who wires the application
 
 - Pass `DeletionQueue(uow_factory).record` as `obligation_sink`.
-- Call `run_once(storage, limit=..., max_attempts=...)` on a schedule. Neither value has a default, and the schedule is the delay between attempts. **Nothing calls it yet.**
+- Call `run_once(storage, limit=..., max_attempts=..., min_age_seconds=...)` on a schedule. No value has a default, and the schedule is the delay between attempts. **Nothing calls it yet.**
 
-## 6. Open finding
+## 6. Finding `F-C04-01`: fixed 2026-12-25
 
-`F-C04-01`, **open, found by reading, not reproduced:** if the database connection breaks exactly while COMMIT is being confirmed, the document may be saved although the upload sees an error. `commit_staged_object` then deletes the file at once, and the document is left without its original. The new clean-up checks for this, the immediate delete does not. Suggested fix: after a connection error during commit, record the file for clean-up instead of deleting it at once.
+**The bug,** reproduced by test `c06_cl_11`, which fails on the old code: if the database connection breaks exactly while COMMIT is being confirmed, the document may be saved although the upload sees an error. `commit_staged_object` then deleted the file at once, and the document was left without its original.
+
+**The fix:** an error before COMMIT still deletes the file at once. If COMMIT itself fails and the error is not a constraint error, the file is kept and recorded as `commit_outcome_unknown`. The clean-up deletes it later only if no document uses it. `min_age_seconds` lets a COMMIT that is still running finish first.
+
+**What remains:** the user sees an error although the document may exist, and a second upload with the same name is then refused as a duplicate. If the document exists, its row stays in the list as `still_referenced`, which is harmless. If the row cannot be saved either, only an error line in the log names the file.
 
 ## 7. Thesis capture
 
@@ -63,7 +67,7 @@ No migration. The table and its rules come from `0004`.
 - What was chosen, and the alternative that was rejected: a table of promised deletions that is retried. Rejected: retrying only in memory, because a crash forgets it.
 - Why: storage and PostgreSQL cannot share one transaction, so the promise must be saved on its own.
 - Figure or table to include, and its source file: table in section 4; flowchart of the three steps in `object_cleanup.py`.
-- Evidence: `evidence-index/2026-12-25-C02-C06-cleanup-pytest.md`. Uncommitted code: re-run on the final commit.
-- What does not work or was not tested: no real R2, no schedule, `F-C04-01`.
+- Evidence: `evidence-index/2026-12-25-C02-C06-cleanup-pytest.md`. Re-run on the final commit before quoting a number in the book.
+- What does not work or was not tested: no real R2, no schedule. The lost connection is simulated.
 - Who did what: code, tests and this record written by an AI assistant (Claude Opus 5.6). Reviewed by: nobody yet.
 - In my own words (student fills this in, 3 to 5 sentences):

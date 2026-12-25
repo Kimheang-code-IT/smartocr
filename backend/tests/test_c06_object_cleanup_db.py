@@ -11,6 +11,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.db.session import create_session_factory, session_scope
 from app.db.uow import UnitOfWork
@@ -55,13 +56,13 @@ class World:
     def uow(self) -> UnitOfWork:
         return UnitOfWork(create_session_factory(self.engine))
 
-    def upload(self, name: str, sink=None):
+    def upload(self, name: str, sink=None, uow_factory=None):
         actor = ActorContext(
             account_id=self.account_id, user_id=self.user_id, role="member",
             auth_method="oidc_session", scopes=frozenset(), request_id="r", api_key_id=None,
         )
         return DocumentUploadService(
-            uow_factory=self.uow, storage=self.storage, authorizer=AllowAll(),
+            uow_factory=uow_factory or self.uow, storage=self.storage, authorizer=AllowAll(),
             policy=IntakePolicy(allowed_mime_types=frozenset({"application/pdf"}), max_bytes=4096),
             obligation_sink=sink or self.queue.record,
         ).upload(actor, io.BytesIO(PDF), UploadRequest(name=name))
@@ -81,7 +82,7 @@ class World:
             )).all()
 
     def run(self, **overrides) -> CleanupReport:
-        return self.queue.run_once(self.storage, **{"limit": 10, "max_attempts": 3, **overrides})
+        return self.queue.run_once(self.storage, **{"limit": 10, "max_attempts": 3, "min_age_seconds": 0, **overrides})
 
 
 @pytest.fixture()
@@ -104,6 +105,58 @@ def test_c06_cl_01_a_failed_upload_is_recorded_and_cleaned_up_later(world):
     assert set(world.storage.snapshot()) == {document.storage_key}  # the real document is untouched
     assert world.rows()[0].done
     assert world.run() == CleanupReport(0, 0, 0)
+
+
+class LostConnection(UnitOfWork):
+    """The connection breaks during COMMIT; the client cannot know the result."""
+
+    commit_arrived = True
+
+    def __exit__(self, exc_type, exc, tb):
+        lost = OperationalError("COMMIT", None, Exception("server closed the connection"))
+        if exc_type is None and not self.commit_arrived:
+            super().__exit__(type(lost), lost, None)  # rolled back
+        else:
+            super().__exit__(exc_type, exc, tb)
+        raise lost
+
+
+@pytest.mark.parametrize("commit_arrived", [True, False])
+def test_c06_cl_11_a_connection_lost_during_commit_never_loses_a_file(world, commit_arrived):
+    """F-C04-01: the document may exist, so its file must not be deleted at once."""
+
+    def losing():
+        uow = LostConnection(create_session_factory(world.engine))
+        uow.commit_arrived = commit_arrived
+        return uow
+
+    with pytest.raises(OperationalError):
+        world.upload("a.pdf", uow_factory=losing)
+    ((_, key, reason, _, _, _),) = world.rows()
+    assert reason == "commit_outcome_unknown"
+    assert key in world.storage.snapshot()
+
+    report = world.run()
+    if commit_arrived:  # the document is real and keeps its file
+        assert report == CleanupReport(deleted=0, failed=0, still_referenced=1)
+        assert key in world.storage.snapshot()
+    else:
+        assert report == CleanupReport(deleted=1, failed=0, still_referenced=0)
+        assert world.storage.snapshot() == {}
+
+
+def test_c06_cl_12_an_error_before_commit_still_deletes_at_once(world):
+    world.upload("same.pdf")
+    with pytest.raises(Conflict):
+        world.upload("same.pdf")
+    assert world.rows() == [] and len(world.storage.snapshot()) == 1
+
+
+def test_c06_cl_13_a_new_row_waits_for_the_minimum_age(world):
+    world.orphan()
+    assert world.run(min_age_seconds=3600) == CleanupReport(0, 0, 0)
+    assert world.rows()[0].attempts == 0
+    assert world.run().deleted == 1
 
 
 def test_c06_cl_02_failures_are_counted_and_stop_at_the_limit(world):
@@ -191,7 +244,7 @@ def test_c06_cl_09_no_transaction_is_open_while_storage_is_called(world):
     assert world.run().deleted == 1 and len(seen) == 1
 
 
-@pytest.mark.parametrize("bad", [{"limit": 0}, {"max_attempts": 0}])
+@pytest.mark.parametrize("bad", [{"limit": 0}, {"max_attempts": 0}, {"min_age_seconds": -1}])
 def test_c06_cl_10_limits_must_be_positive(world, bad):
     with pytest.raises(ValueError):
         world.run(**bad)

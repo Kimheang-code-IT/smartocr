@@ -5,7 +5,7 @@
 | IDs | V2.0 **B04** (schema fixes), **D05/E02** recorder publication, **C06** (queue table only) |
 | Owner | Un Vongvechika (@Ladychka) |
 | Author | **AI-drafted** under `DEC-29`; student review pending |
-| Branch | `feature/49-backend-foundation` (uncommitted at time of writing) |
+| Branch | `feature/49-backend-foundation` at `0c0c003` (local commit 2026-12-25, not pushed; 497 passed on the Mac) |
 | Design | Conditional agreement of 2026-12-23; **DDL not yet signed off** |
 | Verification | First version: **496 passed** (194 db tests) on disposable PostgreSQL 16.13; 302 unit tests. After the issuer change: **497 passed**, see §3 |
 
