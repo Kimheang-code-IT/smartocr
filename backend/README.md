@@ -15,19 +15,55 @@ routes: `docs/09-implementation/backend/API-http-api-2026-12-25.md`.
 
 ## Run it
 
-PostgreSQL 16 must be running, with an empty database. From `backend/`:
+You need PostgreSQL 16 with an empty database, and **three terminals that stay
+open**: API, worker and frontend. If you start one program in another program's
+terminal, the first one has stopped, and the login page then says "Can't reach
+the SmartOCR API".
+
+**Once.** From `backend/`. The first line is for a `.venv` that has no pip.
 
 ```bash
-.venv/bin/pip install "uvicorn>=0.38,<1" "httpx>=0.28,<1"
+.venv/bin/python -m ensurepip
+.venv/bin/python -m pip install "uvicorn>=0.38,<1" "httpx>=0.28,<1"
+```
 
-export DATABASE_URL=postgresql+psycopg2://USER:PASSWORD@localhost:5432/smartocr
+If the database does not exist and your PostgreSQL has no `createdb`, connect to
+the `postgres` database with any client and run `CREATE DATABASE smartocr;`.
+
+**In every backend terminal,** first set these. Change the user and port to yours.
+
+```bash
+export DATABASE_URL=postgresql+psycopg2://smartocr@localhost:5433/smartocr
 export APP_ENV=development DEVELOPMENT_LOGIN=true DEVELOPMENT_OCR_ENGINE=true
 export STORAGE_DIR="$HOME/smartocr-files" FRONTEND_ORIGINS=http://localhost:3000
+```
 
+Create the tables and the demo data (once; choose your own password):
+
+```bash
 .venv/bin/alembic upgrade head
-SEED_PASSWORD=choose-one .venv/bin/python -m scripts.seed_demo   # demo accounts and files
-.venv/bin/uvicorn --factory app.main:create_app --port 8000      # terminal 1
-.venv/bin/python -m worker.main                                  # terminal 2, same variables
+SEED_PASSWORD=choose-one .venv/bin/python -m scripts.seed_demo
+```
+
+Terminal 1, the API:
+
+```bash
+.venv/bin/uvicorn --factory app.main:create_app --port 8000
+```
+
+Terminal 2, the worker:
+
+```bash
+.venv/bin/python -m worker.main
+```
+
+Terminal 3, the frontend, from the patched `frontend/` folder (see below). `pnpm`
+is only needed for the first install; `npx pnpm install` works without it.
+
+```bash
+export NEXT_PUBLIC_SMARTOCR_API_MODE=http
+export NEXT_PUBLIC_SMARTOCR_API_BASE_URL=http://localhost:8000
+node_modules/.bin/next dev -p 3000
 ```
 
 The seed creates `demo@smartocr.local` (workspace owner) and `admin@smartocr.local`
