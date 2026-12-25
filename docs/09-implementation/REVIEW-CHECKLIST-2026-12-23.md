@@ -101,6 +101,7 @@ Read `app/shared/signed_links.py`, `auth/password_reset.py`, `users/workspace_se
 52. Why does the answer to "forgot password" not say whether the address has an account?
 53. A person loses access to the workspace they have open. What do they see next?
 54. Two administrators save the same settings. What happens to the second one?
+55. `app/shared/file_types.py`: why is an HTML file sent as a download, although the screen shows a preview?
 
 ## Review log
 

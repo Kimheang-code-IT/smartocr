@@ -39,7 +39,7 @@ from __future__ import annotations
 import io
 import uuid
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import BinaryIO, TypeVar
 
 from app.shared.intake import InspectedContent, inspect_stream, read_bounded, validate_intake
@@ -123,6 +123,7 @@ def stage_document(
     *,
     allowed_mime_types: Collection[str],
     max_bytes: int,
+    recognize: Callable[[bytes], str | None] | None = None,
 ) -> StagedDocument:
     """Validate the bytes, then stage them; nothing is stored if validation fails.
 
@@ -137,6 +138,8 @@ def stage_document(
     """
     payload = read_bounded(stream, max_bytes=max_bytes)
     content = inspect_stream(io.BytesIO(payload))
+    if recognize is not None and payload:  # knows more types than the sniffer
+        content = replace(content, detected_mime_type=recognize(payload))
     # C04: reject BEFORE any storage write; policy comes from the caller.
     validate_intake(content, allowed_mime_types=allowed_mime_types, max_bytes=max_bytes)
     key = build_document_key(account_id, document_id)

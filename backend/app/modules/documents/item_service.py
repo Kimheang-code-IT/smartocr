@@ -38,6 +38,7 @@ from app.modules.ocr.models import ExtractionCorrection, OcrJob
 from app.shared.authorization import Authorizer
 from app.shared.context import Scope
 from app.shared.errors import Conflict, PermissionDenied, ResourceNotFound, StorageUnavailable, ValidationFailed
+from app.shared.file_types import OCR_TYPES
 from app.shared.pagination import Page, PageRequest
 from app.shared.signed_links import LinkSigner
 from app.shared.storage.port import StorageError, StoragePort
@@ -147,11 +148,14 @@ class ItemService:
         return self._store_numbered(who, stream, name, parent_id, "{name} uploaded")
 
     def upload_with_key(self, who: SignedIn, stream: BinaryIO, *, name: str) -> Item:
-        return self._store_numbered(who, stream, name, None, "{name} uploaded with an API key", source="api")
+        """Programs upload to run OCR, so only files that OCR can read are taken."""
+        return self._store_numbered(
+            who, stream, name, None, "{name} uploaded with an API key", source="api", allowed=OCR_TYPES
+        )
 
     def _store_numbered(
         self, who: SignedIn, stream: BinaryIO, name: str, parent_id: uuid.UUID | None, details: str,
-        source: str = "upload",
+        source: str = "upload", allowed: frozenset[str] | None = None,
     ) -> Item:
         """An upload is never refused because of its name: the second "scan.pdf" becomes "scan (2).pdf"."""
         scope, name = self._allow(who, "documents.upload"), _clean_name(name)
@@ -160,7 +164,7 @@ class ItemService:
             with self._uow_factory() as uow:
                 free = _free_name(uow.session, scope, name, parent_id, first="", next_one=" ({number})")
             try:
-                return self._store(who, stream, free, parent_id, details, source=source)
+                return self._store(who, stream, free, parent_id, details, source=source, allowed=allowed)
             except Conflict as error:  # another upload took the name in the meantime
                 tries -= 1
                 if error.details.get("field") != "name" or not tries:
@@ -189,8 +193,9 @@ class ItemService:
 
     def _store(
         self, who: SignedIn, stream: BinaryIO, name: str, parent_id: uuid.UUID | None, details: str,
-        *, source: str = "upload",
+        *, source: str = "upload", allowed: frozenset[str] | None = None,
     ) -> Item:
+        intake = self._policy.intake
         audit = self._audit
 
         class AuditedDocuments(SqlDocumentRepository):
@@ -204,7 +209,7 @@ class ItemService:
 
         uploads = DocumentUploadService(
             uow_factory=self._uow_factory, storage=self._storage, authorizer=self._authorizer,
-            policy=self._policy.intake, obligation_sink=self._obligation_sink,
+            policy=replace(intake, allowed_mime_types=allowed) if allowed else intake, obligation_sink=self._obligation_sink,
             repository_factory=AuditedDocuments,
         )
         actor = who.actor()

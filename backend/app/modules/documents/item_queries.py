@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, aliased
 from app.modules.documents.models import Document, Folder
 from app.modules.ocr.models import ExtractionCorrection, OcrJob, PageResult
 from app.shared.context import Scope
+from app.shared.file_types import OCR_TYPES, SHEET_TYPES
 from app.shared.pagination import Page, PageRequest
 
 DEFAULT_CATEGORY = "other"
@@ -35,6 +36,7 @@ class ItemFilters:
     #: ``True`` looks in every folder and ignores ``parent_id``.
     everywhere: bool = False
     files_only: bool = False
+    ocr_can_read: bool = False
     search: str = ""
     type: ItemType | None = None
     ocr_status: str | None = None
@@ -148,6 +150,8 @@ def _conditions(items, filters: ItemFilters) -> list:
 
     if filters.files_only:
         where.append(items.c.kind == "file")
+    if filters.ocr_can_read:
+        where.append(items.c.mime_type.in_(OCR_TYPES))
     if filters.type == "folder":
         where.append(items.c.kind == "folder")
     elif filters.type == "pdf":
@@ -155,9 +159,13 @@ def _conditions(items, filters: ItemFilters) -> list:
     elif filters.type == "image":
         where.append(items.c.mime_type.like("image/%"))
     elif filters.type == "spreadsheet":
-        where.append(items.c.mime_type == "text/csv")
+        where.append(items.c.mime_type.in_(SHEET_TYPES))
     elif filters.type == "text":
-        where.append(and_(items.c.mime_type.like("text/%"), items.c.mime_type != "text/csv"))
+        # Everything that has no filter of its own, as on the screen.
+        where.append(and_(
+            items.c.kind == "file", items.c.mime_type != "application/pdf",
+            items.c.mime_type.not_like("image/%"), items.c.mime_type.not_in(SHEET_TYPES),
+        ))
     for column, value in (
         (items.c.ocr_status, filters.ocr_status), (items.c.source, filters.source),
         (items.c.owner_user_id, filters.owner_id), (items.c.category, filters.category),

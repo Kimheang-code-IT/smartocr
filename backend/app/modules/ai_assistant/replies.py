@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.modules.ai_assistant.phrases import Speaker, khmer_to_request, language_of
 from app.modules.documents.item_queries import Item, ItemFilters, ItemQueries
 from app.shared.context import Scope
+from app.shared.file_types import OCR_TYPES
 from app.shared.pagination import PageRequest
 
 #: The most documents in one list or one action.
@@ -71,11 +72,13 @@ class _Workspace:
         self._items = ItemQueries(session)
         self._scope = scope
 
-    def find(self, status: str | None = None, *, limit: int = MAX_LISTED) -> tuple[int, list[Item]]:
+    def find(
+        self, status: str | None = None, *, limit: int = MAX_LISTED, ocr_can_read: bool = False
+    ) -> tuple[int, list[Item]]:
         """How many documents outside the trash have this status, and the first of them."""
         page = self._items.list(
             self._scope, PageRequest(1, limit, MAX_LISTED),
-            ItemFilters(everywhere=True, files_only=True, ocr_status=status),
+            ItemFilters(everywhere=True, files_only=True, ocr_status=status, ocr_can_read=ocr_can_read),
         )
         return page.total, list(page.items)
 
@@ -142,8 +145,10 @@ def _plan(workspace: _Workspace, text: str, document: Item | None, say: Speaker)
         if document is not None:
             if document.ocr_status in ("queued", "processing"):
                 return Reply(say("already_running", name=document.name))
+            if document.mime_type not in OCR_TYPES:
+                return Reply(say("cannot_read", name=document.name))
             return _ocr("run_ocr", [document], say)
-        waiting = workspace.find("not_processed")[1]
+        waiting = workspace.find("not_processed", ocr_can_read=True)[1]
         return _ocr("run_ocr", waiting, say) if waiting else Reply(say("all_read"))
     return None
 

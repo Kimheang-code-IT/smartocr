@@ -28,7 +28,8 @@ from app.modules.ocr.service import READ_ACTION, START_ACTION, JobPolicy, submit
 from app.modules.users.account_service import load_preferences
 from app.shared.authorization import Authorizer
 from app.shared.context import Scope
-from app.shared.errors import Conflict, ResourceNotFound
+from app.shared.errors import Conflict, ResourceNotFound, UnsupportedMediaType
+from app.shared.file_types import OCR_TYPES
 from app.shared.pagination import Page, PageRequest
 
 
@@ -151,6 +152,8 @@ class OcrJobService:
                 "Restore this document from the trash before running OCR.",
                 details={"reason": "document_trashed"},
             )
+        if document.mime_type not in OCR_TYPES:
+            raise UnsupportedMediaType("OCR reads PDF, PNG and JPEG files only.")
         try:
             submission = submit_and_queue(
                 SqlOcrJobRepository(session), scope,

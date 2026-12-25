@@ -43,6 +43,17 @@ Saving Khmer corrections failed with an error 500 when the database was created 
 
 **Found by the owner on the Mac:** uploading a file again was refused with 409, because its name was already used in the folder. The frontend on sample data allows it. The second `scan.pdf` is now saved as `scan (2).pdf`. Renaming to a used name is still refused.
 
+## 4a. Compared with the hosted site (`DEC-36`)
+
+The hosted site runs the same code as `main` `a675d03`: its style file and the texts in all its script files match a build of that commit, apart from what the hosting service adds. It shows sample data; the local site shows the database. All 31 pages have the same headings, buttons, columns and menus, apart from the data.
+
+One real gap was found. Documents offers about 50 file types, and the backend refused everything except PDF, PNG and JPEG. It now stores the types of the frontend's list (also proposed in `API_DESIGN.md`):
+
+- The name and the first bytes must agree. A program renamed to `report.pdf` is refused with 415.
+- OCR and the API for programs still take PDF, PNG and JPEG only.
+- Pages, drawings and text files are sent as downloads with a strict content policy, so a script in a file cannot run at the address of the API. The preview still shows them.
+- Files are not scanned for viruses.
+
 ## 5. Limits
 
 1. **No mail service.** Codes for a new password or email address are printed in the API terminal. Anybody who can read that terminal can use them.
@@ -51,7 +62,7 @@ Saving Khmer corrections failed with an error 500 when the database was created 
 4. **Built-in roles cannot be changed,** and there are no custom roles.
 5. A platform administrator cannot retry a job of another workspace (404), because every query stays in one workspace.
 6. File links stop working when the API restarts, unless `LINK_SIGNING_KEY` is set. Reloading the page makes new ones.
-7. Upload accepts PDF, PNG and JPEG only.
+7. Stored files are checked by name and first bytes only. There is no virus scan.
 8. The Khmer sentences of the assistant need a check by a native speaker.
 9. The questions in section 7 of `API-http-api-2026-12-25.md` are still open.
 

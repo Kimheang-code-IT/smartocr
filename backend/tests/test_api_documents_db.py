@@ -80,6 +80,27 @@ def test_uploads_at_the_same_moment_all_succeed(api, owner):
     assert len([path for path in api.storage_dir.rglob("*") if path.is_file()]) == 8  # bytes + type
 
 
+def test_other_files_are_stored_but_not_read_by_ocr(api, owner):
+    sheet = upload(owner, "list.csv", b"name,total\nA,2")
+    page = upload(owner, "page.html", b"<script>alert(1)</script>")
+    assert (sheet["mime_type"], sheet["ocr_status"]) == ("text/csv", "not_processed")
+    refused(send_file(owner, "book.xlsx", b"not a workbook"), 415, "unsupported_type")
+    refused(send_job(owner, sheet["id"]), 415, "unsupported_type")
+
+    content = api.browser().get(page["preview_url"])  # as the preview does, without a cookie
+    assert content.content == b"<script>alert(1)</script>"
+    assert content.headers["content-disposition"].startswith("attachment")
+    assert content.headers["content-security-policy"].startswith("sandbox")
+    assert content.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" not in owner.get(f"{DOCS}/{upload(owner, 'a.pdf', PDF)['id']}/content").headers
+
+    assert names(owner, type="spreadsheet") == ["list.csv"]
+    assert names(owner, type="text") == ["page.html"]
+    assert names(owner, type="pdf") == ["a.pdf"]
+    copy = ok(owner.post(f"{DOCS}/{sheet['id']}/copy", json={}), 201)
+    assert (copy["name"], copy["mime_type"]) == ("list (copy).csv", "text/csv")
+
+
 def test_a_refused_name_leaves_no_file_behind(api, owner):
     upload(owner, "scan.png")
     refused(send_file(owner, "  "), 422, "validation")

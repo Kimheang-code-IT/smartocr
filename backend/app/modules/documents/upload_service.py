@@ -52,6 +52,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import BinaryIO
 
 from sqlalchemy.exc import IntegrityError
@@ -101,6 +102,8 @@ class IntakePolicy:
 
     allowed_mime_types: frozenset[str]
     max_bytes: int
+    #: ``(file name, bytes) -> content type``; without it only signatures count.
+    recognize: Callable[[str, bytes], str | None] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.allowed_mime_types, frozenset) or not self.allowed_mime_types:
@@ -154,6 +157,7 @@ class DocumentUploadService:
                 stream,
                 allowed_mime_types=self._policy.allowed_mime_types,
                 max_bytes=self._policy.max_bytes,
+                recognize=partial(self._policy.recognize, name) if self._policy.recognize else None,
             )
         except IntakeValidationError as error:
             raise _intake_error(error) from error
@@ -224,7 +228,9 @@ def _intake_error(error: IntakeValidationError) -> Exception:
     if isinstance(error, DocumentTooLarge):
         return PayloadTooLarge(str(error), details={"field": "file"})
     if isinstance(error, UnsupportedContentType):
-        return UnsupportedMediaType(str(error), details={"field": "file"})
+        return UnsupportedMediaType(
+            "This type of file can't be used here, or the file doesn't match its name.", details={"field": "file"}
+        )
     if isinstance(error, EmptyDocument):
         return ValidationFailed(str(error), details={"field": "file", "reason": "empty"})
     return ValidationFailed(str(error), details={"field": "file"})

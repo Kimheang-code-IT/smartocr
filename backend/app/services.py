@@ -31,13 +31,11 @@ from app.modules.users.platform_service import PlatformUserService
 from app.modules.users.platform_stats import PlatformStatsService
 from app.modules.users.privacy_service import PrivacyService
 from app.modules.users.workspace_service import WorkspaceService
+from app.shared.file_types import STORED_TYPES, recognize
 from app.shared.mail import print_code
 from app.shared.signed_links import LinkSigner
 from app.shared.storage.local import LocalStorage
 from app.shared.storage.port import StoragePort
-
-#: Approved upload types (design decisions of 2026-12-21).
-UPLOAD_TYPES = frozenset({"application/pdf", "image/png", "image/jpeg"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +73,9 @@ def build_services(settings: Settings, uow_factory: Callable[[], UnitOfWork]) ->
         storage=build_storage(settings),
         authorizer=authorizer,
         policy=ItemPolicy(
-            intake=IntakePolicy(allowed_mime_types=UPLOAD_TYPES, max_bytes=settings.upload_max_bytes),
+            intake=IntakePolicy(
+                allowed_mime_types=STORED_TYPES, max_bytes=settings.upload_max_bytes, recognize=recognize
+            ),
             batch_max_items=settings.batch_max_items,
         ),
         obligation_sink=DeletionQueue(uow_factory).record,

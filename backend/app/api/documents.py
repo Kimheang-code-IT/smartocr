@@ -19,6 +19,7 @@ from app.api.multipart import read_upload
 from app.modules.documents.folder_repository import FolderRecord
 from app.modules.documents.item_queries import Item, ItemFilters, ItemType, SortBy
 from app.shared.errors import ValidationFailed
+from app.shared.file_types import INLINE_TYPES
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 folders = APIRouter(prefix="/folders", tags=["documents"])
@@ -240,13 +241,16 @@ def document_content(
         document, stream = services.items.open_link(token, document_id)
     else:
         document, stream = services.items.open_content(services.auth.authenticate(session, info), document_id)
+    shown = "inline" if document.mime_type in INLINE_TYPES else "attachment"
     return StreamingResponse(
         _chunks(stream),
         media_type=document.mime_type,
         headers={
             "content-length": str(document.size_bytes),
-            "content-disposition": f"inline; filename*=UTF-8''{quote(document.name, safe='')}",
+            "content-disposition": f"{shown}; filename*=UTF-8''{quote(document.name, safe='')}",
             "cache-control": "private, no-store",
+            # Nothing in a stored file may run at this address. The PDF viewer needs its own scripts.
+            **({} if document.mime_type == "application/pdf" else {"content-security-policy": "sandbox; default-src 'none'"}),
         },
     )
 
