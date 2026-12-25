@@ -371,7 +371,7 @@ class ItemService:
         )
 
 
-def purge_documents(session: Session, scope: Scope, documents: Sequence[DocumentRecord]) -> None:
+def purge_documents(session: Session, scope: Scope, documents: Sequence[DocumentRecord | Document]) -> None:
     """Delete document rows and put their files on the deletion list."""
     if not documents:
         return

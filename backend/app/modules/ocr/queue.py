@@ -37,7 +37,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import Row, Select, and_, func, insert, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -69,13 +69,37 @@ def _from_now(seconds: float) -> ColumnElement:
     return func.now() + func.make_interval(0, 0, 0, 0, 0, 0, seconds)
 
 
-def claim_next(session: Session, *, worker_id: str, lease_seconds: float) -> ClaimedJob | None:
+def _within_account_limit(session: Session, ready: Select, limit: int) -> Row | None:
+    """The first ready job of an account that has fewer than ``limit`` jobs running.
+
+    Two workers could both count one running job and both start a second. So the
+    account is locked until commit and counted again before the job is taken.
+    """
+    running = _JOBS.alias("running")
+    count = select(func.count()).where(running.c.status == "processing")
+    ready = ready.where(count.where(running.c.account_id == _JOBS.c.account_id).scalar_subquery() < limit)
+    while (job := session.execute(ready).one_or_none()) is not None:
+        session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"ocr-jobs:{job.account_id}", 0))))
+        if session.scalar(count.where(running.c.account_id == job.account_id)) < limit:
+            return job
+        # Another worker was faster. The next search leaves this account out.
+    return None
+
+
+def claim_next(
+    session: Session, *, worker_id: str, lease_seconds: float, max_per_account: int | None = None
+) -> ClaimedJob | None:
     """Take the oldest ready job for this worker, or return ``None``.
 
     Ready means: ``queued``, attempts left, and any retry delay has passed. A
     job whose document was moved to the trash after submission is still
     processed, because trash can be undone (ADR-003 Q-03, option a).
+
+    ``max_per_account``: an account with this many jobs in ``processing`` waits,
+    so one account cannot use every worker (AD-17). ``None`` means no limit.
     """
+    if max_per_account is not None and max_per_account < 1:
+        raise ValueError("max_per_account must be >= 1")
     if not worker_id.strip():
         raise ValueError("worker_id is required")
     if lease_seconds <= 0:
@@ -84,7 +108,7 @@ def claim_next(session: Session, *, worker_id: str, lease_seconds: float) -> Cla
 
     # Step 1: choose one row and lock it. Only the job row is locked, not the
     # document, so a claim never blocks a user who is renaming the document.
-    job = session.execute(
+    ready = (
         select(
             _JOBS.c.id,
             _JOBS.c.account_id,
@@ -109,7 +133,11 @@ def claim_next(session: Session, *, worker_id: str, lease_seconds: float) -> Cla
         .order_by(func.coalesce(_JOBS.c.next_retry_at, _JOBS.c.queued_at), _JOBS.c.id)
         .limit(1)
         .with_for_update(of=_JOBS, skip_locked=True)
-    ).one_or_none()
+    )
+    if max_per_account is None:
+        job = session.execute(ready).one_or_none()
+    else:
+        job = _within_account_limit(session, ready, max_per_account)
     if job is None:
         return None
 

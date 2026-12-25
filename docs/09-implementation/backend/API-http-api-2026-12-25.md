@@ -79,8 +79,7 @@ Lists use page numbers, as the frontend does. Errors use one body: `{"error": {"
 
 ## 8. Not done
 
-- Trash is **not** emptied automatically, although Settings offers a number of days. The retention decision recommends manual emptying only.
-- "2 jobs processing at once per account" (AD-17) is not enforced. The worker's limit per attempt is still 6300 s, not the approved 300 s.
+- Trash is **not** emptied automatically unless `OCR_WORKER_EMPTY_TRASH=true`, although Settings offers a number of days (`OD-08` is open). See `D07-trash-and-ocr-limits-2026-12-25.md`.
 - The API does not count PDF pages at upload; the worker refuses more than 50 pages.
 - Billing, plans, support tickets, extraction rules, platform settings, model settings and editing role permissions: those screens make no API calls, or have no approved design.
 - Folders cannot be copied. The API says so.

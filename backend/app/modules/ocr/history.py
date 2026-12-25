@@ -7,8 +7,7 @@ The settings of the document's owner decide:
 * ``saveHistory`` off: only runs that a newer completed run has replaced go, so the
   document keeps its text.
 
-``trashDays`` is **not** applied. Deleting documents automatically is not decided
-(open decision OD-08, recommended "manual empty only"), so nothing empties the trash.
+``trashDays`` is applied by ``documents/trash_retention.py``, which is off by default.
 """
 
 from __future__ import annotations

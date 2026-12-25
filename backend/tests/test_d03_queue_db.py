@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import threading
 import uuid
 
 import pytest
 from sqlalchemy import text
 
-from app.db.session import create_session_factory, session_scope
+from app.db.session import create_db_engine, create_session_factory, session_scope
 from app.modules.documents.upload_service import DocumentUploadService, IntakePolicy, UploadRequest
 from app.modules.ocr.attempts import AttemptRecorder, ClaimedJob, StaleAttempt
 from app.modules.ocr.queue import RecoveryResult, claim_next, recover_expired, renew
@@ -244,3 +245,43 @@ def test_d06_db_04_two_sweeps_share_the_work_and_respect_the_limit(world):
         assert recover_expired(a, limit=2, policy=POLICY).requeued == 2  # not committed yet
         assert recover_expired(b, limit=10, policy=POLICY).requeued == 1  # only the rest
     assert {job_row(world, j)["status"] for j in jobs} == {"queued"}
+
+
+# -- running jobs per account (AD-17) ---------------------------------------------------
+
+
+def limited(session, worker: str) -> ClaimedJob | None:
+    return claim_next(session, worker_id=worker, lease_seconds=60, max_per_account=2)
+
+
+def test_an_account_runs_only_two_jobs_at_once(world):
+    jobs = [world.start(), add_job(world), add_job(world)]
+    with world.uow() as uow:
+        claimed = [limited(uow.session, "w") for _ in range(3)]
+    assert [job and job.job_id for job in claimed] == [jobs[0], jobs[1], None]
+    sql(world, "UPDATE ocr_jobs SET status='failed', finished_at=now(), lease_owner=NULL, lease_token=NULL, "
+               "lease_expires_at=NULL WHERE id=:j", j=jobs[0])
+    with world.uow() as uow:
+        assert limited(uow.session, "w").job_id == jobs[2]
+
+
+def test_workers_that_claim_at_the_same_moment_keep_the_limit(world):
+    for _ in range(5):
+        add_job(world)
+    ready = threading.Barrier(5)
+    claimed: list[ClaimedJob | None] = []
+    engine = create_db_engine(world.engine.url.render_as_string(hide_password=False), pool_size=5)
+
+    def work(number: int) -> None:
+        with session_scope(create_session_factory(engine)) as session:
+            session.execute(text("SELECT 1"))
+            ready.wait(timeout=10)
+            claimed.append(limited(session, f"w{number}"))
+
+    threads = [threading.Thread(target=work, args=(number,)) for number in range(5)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+    engine.dispose()
+    assert len(claimed) == 5 and sum(job is not None for job in claimed) == 2

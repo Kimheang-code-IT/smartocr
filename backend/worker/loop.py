@@ -171,6 +171,7 @@ class Worker:
                 uow.session,
                 worker_id=self._worker_id,
                 lease_seconds=self._settings.lease_seconds,
+                max_per_account=self._settings.max_jobs_per_account,
             )
         if claimed is None:
             return False

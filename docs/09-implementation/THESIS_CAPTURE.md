@@ -46,6 +46,7 @@ Built up to 23 December. The code since B05 is AI-drafted and awaits the owner's
 | 4.6 OCR jobs | `backend/D03-D04-D06-queue-worker-2026-12-23.md` §4; `backend/D05-…` §1 and §2; `backend/B05-S5-…` | Real model and page renderer. Current results use a fake engine |
 | 4.6 Results and reports | `backend/E02-results-reports-lifecycle-2026-12-15.md` §3 to §5 | Corrections, extracted fields, search, exports |
 | 4.6 HTTP API, login, keys, administration | `backend/API-http-api-2026-12-25.md` §3 to §6 | Development version only. Figures and tables from before 25 December that say 12 tables, migration `0004` or "no API" are outdated |
+| 4.6 Queue limits and trash retention | `backend/D07-trash-and-ocr-limits-2026-12-25.md` §3 | The trash is not emptied by default. An attempt limit of 6300 s in older text is outdated (now 300 s) |
 | 5.1 Test Setup | `evidence-index/2026-12-23-review-fixes-pytest.md` | A continuous integration run |
 | 5.2 Test Results | Latest run, 23 December: 528 passed (312 unit, 216 database). Crash and recovery: `evidence-index/2026-12-23-D03-D06-queue-pytest.md`. Failure cases: `backend/MVP-…` §2. Account isolation: `backend/ISO-…` §1 | Re-run on the final commit. API and security tests. These numbers came from uncommitted code |
 | 5.4 Discussion | Nothing measured yet | CER/WER, latency, query plans |

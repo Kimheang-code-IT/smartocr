@@ -21,8 +21,11 @@ class WorkerSettings(BaseSettings):
     poll_seconds: float = Field(default=2, gt=0)
     recovery_seconds: float = Field(default=30, gt=0)
     recovery_batch: int = Field(default=20, ge=1)
-    #: Longest time one attempt may take: 50 pages x 120 s, plus 5 minutes.
-    attempt_deadline_seconds: float = Field(default=6300, gt=0)
+    # Approved starting values (AD-17), to be confirmed with large PDF files.
+    #: Longest time one attempt may take.
+    attempt_deadline_seconds: float = Field(default=300, gt=0)
+    #: Jobs of one account that may run at the same time, over all workers.
+    max_jobs_per_account: int = Field(default=2, ge=1)
     #: How long a stopping worker waits for its current job.
     shutdown_grace_seconds: float = Field(default=120, ge=0)
 
@@ -32,6 +35,10 @@ class WorkerSettings(BaseSettings):
     cleanup_max_attempts: int = Field(default=10, ge=1)
     #: Waits for an upload whose COMMIT was still running when it gave up.
     cleanup_min_age_seconds: float = Field(default=300, ge=0)
+
+    #: Delete documents for good after the owner's ``trashDays`` (DEC-34). Off until
+    #: the team decides OD-08, which recommends emptying the trash by hand only.
+    empty_trash: bool = False
 
     @model_validator(mode="after")
     def _lease_survives_missed_heartbeats(self) -> WorkerSettings:

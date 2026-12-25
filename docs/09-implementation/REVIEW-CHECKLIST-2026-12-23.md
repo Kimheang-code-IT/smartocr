@@ -87,6 +87,13 @@ Read in this order: `app/main.py`, `app/api/deps.py`, `app/modules/auth/service.
 46. Where does the original OCR text stay when a person corrects it?
 47. Which three parts are stand-ins, and what stops them from running in production?
 
+## H. Trash and OCR limits (added 2026-12-25, `DEC-34`)
+
+Read `documents/trash_retention.py`, then `claim_next` and `_within_account_limit` in `ocr/queue.py`.
+48. Which setting must be on before a document is deleted, and who decides the number of days?
+49. Somebody restores a document while the clean-up runs. What stops it from being deleted?
+50. Why does `_within_account_limit` count again after it has the lock?
+
 ## Review log
 
 | Date | File | Result (reviewed / corrected / open question) | Notes |
