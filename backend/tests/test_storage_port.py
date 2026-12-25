@@ -58,17 +58,14 @@ def test_missing_object_is_indistinguishable_and_typed() -> None:
         storage.get(_KEY)
 
 
-def test_delete_is_idempotent_and_reports_existence() -> None:
-    """T-C02-04: True then False, never an error; the object is gone afterwards.
-
-    The bool means "was there something to delete" (F-C02-02, for review).
-    """
+def test_delete_is_idempotent_and_returns_nothing() -> None:
+    """T-C02-04: no return value and never an error (review #27, ``F-C02-02``)."""
     storage = InMemoryStorage()
     storage.put(_KEY, io.BytesIO(_PAYLOAD), content_type=_TYPE)
 
-    assert storage.delete(_KEY) is True
-    assert storage.delete(_KEY) is False  # missing is success, nothing to delete
+    assert storage.delete(_KEY) is None
     assert storage.head(_KEY) is None
+    assert storage.delete(_KEY) is None  # a missing object is a success
 
 
 def test_put_counts_bytes_and_validates_length() -> None:

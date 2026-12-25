@@ -69,12 +69,12 @@ class StoragePortContract:
         with pytest.raises(ObjectMissingError):
             storage.get(key)
 
-    def test_contract_05_delete_reports_existence_and_is_idempotent(self):
+    def test_contract_05_delete_returns_nothing_and_is_idempotent(self):
         storage, key = self.make_storage(), self.new_key()
         storage.put(key, io.BytesIO(PAYLOAD), content_type="application/pdf")
-        assert storage.delete(key) is True
-        assert storage.delete(key) is False  # nothing left: not an error
+        assert storage.delete(key) is None
         assert storage.head(key) is None
+        assert storage.delete(key) is None  # nothing left: not an error
 
     def test_contract_06_integrity_check_passes_for_intact_bytes(self):
         storage, key = self.make_storage(), self.new_key()

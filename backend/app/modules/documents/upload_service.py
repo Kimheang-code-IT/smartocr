@@ -16,9 +16,9 @@ Joins the pieces that already exist into one business operation
    the staged object is deleted and the original error is raised.
 6. If that **compensating delete also fails**, the deletion obligation is
    handed to the injected ``obligation_sink`` and the original error is
-   still raised. The durable ``object_deletions`` table is not in the
-   provisional schema (``B-04``), so where the obligation goes is the
-   caller's wiring decision.
+   still raised. Wire ``DeletionQueue.record`` (``object_cleanup.py``) as the
+   sink to save it in ``object_deletions``. If the sink fails as well, the key
+   is logged as an error, because then no other record of the file exists.
 
 Errors are translated to domain errors: intake policy → ``ValidationFailed`` /
 ``PayloadTooLarge`` / ``UnsupportedMediaType``; storage failure →
@@ -43,6 +43,7 @@ Status: AI-drafted under ``DEC-22``; student review pending; ``B-04``/``B-05``/
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -79,6 +80,8 @@ from app.shared.storage.upload import (
     commit_staged_object,
     stage_document,
 )
+
+logger = logging.getLogger(__name__)
 
 UPLOAD_ACTION = "documents.upload"
 
@@ -171,7 +174,15 @@ class DocumentUploadService:
         except CompensationFailedError as failure:
             # Both the commit and the clean-up failed: hand over the promise to
             # delete later, then report the ORIGINAL failure to the caller.
-            self._obligation_sink(failure.obligation)
+            try:
+                self._obligation_sink(failure.obligation)
+            except Exception as sink_error:
+                # Often the same database outage. The key holds only random
+                # IDs, and this line is the last trace of the file.
+                logger.error(
+                    "object_deletion_not_recorded key=%s error=%s",
+                    failure.obligation.key, type(sink_error).__name__,
+                )
             raise failure.commit_error from failure
 
 

@@ -55,6 +55,26 @@ yet. Record anything you had to fix in the slice's record.
 26. Find one place where a record says "implemented" but not "verified", and explain the difference.
 27. The supervisor asked you to verify the FST wording before further AI-assisted work. Write down what you read and where.
 
+## E. Job queue and worker (added 2026-12-23, `DEC-32`)
+
+Read in this order: `app/modules/ocr/queue.py`, `worker/loop.py`, `worker/main.py`, `worker/settings.py`.
+28. Two workers call `claim_next` at the same moment. Which line stops them from getting the same job, and what does the second worker get?
+29. Why does every claim create a new `lease_token`? Follow a late worker from recovery to `StaleAttempt`.
+30. Why does the lease use the database's `now()` and not the worker's clock?
+31. Why does the heartbeat run in a second thread with its own transaction?
+32. A worker is killed on attempt 3 of 3. Which function changes the job, to which state, and why not `queued`?
+33. What would happen to a stuck engine if the heartbeat had no deadline?
+34. The claim is not limited to one account. Why is that acceptable here and not in a repository?
+35. Why was a PostgreSQL table chosen instead of Redis and Celery? Name one disadvantage of that choice.
+
+## F. Storage delete and clean-up (added 2026-12-25)
+
+Read `app/modules/documents/object_cleanup.py`, then the end of `upload_service.py`.
+36. Why can the file and the database row not be saved or deleted in one transaction?
+37. Why is the attempt counted before the file is deleted, and not after?
+38. Two clean-up runs see the same row. Which condition lets only one of them continue?
+39. When could a file in this list still belong to a document, and what happens then?
+
 ## Review log
 
 | Date | File | Result (reviewed / corrected / open question) | Notes |

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.modules.documents import upload_service
 from app.modules.documents.repository import NewDocument
 from app.modules.documents.upload_service import (
     UPLOAD_ACTION,
@@ -179,6 +180,23 @@ def test_s6_u08_failed_compensation_hands_over_an_obligation_and_keeps_the_error
     (obligation,) = obligations
     assert obligation.key in storage.snapshot()  # still there: someone must delete it later
     assert obligation.reason == "commit_failed_delete_failed"
+
+
+def test_s6_u08b_a_failing_sink_keeps_the_original_error_and_logs_the_key(monkeypatch):
+    lines = []
+    monkeypatch.setattr(upload_service.logger, "error", lambda msg, *args: lines.append(msg % args))
+    storage = InMemoryStorage(failure_hook=lambda op: RuntimeError("r2 down") if op == "delete" else None)
+
+    def broken_sink(obligation):
+        raise ConnectionError("password=secret")
+
+    service, *_ = build(
+        repo=FakeRepository(error=Conflict("duplicate name")), storage=storage, sink=broken_sink
+    )
+    with pytest.raises(Conflict):
+        service.upload(actor(), io.BytesIO(PDF), UploadRequest(name="a.pdf"))
+    (key,) = storage.snapshot()
+    assert lines == [f"object_deletion_not_recorded key={key} error=ConnectionError"]
 
 
 @pytest.mark.parametrize(

@@ -79,9 +79,9 @@ class InMemoryStorage:
         payload, content_type = entry
         return ObjectMeta(key=key, size_bytes=len(payload), content_type=content_type)
 
-    def delete(self, key: str) -> bool:
+    def delete(self, key: str) -> None:
         self._check_failure("delete")
-        return self._objects.pop(key, None) is not None
+        self._objects.pop(key, None)
 
     def snapshot(self) -> dict[str, bytes]:
         """Test-support view of the stored payloads (NOT part of the port)."""

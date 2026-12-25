@@ -97,14 +97,11 @@ class StoragePort(Protocol):
         """Return the object's metadata, or ``None`` when it does not exist."""
         ...
 
-    def delete(self, key: str) -> bool:
-        """Remove the object; idempotent (A02 §8: "missing object is success").
+    def delete(self, key: str) -> None:
+        """Remove the object. Returns nothing (review #27, closes ``F-C02-02``).
 
-        Returns ``True`` when an object was removed and ``False`` when
-        nothing existed — **both are success**. The bool answers "was there
-        something to delete?", never "did it work?"; failure raises
-        :class:`StorageUnavailableError`. This reading of the proposed
-        contract is recorded as ``F-C02-02`` for review because orphan
-        reconciliation (C06) depends on it.
+        Deleting a missing object is a success, so a delete can be repeated
+        safely. A failure raises :class:`StorageUnavailableError`. To learn
+        whether an object exists, use ``head``.
         """
         ...

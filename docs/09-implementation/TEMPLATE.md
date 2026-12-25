@@ -80,6 +80,17 @@ Do not leave placeholder text in a completed record.
 - Blockers with category (analysis / design approval / implementation / integration) and owner.
 - Next concrete step.
 
+## 10. Thesis capture
+- Book section(s): (see `THESIS_CAPTURE.md`)
+- Problem this solved, in one or two sentences:
+- What was chosen, and the alternative that was rejected:
+- Why:
+- Figure or table to include, and its source file:
+- Evidence: test names, exact command, date, result, commit:
+- What does not work or was not tested:
+- Who did what: student / AI-assisted / reviewed by (name, date):
+- In my own words (student fills this in, 3 to 5 sentences):
+
 ---
 
 # ADR Template (use inside `traceability/` or a dedicated decisions file)
