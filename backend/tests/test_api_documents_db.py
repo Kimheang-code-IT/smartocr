@@ -1,0 +1,347 @@
+"""Folders, documents and OCR through the HTTP API, on real PostgreSQL (DEC-33)."""
+
+from __future__ import annotations
+
+import struct
+import uuid
+
+import pytest
+
+from app.db.session import create_session_factory
+from app.db.uow import unit_of_work_factory
+from app.services import build_storage
+from tests.api_client import Api, me, ok, refused
+from worker.development import LABEL, DevelopmentEngine, stored_pages
+from worker.housekeeping import clean_once
+from worker.loop import Worker
+from worker.main import attempt_policy
+from worker.settings import WorkerSettings
+
+DOCS = "/api/v1/documents"
+JOBS = "/api/v1/ocr/jobs"
+PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 640, 480) + b"\x08\x02\x00\x00\x00"
+PDF = b"%PDF-1.4\n1 0 obj <</Type /Pages /Count 2>>\n2 0 obj <</Type /Page>>\n3 0 obj <</Type/Page>>\n%%EOF"
+BROKEN_PNG = b"\x89PNG\r\n\x1a\nbroken"
+
+
+@pytest.fixture()
+def owner(api: Api):
+    return api.signup("owner@example.test", name="Olive Owner")
+
+
+def upload(client, name="scan.png", data=PNG, parent=None, status=201):
+    params = {"name": name} | ({"parent_id": parent} if parent else {})
+    return ok(client.post(DOCS, params=params, content=data), status)
+
+
+def folder(client, name, parent=None):
+    return ok(client.post(f"{DOCS}/folders", json={"name": name, "parent_id": parent}), 201)
+
+
+def names(client, **params):
+    return [item["name"] for item in ok(client.get(DOCS, params=params))["items"]]
+
+
+def start(client, document, **options):
+    return ok(client.post(JOBS, json={"document_id": document["id"], "options": options}), 202)
+
+
+def act(client, action, *items, status=204, **extra):
+    response = client.post(f"{DOCS}/{action}", json={"ids": [item["id"] for item in items], **extra})
+    assert response.status_code == status, response.text
+    return response
+
+
+def uow(api: Api):
+    return unit_of_work_factory(create_session_factory(api.engine))
+
+
+def run_worker(api: Api) -> int:
+    settings = api.app.state.settings
+    worker = Worker(
+        worker_id="test-worker", uow_factory=uow(api), engine=DevelopmentEngine(),
+        pages_for=stored_pages(build_storage(settings)), policy=attempt_policy(settings), settings=WorkerSettings(),
+    )
+    done = 0
+    while worker.run_once():
+        done += 1
+    return done
+
+
+# -- upload and content -----------------------------------------------------------
+
+
+def test_upload_stores_the_file_and_detects_its_type(api, owner):
+    document = upload(owner, "លិខិត 1.png")
+    assert document["mime_type"] == "image/png" and document["size_bytes"] == len(PNG)
+    assert document["ocr_status"] == "not_processed" and document["category"] == "other"
+    content = owner.get(document["content_path"])
+    assert content.content == PNG and content.headers["content-type"] == "image/png"
+    assert "%E1%9E%9B" in content.headers["content-disposition"]
+
+
+@pytest.mark.parametrize(
+    "data, status, code",
+    [(b"<html>", 415, "unsupported_type"), (b"", 422, "empty"), (PNG + b"x" * (20 * 1024 * 1024), 413, "too_large")],
+)
+def test_upload_refuses_other_files(api, owner, data, status, code):
+    refused(owner.post(DOCS, params={"name": "a.png"}, content=data), status, code)
+    assert api.sql("SELECT count(*) FROM documents")[0][0] == 0
+    assert not [path for path in api.storage_dir.rglob("*") if path.is_file()]
+
+
+def test_a_refused_name_leaves_no_file_behind(api, owner):
+    upload(owner, "scan.png")
+    refused(owner.post(DOCS, params={"name": "SCAN.png"}, content=PNG), 409, "name_conflict")
+    refused(owner.post(DOCS, params={"name": "  "}, content=PNG), 422, "validation")
+    assert len([path for path in api.storage_dir.rglob("*") if path.is_file()]) == 2  # bytes + type
+
+
+# -- browsing ----------------------------------------------------------------------
+
+
+def test_browser_lists_sorts_filters_and_pages(api, owner):
+    inside = folder(owner, "Invoices")
+    upload(owner, "b.png")
+    upload(owner, "a.pdf", PDF)
+    upload(owner, "hidden_100%.png", parent=inside["id"])
+    assert names(owner) == ["Invoices", "a.pdf", "b.png"]
+    assert names(owner, direction="desc") == ["Invoices", "b.png", "a.pdf"]
+    assert names(owner, sort="size_bytes") == ["Invoices", *(["b.png", "a.pdf"] if len(PNG) < len(PDF) else ["a.pdf", "b.png"])]
+    assert names(owner, type="pdf") == ["a.pdf"] and names(owner, type="folder") == ["Invoices"]
+    assert names(owner, parent_id=inside["id"]) == ["hidden_100%.png"]
+    assert names(owner, q="A.P") == ["a.pdf"] and names(owner, q="%") == []
+    assert names(owner, ocr_status="not_processed") == ["a.pdf", "b.png"]
+    assert names(owner, modified_to="2020-01-01") == []
+    page = ok(owner.get(DOCS, params={"page": 9, "page_size": 2}))
+    assert page["page"] == 2 and page["total"] == 3 and len(page["items"]) == 1
+    found = ok(owner.get(f"{DOCS}/search", params={"q": "100%"}))
+    assert [item["name"] for item in found] == ["hidden_100%.png"]
+    assert len(ok(owner.get(f"{DOCS}/search"))) == 3  # files only
+    assert [f["name"] for f in ok(owner.get(f"{DOCS}/folders"))["items"]] == ["Invoices"]
+    refused(owner.get(DOCS, params={"sort": "owner"}), 422, "validation")
+
+
+def test_folder_path_and_moves(api, owner):
+    top = folder(owner, "Top")
+    child = folder(owner, "Child", top["id"])
+    document = upload(owner)
+    act(owner, "move", document, parent_id=child["id"])
+    assert ok(owner.get(f"{DOCS}/{document['id']}"))["parent_id"] == child["id"]
+    path = ok(owner.get(f"{DOCS}/folders/{child['id']}/path"))
+    assert [item["name"] for item in path] == ["Top", "Child"]
+    refused(act(owner, "move", top, parent_id=child["id"], status=409), 409, "cycle")
+    # All or nothing: the document stays where it is when the folder cannot move.
+    refused(act(owner, "move", document, top, parent_id=top["id"], status=409), 409, "cycle")
+    assert names(owner, parent_id=child["id"]) == ["scan.png"]
+    refused(act(owner, "move", document, parent_id=str(uuid.uuid4()), status=404), 404, "not_found")
+
+
+def test_rename_checks_the_version(api, owner):
+    document = upload(owner)
+    url = f"{DOCS}/{document['id']}"
+    assert ok(owner.patch(url, json={"name": " new.png ", "version": 1}))["name"] == "new.png"
+    refused(owner.patch(url, json={"name": "x.png", "version": 1}), 409, "stale_version")
+    ok(owner.patch(url, json={"name": "y.png"}))
+    other = folder(owner, "One")
+    folder(owner, "Two")
+    refused(owner.patch(f"{DOCS}/{other['id']}", json={"name": "two"}), 409, "name_conflict")
+
+
+def test_copies_get_their_own_file_and_name(api, owner):
+    document = upload(owner, "scan.v1.png")
+    first = ok(owner.post(f"{DOCS}/{document['id']}/copy", json={}), 201)
+    second = ok(owner.post(f"{DOCS}/{document['id']}/copy", json={}), 201)
+    assert [first["name"], second["name"]] == ["scan.v1 (copy).png", "scan.v1 (copy 2).png"]
+    assert owner.get(first["content_path"]).content == PNG
+    keys = {row[0] for row in api.sql("SELECT storage_key FROM documents")}
+    assert len(keys) == 3
+    refused(
+        owner.post(f"{DOCS}/{folder(owner, 'F')['id']}/copy", json={}), 422, "folder_copy_unsupported"
+    )
+
+
+# -- trash -------------------------------------------------------------------------
+
+
+def test_trash_restore_and_delete_for_good(api, owner):
+    box = folder(owner, "Box")
+    inside, loose = upload(owner, "in.png", parent=box["id"]), upload(owner, "loose.png")
+    act(owner, "trash", box, loose)
+    assert names(owner) == []
+    assert names(owner, trashed=True) == ["Box", "loose.png"]  # "in.png" shows inside its folder
+    assert names(owner, trashed=True, parent_id=box["id"]) == ["in.png"]
+    assert ok(owner.get(f"{DOCS}/folders/{box['id']}/path"))[0]["trashed_at"]
+    refused(owner.patch(f"{DOCS}/{loose['id']}", json={"name": "x"}), 409, "document_trashed")
+
+    act(owner, "restore", inside)  # its folder is still in the trash
+    assert names(owner) == ["in.png"]
+    act(owner, "restore", box)
+    assert names(owner) == ["Box", "in.png"]
+
+    refused(act(owner, "delete-permanently", inside, status=409), 409, "not_in_trash")
+    act(owner, "delete-permanently", loose)
+    refused(owner.get(f"{DOCS}/{loose['id']}"), 404, "not_found")
+    assert api.sql("SELECT reason, deleted_at FROM object_deletions") == [("document_purged", None)]
+    files = lambda: len([path for path in api.storage_dir.rglob("*") if path.is_file()])  # noqa: E731
+    before = files()
+    storage = build_storage(api.app.state.settings)
+    clean_once(uow(api), storage, WorkerSettings(cleanup_min_age_seconds=0))
+    assert files() == before - 2
+    assert api.sql("SELECT count(*) FROM object_deletions WHERE deleted_at IS NOT NULL")[0][0] == 1
+
+
+def test_a_trashed_folder_is_deleted_only_when_empty_or_with_its_content(api, owner):
+    box = folder(owner, "Box")
+    child = folder(owner, "Child", box["id"])
+    inside = upload(owner, parent=child["id"])
+    act(owner, "trash", box)
+    refused(act(owner, "delete-permanently", box, status=409), 409, "folder_not_empty")
+    act(owner, "delete-permanently", box, child, inside)
+    assert names(owner, trashed=True) == []
+
+
+def test_restore_reports_a_name_that_is_used_again(api, owner):
+    document = upload(owner)
+    act(owner, "trash", document)
+    upload(owner)
+    refused(act(owner, "restore", document, status=409), 409, "name_conflict")
+
+
+# -- OCR ---------------------------------------------------------------------------
+
+
+def test_ocr_from_upload_to_reviewed_corrections(api, owner):
+    ok(owner.patch("/api/v1/me/preferences", json={"documents": {"ocrLanguage": "km"}}))
+    document = upload(owner, "letter.pdf", PDF)
+    job = start(owner, document, output_format="markdown")
+    assert job["status"] == "queued" and job["run_number"] == 1
+    assert job["options"]["language"] == "km" and job["options"]["output_format"] == "markdown"
+    refused(owner.post(JOBS, json={"document_id": document["id"]}), 409, "job_active")
+    refused(act(owner, "trash", document, status=409), 409, "document_busy")
+    assert names(owner) == ["letter.pdf"]
+
+    assert run_worker(api) == 1
+    job = ok(owner.get(f"{JOBS}/{job['id']}"))
+    assert job["status"] == "needs_review" and job["duration_ms"] >= 0 and job["error_code"] is None
+    document = ok(owner.get(f"{DOCS}/{document['id']}"))
+    assert document["ocr_status"] == "needs_review" and document["page_count"] == 2
+    assert document["extracted_text"].startswith(LABEL)
+    assert list(document["extracted_fields"]) == ["page_1", "page_2"] and document["corrected_fields"] is None
+    assert names(owner, q="not real ocr") == ["letter.pdf"]  # the search also reads the text
+
+    url = f"{DOCS}/{document['id']}/corrections"
+    refused(owner.put(url, json={"fields": {"page_9": "x"}}), 422, "validation")
+    saved = ok(owner.put(url, json={"fields": {"page_2": "ក ខ គ"}}))
+    assert saved["ocr_status"] == "needs_review" and saved["corrected_fields"]["page_2"] == "ក ខ គ"
+    assert saved["extracted_fields"] == document["extracted_fields"]  # the result itself never changes
+    assert saved["corrected_fields"]["page_1"] == document["extracted_fields"]["page_1"]
+    assert ok(owner.put(url, json={"fields": {"page_1": "A"}, "mark_reviewed": True}))["ocr_status"] == "completed"
+
+    # A new run gives a new result, without the old corrections.
+    start(owner, document)
+    assert ok(owner.get(f"{DOCS}/{document['id']}"))["corrected_fields"]["page_1"] == "A"
+    run_worker(api)
+    again = ok(owner.get(f"{DOCS}/{document['id']}"))
+    assert again["ocr_status"] == "needs_review" and again["corrected_fields"] is None
+    jobs = ok(owner.get(JOBS, params={"document_id": document["id"]}))["items"]
+    assert [job["status"] for job in jobs] == ["needs_review", "completed"]
+
+
+def test_a_failed_job_is_retried_as_a_new_run(api, owner):
+    document = upload(owner, "broken.png", BROKEN_PNG)
+    job = start(owner, document, language="en")
+    run_worker(api)
+    failed = ok(owner.get(f"{JOBS}/{job['id']}"))
+    assert failed["status"] == "failed" and failed["error_code"] == "engine_permanent"
+    assert "could not be read" in failed["error_message"]
+    retry = ok(owner.post(f"{JOBS}/{job['id']}/retry"), 202)
+    assert retry["run_number"] == 2 and retry["previous_job_id"] == job["id"]
+    assert retry["options"] == failed["options"]
+    refused(owner.post(f"{JOBS}/{job['id']}/retry"), 409, "job_active")
+    good = start(owner, upload(owner, "good.png"))
+    run_worker(api)
+    refused(owner.post(f"{JOBS}/{good['id']}/retry"), 409, "invalid_transition")
+    refused(owner.put(f"{DOCS}/{document['id']}/corrections", json={"fields": {"a": 1}}), 409, "no_result")
+
+
+def test_the_same_request_key_starts_one_job(api, owner):
+    document = upload(owner)
+    send = lambda: owner.post(JOBS, json={"document_id": document["id"]}, headers={"Idempotency-Key": "key-12345"})  # noqa: E731
+    assert ok(send(), 202)["id"] == ok(send(), 202)["id"]
+
+
+def test_ocr_needs_an_active_document(api, owner):
+    document = upload(owner)
+    act(owner, "trash", document)
+    refused(owner.post(JOBS, json={"document_id": document["id"]}), 409, "document_trashed")
+    refused(owner.post(JOBS, json={"document_id": str(uuid.uuid4())}), 404, "not_found")
+
+
+def test_history_setting_removes_replaced_runs_only(api, owner):
+    kept, cleaned = api.signup("kept@example.test"), owner
+    for client in (kept, cleaned):
+        document = upload(client)
+        for _ in range(2):
+            start(client, document)
+            run_worker(api)
+    ok(cleaned.patch("/api/v1/me/preferences", json={"documents": {"saveHistory": False}}))
+    clean_once(uow(api), build_storage(api.app.state.settings), WorkerSettings())
+    assert ok(kept.get(JOBS))["total"] == 2 and ok(cleaned.get(JOBS))["total"] == 1
+    assert ok(cleaned.get(f"{DOCS}/{document['id']}"))["extracted_text"]
+
+
+# -- who may do what -----------------------------------------------------------------
+
+
+def test_another_workspace_sees_nothing(api, owner):
+    stranger = api.signup("stranger@example.test")
+    box, document = folder(owner, "Private"), upload(owner)
+    job = start(owner, document)
+    assert names(stranger) == [] and ok(stranger.get(f"{DOCS}/search")) == [] and ok(stranger.get(JOBS))["total"] == 0
+    for method, url, body in [
+        ("GET", f"{DOCS}/{document['id']}", None),
+        ("GET", f"{DOCS}/{document['id']}/content", None),
+        ("GET", f"{DOCS}/folders/{box['id']}/path", None),
+        ("PATCH", f"{DOCS}/{document['id']}", {"name": "x"}),
+        ("POST", f"{DOCS}/{document['id']}/copy", {}),
+        ("PUT", f"{DOCS}/{document['id']}/corrections", {"fields": {"a": 1}}),
+        ("POST", f"{DOCS}/move", {"ids": [document["id"]]}),
+        ("POST", f"{DOCS}/trash", {"ids": [document["id"]]}),
+        ("POST", f"{DOCS}/restore", {"ids": [document["id"]]}),
+        ("POST", f"{DOCS}/delete-permanently", {"ids": [document["id"]]}),
+        ("POST", f"{DOCS}/folders", {"name": "x", "parent_id": box["id"]}),
+        ("GET", f"{JOBS}/{job['id']}", None),
+        ("POST", f"{JOBS}/{job['id']}/retry", None),
+        ("POST", JOBS, {"document_id": document["id"]}),
+        ("GET", f"{JOBS}?document_id={document['id']}", None),
+    ]:
+        refused(stranger.request(method, url, json=body), 404, "not_found")
+    refused(stranger.post(DOCS, params={"name": "x.png", "parent_id": box["id"]}, content=PNG), 404, "not_found")
+
+
+def test_roles_limit_documents(api, owner):
+    member = api.member(owner, "member@example.test", "member")
+    viewer = api.member(owner, "viewer@example.test", "viewer")
+    document = upload(member, "from-member.png")
+    assert document["owner_id"] == me(member)["id"]
+    assert names(viewer) == names(owner) == ["from-member.png"]
+    assert viewer.get(document["content_path"]).content == PNG
+    ok(member.patch(f"{DOCS}/{document['id']}", json={"name": "m.png"}))
+    for client in (member, viewer):
+        for action in ("trash", "restore", "delete-permanently"):
+            refused(act(client, action, document, status=403), 403, "forbidden")
+    refused(viewer.post(DOCS, params={"name": "x.png"}, content=PNG), 403, "forbidden")
+    refused(viewer.patch(f"{DOCS}/{document['id']}", json={"name": "x"}), 403, "forbidden")
+    refused(viewer.post(JOBS, json={"document_id": document["id"]}), 403, "forbidden")
+    refused(api.browser().get(DOCS), 401, "unauthorized")
+    refused(api.browser().post(DOCS, params={"name": "x.png"}, content=PNG), 401, "unauthorized")
+
+
+def test_changes_are_in_the_audit_log(api, owner):
+    document = upload(owner)
+    act(owner, "trash", document)
+    act(owner, "delete-permanently", document)
+    log = ok(owner.get("/api/v1/workspace/audit-logs"))["items"]
+    actions = [entry["action"] for entry in log if entry["target_id"] == document["id"]]
+    assert actions == ["Delete", "Archive", "Create"]

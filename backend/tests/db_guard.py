@@ -52,6 +52,7 @@ ALLOWED_TABLES = frozenset({  # the provisional draft, plus suite-owned helpers
     # DEC-33: development login, settings and audit trail
     "user_profiles", "user_preferences", "password_credentials", "user_sessions",
     "login_events", "email_changes", "audit_events",
+    "extraction_corrections",
     "alembic_version", "_b02_probe",
 })
 PROVISIONING_MARKER = "smartocr.test_disposable"      # database-level setting, value must be "yes"

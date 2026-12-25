@@ -24,6 +24,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -54,6 +55,13 @@ class OcrJob(TimestampMixin, Base):
     queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # DEC-33. A retry by the user is a new job; run_number counts them and
+    # previous_job_id points to the failed one. attempt_count above counts the
+    # worker's automatic attempts inside one job.
+    run_number: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    previous_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    #: The OCR options this job was started with (language, output format, ...).
+    options: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("id", "account_id", name="uq_ocr_jobs_id_account_id"),
@@ -70,6 +78,14 @@ class OcrJob(TimestampMixin, Base):
             ondelete="CASCADE",
             name="fk_ocr_jobs_document_id_account_id_documents",
         ),
+        ForeignKeyConstraint(
+            ["previous_job_id"],
+            ["ocr_jobs.id"],
+            ondelete="SET NULL",
+            name="fk_ocr_jobs_previous_job_id_ocr_jobs",
+        ),
+        CheckConstraint("run_number >= 1", name="run_number_positive"),
+        Index("ix_ocr_jobs_previous_job_id", "previous_job_id"),
         CheckConstraint(
             "status IN ('pending','queued','processing','completed','failed')",
             name="status",
@@ -194,4 +210,29 @@ class PageResult(CreatedAtMixin, Base):
         CheckConstraint("confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="confidence_range"),
         CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration_non_negative"),
         Index("ix_page_results_job_id_page_number", "job_id", "page_number"),
+    )
+
+
+class ExtractionCorrection(TimestampMixin, Base):
+    """What a person typed over one OCR result (DEC-33). ``page_results`` is never changed.
+
+    There is one row per job, so a correction always belongs to the exact result
+    it was made for: a new OCR run starts without corrections.
+    """
+
+    __tablename__ = "extraction_corrections"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    fields: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["job_id", "account_id"],
+            ["ocr_jobs.id", "ocr_jobs.account_id"],
+            ondelete="CASCADE",
+            name="fk_extraction_corrections_job_id_account_id_ocr_jobs",
+        ),
+        CheckConstraint("jsonb_typeof(fields) = 'object'", name="fields_is_object"),
     )

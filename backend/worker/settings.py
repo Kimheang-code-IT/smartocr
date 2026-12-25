@@ -26,6 +26,13 @@ class WorkerSettings(BaseSettings):
     #: How long a stopping worker waits for its current job.
     shutdown_grace_seconds: float = Field(default=120, ge=0)
 
+    # Cleaning of deleted files and old OCR runs (housekeeping.py, DEC-33).
+    cleanup_seconds: float = Field(default=60, gt=0)
+    cleanup_batch: int = Field(default=100, ge=1)
+    cleanup_max_attempts: int = Field(default=10, ge=1)
+    #: Waits for an upload whose COMMIT was still running when it gave up.
+    cleanup_min_age_seconds: float = Field(default=300, ge=0)
+
     @model_validator(mode="after")
     def _lease_survives_missed_heartbeats(self) -> WorkerSettings:
         if self.lease_seconds < 3 * self.heartbeat_seconds:

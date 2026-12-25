@@ -36,6 +36,7 @@ CORE_TABLES = {
     "login_events",
     "email_changes",
     "audit_events",
+    "extraction_corrections",
 }
 
 

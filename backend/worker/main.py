@@ -1,12 +1,14 @@
 """Start and stop the OCR worker process (V2.0 D03.06).
 
-``run_until_stopped`` is complete and tested. ``python -m worker.main`` cannot
-process anything yet: it needs the real OCR engine and page renderer (Kimheang)
-and the R2 storage adapter, so it says so and exits instead of pretending.
+``python -m worker.main`` cannot do real OCR yet: that needs the OCR engine and page
+renderer (Kimheang) and the R2 storage adapter, so it says so and exits instead of
+pretending. On a developer's computer, ``DEVELOPMENT_OCR_ENGINE=true`` runs it with
+the labelled placeholder of ``development.py`` (DEC-33).
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import socket
@@ -14,7 +16,15 @@ import sys
 import threading
 import uuid
 
+from app.core.config import Settings, get_settings
+from app.db.session import create_db_engine, create_session_factory
+from app.db.uow import unit_of_work_factory
+from app.modules.ocr.processing import AttemptPolicy
+from app.services import build_storage
+from worker.development import DevelopmentEngine, stored_pages
+from worker.housekeeping import start_housekeeping
 from worker.loop import Worker
+from worker.settings import WorkerSettings
 
 
 def make_worker_id() -> str:
@@ -45,13 +55,46 @@ def run_until_stopped(worker: Worker, stop: threading.Event, *, grace_seconds: f
     return 1 if thread.is_alive() else 0
 
 
-def main() -> int:
-    print(
-        "The OCR worker cannot start yet: there is no OCR engine adapter, page "
-        "renderer or R2 storage adapter. See worker/README.md.",
-        file=sys.stderr,
+def attempt_policy(settings: Settings) -> AttemptPolicy:
+    """The approved retry values (AD-17): 3 attempts, 10 s and 30 s apart, 50 pages."""
+    return AttemptPolicy(
+        max_attempts=settings.ocr_max_attempts,
+        backoff_base_seconds=10,
+        backoff_multiplier=3,
+        backoff_max_seconds=30,
+        max_pages=50,
+        max_raw_bytes_per_page=1024 * 1024,
+        normal_form="NFC",
+        normalization_policy_version="v1",
     )
-    return 2
+
+
+def main() -> int:
+    settings = get_settings()
+    if not settings.development_ocr_engine:
+        print(
+            "The OCR worker cannot start yet: there is no OCR engine adapter, page "
+            "renderer or R2 storage adapter. See worker/README.md.",
+            file=sys.stderr,
+        )
+        return 2
+    logging.basicConfig(level=settings.log_level.upper())
+    logging.getLogger(__name__).warning("The placeholder engine is on. It does NOT read documents.")
+    timing = WorkerSettings()
+    engine = create_db_engine(settings.database_url)
+    uow_factory = unit_of_work_factory(create_session_factory(engine))
+    storage = build_storage(settings)
+    worker = Worker(
+        worker_id=make_worker_id(), uow_factory=uow_factory, engine=DevelopmentEngine(),
+        pages_for=stored_pages(storage), policy=attempt_policy(settings), settings=timing,
+    )
+    stop = threading.Event()
+    stop_on_signals(stop)
+    start_housekeeping(stop, uow_factory, storage, timing)
+    try:
+        return run_until_stopped(worker, stop, grace_seconds=timing.shutdown_grace_seconds)
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

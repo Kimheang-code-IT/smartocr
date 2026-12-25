@@ -16,7 +16,7 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, me, platform, workspace
+from app.api import auth, documents, me, ocr, platform, workspace
 from app.api.errors import error_response, install_error_handlers, unexpected_error
 from app.core.config import Settings, get_settings
 from app.db.session import create_db_engine, create_session_factory
@@ -43,7 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.router.add_event_handler("shutdown", engine.dispose)
 
     install_error_handlers(app)
-    for module in (auth, me, workspace, platform):
+    for module in (auth, me, workspace, platform, documents, ocr):
         app.include_router(module.router, prefix="/api/v1")
 
     @app.middleware("http")

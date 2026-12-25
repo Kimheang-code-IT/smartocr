@@ -21,6 +21,7 @@ from app.modules.documents.models import (  # noqa: F401
     ObjectDeletion,
 )
 from app.modules.ocr.models import (  # noqa: F401
+    ExtractionCorrection,
     OcrJob,
     OcrJobAttempt,
     PageResult,
