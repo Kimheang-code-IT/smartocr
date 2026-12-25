@@ -44,6 +44,13 @@ Suites (all under `backend/`, tracked in issues #37 and #50–#52; owner: Ladych
 | `test_e02_result_reader.py` | E02: derived OCR status (A02 §9 mapping, unknown values refused) and page-text joining (unit) |
 | `test_e02_result_reader_db.py` | E02/E05: document OCR view: status from the latest job, page-ordered raw + normalized text with provenance, previous text kept during a re-run, only the completing attempt read, other account and trashed document hidden (**db**) |
 | `test_f05_report_repository_db.py` | F05: account snapshot counts ("as of now"): empty account, reconciliation against fixture rows (derived statuses sum to active documents, re-runs counted, trashed documents), completing-attempt pages only, no cross-account leakage (**db**) |
+| `test_api_auth_db.py` | HTTP: signup, login, sessions, reauthentication, email and password change, error format, Origin check (**db**) |
+| `test_api_members_db.py` | HTTP: members, roles, platform users and audit (**db**) |
+| `test_api_documents_db.py` | HTTP: folders, upload, lists, trash, OCR jobs, corrections, isolation, worker with the placeholder engine (**db**) |
+| `test_api_developer_db.py` | HTTP: API keys, scopes, monthly limit with parallel requests, usage (**db**) |
+| `test_api_reports_db.py` | HTTP: dashboard, reports, activity, assistant, privacy, platform numbers (**db**) |
+| `test_seed_demo_db.py` | The demo data script (**db**) |
+| `test_preferences.py`, `test_roles.py`, `test_storage_contract_local.py` | Settings validation, role rules, local file storage (unit) |
 | `test_c06_object_audit_db.py` | C06: dry-run object audit: healthy account, missing / size / type / checksum mismatch (trashed included), malformed key, keyset paging checks each document once, outage stops the audit and is never reported as missing, tenant scope, nothing written (**db**) |
 | `test_mvp_workflow_db.py` | **Synthetic end-to-end demonstration**: account → upload → checksum → job → simulated claim → worker step → page results → status/text → account counts → object audit; plus invalid/oversized/storage-down uploads, DB failure with failed compensation, retry exhaustion over three attempts, missing original, storage outage during processing, cross-account denial (**db**; in-memory storage, scripted engine, `simulate_claim`) |
 | `test_c05_document_service_db.py` | C05: document service: scoped list/get, rename with name/version/account checks, all-or-nothing trash and restore batches (missing id, other account, restore conflict roll back the batch), batch validation and per-item authorization before any write (**db**) |

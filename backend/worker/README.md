@@ -1,9 +1,10 @@
 # OCR Worker — separate process
 
-**Status (2026-12-23): the queue and the loop are implemented and tested with
-fakes. The worker cannot process real documents yet**: the OCR engine adapter,
-the page renderer and the R2 storage adapter do not exist. `python -m worker.main`
-says so and exits. Owner's code review and ADR-003 approval by the team and
+**Status (2026-12-25): the queue and the loop are implemented and tested. The
+worker cannot read real documents yet**: the OCR engine adapter, the page renderer
+and the R2 storage adapter do not exist. Without `DEVELOPMENT_OCR_ENGINE=true`
+(development only, `DEC-33`) `python -m worker.main` says so and exits; with it, the
+placeholder in `development.py` returns text marked "NOT REAL OCR". Owner's code review and ADR-003 approval by the team and
 supervisor are pending (`DEC-32`).
 
 The OCR worker runs as a separate entrypoint from the
@@ -31,6 +32,8 @@ and [docs/02-architecture/OCR_PIPELINE.md](../docs/02-architecture/OCR_PIPELINE.
 | `../app/modules/ocr/queue.py` | Claim, renew and recover jobs in PostgreSQL |
 | `loop.py` | Worker loop and heartbeat |
 | `main.py` | Signals, grace period and exit status |
+| `development.py` | Placeholder engine and page source for a developer's computer |
+| `housekeeping.py` | Every few minutes: promised file deletions and the OCR history settings |
 | `settings.py` | Timing values, changed with `OCR_WORKER_*` environment variables |
 
 Docker stops a container after 10 seconds by default. Set `stop_grace_period`

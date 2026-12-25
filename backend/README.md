@@ -1,14 +1,42 @@
-# SmartOCR Backend — Modular Monolith (foundation only, NOT a working API)
+# SmartOCR Backend: modular monolith (development version)
 
-**Status: Proposed.** This tree documents the planned module boundaries for the
-team. **No API route, repository, worker, storage adapter or export feed exists
-yet.** An unapproved provisional database draft exists (2026-12-07): settings,
-engine/session, 11 core ORM models across three modules, three reversible
-Alembic revisions and 25 tests. It is **not** an approved schema and must not be
-merged or applied to a shared database without review. See
-`docs/09-implementation/backend/B02-db-session-2026-12-07.md` and
-`docs/09-implementation/backend/B03-migration-plan-2026-12-07.md` §10. Do not
-describe any module as implemented until real, reviewed code lands in it.
+**Status (2026-12-25):** the HTTP API that the frontend needs runs on a
+developer's computer (`DEC-33`). It is AI-drafted, **not reviewed by the owner or
+by Kimheang**, and must not be deployed. Three parts are development stand-ins:
+
+| Part | Now | Replaced by |
+|---|---|---|
+| Sign-in | Email and password in our database | The OIDC login (`D4`, Kimheang) |
+| OCR | A placeholder that **does not read documents**; every text says so | The dots.ocr adapter and page renderer (Kimheang) |
+| File storage | A folder on this computer | The R2 adapter (`B-11`) |
+
+`APP_ENV=production` refuses to start with any of them. Details and the list of
+routes: `docs/09-implementation/backend/API-http-api-2026-12-25.md`.
+
+## Run it
+
+PostgreSQL 16 must be running, with an empty database. From `backend/`:
+
+```bash
+.venv/bin/pip install "uvicorn>=0.38,<1" "httpx>=0.28,<1"
+
+export DATABASE_URL=postgresql+psycopg2://USER:PASSWORD@localhost:5432/smartocr
+export APP_ENV=development DEVELOPMENT_LOGIN=true DEVELOPMENT_OCR_ENGINE=true
+export STORAGE_DIR="$HOME/smartocr-files" FRONTEND_ORIGINS=http://localhost:3000
+
+.venv/bin/alembic upgrade head
+SEED_PASSWORD=choose-one .venv/bin/python -m scripts.seed_demo   # demo accounts and files
+.venv/bin/uvicorn --factory app.main:create_app --port 8000      # terminal 1
+.venv/bin/python -m worker.main                                  # terminal 2, same variables
+```
+
+The seed creates `demo@smartocr.local` (workspace owner) and `admin@smartocr.local`
+(platform administrator) with the password you chose. Interactive route list:
+<http://localhost:8000/docs>.
+
+The frontend needs the changes in
+`docs/09-implementation/handoffs/2026-12-25-frontend-http-adapter.md`. Open it as
+`http://localhost:3000`, not `127.0.0.1`: the session cookie belongs to one name.
 
 One FastAPI application owns the HTTP API. Business logic is organized into
 modules inside the same process and the same PostgreSQL database. No
@@ -17,7 +45,7 @@ microservices.
 ```text
 backend/
 ├── app/
-│   ├── api/          # FastAPI routers, request/response wiring (Kimheang)
+│   ├── api/          # FastAPI routers, request/response wiring (Kimheang; drafts pending his review)
 │   ├── core/         # settings, security, logging, DB session setup (shared)
 │   ├── modules/      # business modules — see table below
 │   └── shared/       # cross-module contracts, utils, base classes

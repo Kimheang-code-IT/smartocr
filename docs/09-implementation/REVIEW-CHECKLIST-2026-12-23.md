@@ -75,6 +75,18 @@ Read `app/modules/documents/object_cleanup.py`, then the end of `upload_service.
 38. Two clean-up runs see the same row. Which condition lets only one of them continue?
 39. When could a file in this list still belong to a document, and what happens then?
 
+## G. HTTP API (added 2026-12-25, `DEC-33`)
+
+Read in this order: `app/main.py`, `app/api/deps.py`, `app/modules/auth/service.py`, `app/api/documents.py`, `documents/item_service.py`, `ocr/job_service.py`, `developer_api/key_service.py`.
+40. Follow one upload from `POST /documents` to the finished OCR text. Which steps are separate transactions?
+41. Why is the session token stored as a hash, and why is the cookie `HttpOnly`?
+42. What does the `Origin` check stop that the cookie alone does not?
+43. Why is a document of another workspace answered with 404 and not 403?
+44. A person is suspended. Which three things stop working at once, and where is that written?
+45. Six programs use one API key when three requests are left. What makes exactly three succeed?
+46. Where does the original OCR text stay when a person corrects it?
+47. Which three parts are stand-ins, and what stops them from running in production?
+
 ## Review log
 
 | Date | File | Result (reviewed / corrected / open question) | Notes |

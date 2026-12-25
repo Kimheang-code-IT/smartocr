@@ -6,7 +6,7 @@
 #
 # This file declares dependencies and test configuration only. It does not
 # package the application for distribution: the backend is run in place
-# (`uvicorn app.main:app`) and migrated with Alembic.
+# (`uvicorn --factory app.main:create_app`) and migrated with Alembic.
 
 [project]
 name = "smartocr-backend"
@@ -25,6 +25,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=9.0,<10",
+    # Proposed with DEC-33, Kimheang's agreement pending (B-06).
+    "httpx>=0.28,<1",  # FastAPI's test client
+    "uvicorn>=0.38,<1",  # local HTTP server
 ]
 
 [tool.pytest.ini_options]
