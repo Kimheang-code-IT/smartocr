@@ -19,7 +19,7 @@ from app.modules.audit.recorder import record_workspace_audit
 from app.modules.auth.context import SignedIn
 from app.modules.documents.models import Document
 from app.modules.documents.repository import SqlDocumentRepository
-from app.modules.ocr.models import OcrJob
+from app.modules.ocr.models import OcrJob, PageResult
 from app.modules.ocr.options import resolve_options
 from app.modules.ocr.repository import NewOcrJob, OcrJobRecord, SqlOcrJobRepository, _record
 from app.modules.ocr.result_reader import derive_status_from
@@ -73,6 +73,31 @@ class OcrJobService:
         scope = self._allow(who, READ_ACTION)
         with self._uow_factory() as uow:
             return _one(uow.session, scope, job_id)
+
+    def find_by_request_key(self, who: SignedIn, request_key: str) -> JobView | None:
+        """The job that an earlier request with this key started."""
+        scope = self._allow(who, READ_ACTION)
+        with self._uow_factory() as uow:
+            job_id = uow.session.scalar(
+                select(OcrJob.id).where(
+                    OcrJob.account_id == scope.account_id, OcrJob.idempotency_key == request_key
+                )
+            )
+            return _one(uow.session, scope, job_id) if job_id is not None else None
+
+    def pages(self, who: SignedIn, job_id: uuid.UUID) -> list[tuple[int, str]]:
+        """The text of a completed job, page by page."""
+        scope = self._allow(who, READ_ACTION)
+        with self._uow_factory() as uow:
+            job = _one(uow.session, scope, job_id).job
+            if job.status != "completed":
+                raise Conflict("This job has no result.", details={"reason": "no_result"})
+            rows = uow.session.execute(
+                select(PageResult.page_number, func.coalesce(PageResult.normalized_text, PageResult.raw_text))
+                .where(PageResult.job_id == job.id, PageResult.attempt_number == job.attempt_count)
+                .order_by(PageResult.page_number)
+            )
+            return [tuple(row) for row in rows]
 
     def list(self, who: SignedIn, page: PageRequest, *, document_id: uuid.UUID | None = None) -> Page[JobView]:
         """Newest first."""

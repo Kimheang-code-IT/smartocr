@@ -21,6 +21,7 @@ from app.db.uow import UnitOfWork
 from app.modules.audit.models import AuditEvent
 from app.modules.audit.recorder import change, list_audit, record_audit
 from app.modules.auth.context import SignedIn
+from app.modules.developer_api.key_service import revoke_keys_of
 from app.modules.users import validation as v
 from app.modules.users.models import Membership, Role, RolePermission, User
 from app.modules.users.roles import WORKSPACE_ROLES, Person, member_change_denial
@@ -129,6 +130,7 @@ class MemberService:
             session = uow.session
             target = self._check(session, who, user_id, "remove")
             session.delete(session.get_one(Membership, (user_id, account_id)))
+            revoke_keys_of(session, user_id, account_id)
             self._audit(
                 session, who, target.user, "Delete",
                 f"Removed user {target.user.display_name} ({target.user.email})", severity="critical",

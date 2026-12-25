@@ -2,36 +2,21 @@
 
 from __future__ import annotations
 
-import struct
 import uuid
 
 import pytest
 
-from app.db.session import create_session_factory
-from app.db.uow import unit_of_work_factory
 from app.services import build_storage
 from tests.api_client import Api, me, ok, refused
-from worker.development import LABEL, DevelopmentEngine, stored_pages
+from tests.ocr_helpers import BROKEN_PNG, DOCS, JOBS, PDF, PNG, run_worker, start, uow, upload
+from worker.development import LABEL
 from worker.housekeeping import clean_once
-from worker.loop import Worker
-from worker.main import attempt_policy
 from worker.settings import WorkerSettings
-
-DOCS = "/api/v1/documents"
-JOBS = "/api/v1/ocr/jobs"
-PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 640, 480) + b"\x08\x02\x00\x00\x00"
-PDF = b"%PDF-1.4\n1 0 obj <</Type /Pages /Count 2>>\n2 0 obj <</Type /Page>>\n3 0 obj <</Type/Page>>\n%%EOF"
-BROKEN_PNG = b"\x89PNG\r\n\x1a\nbroken"
 
 
 @pytest.fixture()
 def owner(api: Api):
     return api.signup("owner@example.test", name="Olive Owner")
-
-
-def upload(client, name="scan.png", data=PNG, parent=None, status=201):
-    params = {"name": name} | ({"parent_id": parent} if parent else {})
-    return ok(client.post(DOCS, params=params, content=data), status)
 
 
 def folder(client, name, parent=None):
@@ -42,30 +27,10 @@ def names(client, **params):
     return [item["name"] for item in ok(client.get(DOCS, params=params))["items"]]
 
 
-def start(client, document, **options):
-    return ok(client.post(JOBS, json={"document_id": document["id"], "options": options}), 202)
-
-
 def act(client, action, *items, status=204, **extra):
     response = client.post(f"{DOCS}/{action}", json={"ids": [item["id"] for item in items], **extra})
     assert response.status_code == status, response.text
     return response
-
-
-def uow(api: Api):
-    return unit_of_work_factory(create_session_factory(api.engine))
-
-
-def run_worker(api: Api) -> int:
-    settings = api.app.state.settings
-    worker = Worker(
-        worker_id="test-worker", uow_factory=uow(api), engine=DevelopmentEngine(),
-        pages_for=stored_pages(build_storage(settings)), policy=attempt_policy(settings), settings=WorkerSettings(),
-    )
-    done = 0
-    while worker.run_once():
-        done += 1
-    return done
 
 
 # -- upload and content -----------------------------------------------------------
@@ -278,17 +243,27 @@ def test_ocr_needs_an_active_document(api, owner):
     refused(owner.post(JOBS, json={"document_id": str(uuid.uuid4())}), 404, "not_found")
 
 
-def test_history_setting_removes_replaced_runs_only(api, owner):
+def test_history_settings_remove_old_runs(api, owner):
     kept, cleaned = api.signup("kept@example.test"), owner
     for client in (kept, cleaned):
         document = upload(client)
         for _ in range(2):
             start(client, document)
             run_worker(api)
+    clean = lambda: clean_once(uow(api), build_storage(api.app.state.settings), WorkerSettings())  # noqa: E731
     ok(cleaned.patch("/api/v1/me/preferences", json={"documents": {"saveHistory": False}}))
-    clean_once(uow(api), build_storage(api.app.state.settings), WorkerSettings())
+    clean()
     assert ok(kept.get(JOBS))["total"] == 2 and ok(cleaned.get(JOBS))["total"] == 1
     assert ok(cleaned.get(f"{DOCS}/{document['id']}"))["extracted_text"]
+
+    # "Keep OCR history: 30 days" removes older runs, also the last one.
+    ok(cleaned.patch("/api/v1/me/preferences", json={"privacy": {"ocrHistoryDays": 30}}))
+    clean()
+    assert ok(cleaned.get(JOBS))["total"] == 1
+    api.sql("UPDATE ocr_jobs SET finished_at = now() - interval '31 days'")
+    clean()
+    assert ok(kept.get(JOBS))["total"] == 2 and ok(cleaned.get(JOBS))["total"] == 0
+    assert ok(cleaned.get(f"{DOCS}/{document['id']}"))["ocr_status"] == "not_processed"
 
 
 # -- who may do what -----------------------------------------------------------------

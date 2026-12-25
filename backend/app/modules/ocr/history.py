@@ -1,58 +1,73 @@
-"""Removes old OCR runs for people who asked for that in their settings (DEC-33).
+"""Removes old OCR runs, because people asked for it in their settings (DEC-33).
 
-Two settings of the document's owner are used: ``ocrHistoryDays`` (0 = keep) and
-``saveHistory`` (off = keep only the newest run). Only a finished run that a newer
-completed run has replaced can go, so a document never loses its current text,
-its status or its corrections.
+The settings of the document's owner decide:
 
-``trashDays`` is not used: deleting documents automatically is not decided yet
-(open decision OD-08, "manual empty only"), so the trash is emptied by hand.
+* ``ocrHistoryDays`` (0 = keep): finished runs older than this go, as the settings
+  page says. A document whose last result goes is "not processed" again.
+* ``saveHistory`` off: only runs that a newer completed run has replaced go, so the
+  document keeps its text.
+
+``trashDays`` is **not** applied. Deleting documents automatically is not decided
+(open decision OD-08, recommended "manual empty only"), so nothing empties the trash.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
-#: With ``:owner`` it clears that person's documents, without it it applies the settings.
-_DELETE = text(
+_BY_SETTINGS = text(
+    """
+    DELETE FROM ocr_jobs old
+    USING documents d, user_preferences p
+    WHERE d.id = old.document_id AND p.user_id = d.owner_user_id
+      AND old.status IN ('completed', 'failed')
+      AND (
+          ((p.data -> 'privacy' ->> 'ocrHistoryDays')::int > 0
+           AND old.finished_at < now() - make_interval(days => (p.data -> 'privacy' ->> 'ocrHistoryDays')::int))
+          OR (p.data -> 'documents' ->> 'saveHistory' = 'false' AND EXISTS (
+              SELECT 1 FROM ocr_jobs newer
+              WHERE newer.document_id = old.document_id AND newer.status = 'completed'
+                AND (newer.created_at, newer.id) > (old.created_at, old.id)))
+      )
+    RETURNING old.document_id
+    """
+)
+
+_OF_PERSON = text(
     """
     DELETE FROM ocr_jobs old
     USING documents d
-    LEFT JOIN user_preferences p ON p.user_id = d.owner_user_id
-    WHERE d.id = old.document_id
+    WHERE d.id = old.document_id AND d.owner_user_id = :owner AND d.account_id = :account
       AND old.status IN ('completed', 'failed')
-      AND EXISTS (
-          SELECT 1 FROM ocr_jobs newer
-          WHERE newer.document_id = old.document_id AND newer.status = 'completed'
-            AND (newer.created_at, newer.id) > (old.created_at, old.id)
-      )
-      AND (
-          (CAST(:owner AS uuid) IS NOT NULL AND d.owner_user_id = :owner AND d.account_id = :account)
-          OR (CAST(:owner AS uuid) IS NULL AND (
-              p.data -> 'documents' ->> 'saveHistory' = 'false'
-              OR (
-                  (p.data -> 'privacy' ->> 'ocrHistoryDays')::int > 0
-                  AND old.finished_at
-                      < now() - make_interval(days => (p.data -> 'privacy' ->> 'ocrHistoryDays')::int)
-              )
-          ))
-      )
+    RETURNING old.document_id
+    """
+)
+
+#: Without a result there is nothing left to review.
+_RESET_REVIEW = text(
+    """
+    UPDATE documents d SET review_state = 'not_required', version = version + 1, updated_at = now()
+    WHERE d.id = ANY(:ids) AND d.review_state <> 'not_required'
+      AND NOT EXISTS (SELECT 1 FROM ocr_jobs j WHERE j.document_id = d.id AND j.status = 'completed')
     """
 )
 
 
 def remove_expired_runs(session: Session) -> int:
     """For the worker: apply everybody's settings. Returns the number of removed runs."""
-    return _run(session, owner=None, account=None)
+    return _remove(session, _BY_SETTINGS)
 
 
-def clear_own_history(session: Session, *, owner: Any, account: Any) -> int:
-    """For "Clear OCR history": every replaced run of the user's own documents."""
-    return _run(session, owner=owner, account=account)
+def clear_own_history(session: Session, *, owner: uuid.UUID, account: uuid.UUID) -> int:
+    """For "Clear my OCR history": every finished run of the person's own documents."""
+    return _remove(session, _OF_PERSON, owner=owner, account=account)
 
 
-def _run(session: Session, **values: Any) -> int:
-    return session.execute(_DELETE, values).rowcount
+def _remove(session: Session, statement: TextClause, **values: uuid.UUID) -> int:
+    documents = session.scalars(statement, values).all()
+    if documents:
+        session.execute(_RESET_REVIEW, {"ids": list(set(documents))})
+    return len(documents)

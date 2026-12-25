@@ -170,6 +170,21 @@ def revoke_other_sessions(who: Who, services: ServicesDep, reauth: Reauth = None
     return {"revoked": services.account.revoke_other_sessions(who, reauth)}
 
 
+@router.get("/export")
+def export_data(who: Who, services: ServicesDep) -> dict:
+    return services.privacy.export(who)
+
+
+@router.delete("/ocr-history")
+def clear_ocr_history(who: Who, services: ServicesDep, reauth: Reauth = None) -> dict:
+    return {"removed": services.privacy.clear_history(who, reauth)}
+
+
+@router.delete("/documents")
+def delete_own_documents(who: Who, services: ServicesDep, reauth: Reauth = None) -> dict:
+    return {"removed": services.privacy.delete_documents(who, reauth)}
+
+
 @router.delete("", status_code=204)
 def delete_account(
     body: DeleteAccountBody, who: Who, response: Response, services: ServicesDep, reauth: Reauth = None

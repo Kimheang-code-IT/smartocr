@@ -37,6 +37,10 @@ CORE_TABLES = {
     "email_changes",
     "audit_events",
     "extraction_corrections",
+    "api_keys",
+    "usage_events",
+    "assistant_threads",
+    "assistant_messages",
 }
 
 

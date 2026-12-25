@@ -14,10 +14,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import Field
 
-from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body
+from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body, read_file
 from app.modules.documents.folder_repository import FolderRecord
 from app.modules.documents.item_queries import Item, ItemFilters, ItemType, SortBy
-from app.shared.errors import PayloadTooLarge
 from app.shared.pagination import PageRequest
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -156,19 +155,9 @@ async def upload_document(
     parent_id: uuid.UUID | None = None,
 ) -> dict:
     """The request body is the file itself. Its real type is detected from its bytes."""
-    data = await _read_body(request, request.app.state.settings.upload_max_bytes)
+    data = await read_file(request)
     item = await run_in_threadpool(services.items.upload, who, io.BytesIO(data), name=name, parent_id=parent_id)
     return item_body(item)
-
-
-async def _read_body(request: Request, limit: int) -> bytes:
-    """Stop reading as soon as the file is too large, whatever Content-Length says."""
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > limit:
-            raise PayloadTooLarge(f"The file is larger than {limit // (1024 * 1024)} MB.")
-    return bytes(data)
 
 
 @router.post("/move", status_code=204)

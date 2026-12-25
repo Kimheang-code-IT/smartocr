@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import date
 from typing import Annotated
 
 from fastapi import Cookie, Depends, Header, Query, Request
@@ -10,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from app.modules.auth.context import RequestInfo, SignedIn, device_label
 from app.services import Services
 from app.shared.context import ActorContext
+from app.shared.errors import PayloadTooLarge
 from app.shared.pagination import PageRequest
 
 SESSION_COOKIE = "smartocr_session"
@@ -49,6 +52,27 @@ def get_signed_in(
 Who = Annotated[SignedIn, Depends(get_signed_in)]
 
 
+def signed_in_or_key(scope: str) -> Callable[..., SignedIn]:
+    """For routes that programs may call too, with an ``X-API-Key`` that has ``scope``."""
+
+    def resolve(
+        request: Request,
+        services: ServicesDep,
+        info: RequestInfoDep,
+        token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+        api_key: Annotated[str | None, Header(alias="X-API-Key", max_length=200)] = None,
+    ) -> SignedIn:
+        if api_key is None:
+            return services.auth.authenticate(token, info)
+        call = services.keys.accept_call(
+            api_key, scope, info, method=request.method, endpoint=request.scope["route"].path
+        )
+        request.state.api_call = call  # the middleware adds the status and the duration
+        return call.who
+
+    return resolve
+
+
 def get_actor(who: Who) -> ActorContext:
     return who.actor()
 
@@ -68,6 +92,10 @@ def get_page(
 
 Paging = Annotated[PageRequest, Depends(get_page)]
 
+#: ``?from=2026-12-01&to=2026-12-31``, both days included.
+FromDay = Annotated[date | None, Query(alias="from")]
+ToDay = Annotated[date | None, Query(alias="to")]
+
 
 def page_body(page, to_item) -> dict:
     return {
@@ -76,3 +104,15 @@ def page_body(page, to_item) -> dict:
         "page_size": page.page_size,
         "total": page.total,
     }
+
+
+async def read_file(request: Request) -> bytes:
+    """The request body as a file. Stops as soon as it is too large, whatever
+    Content-Length says."""
+    limit = request.app.state.settings.upload_max_bytes
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise PayloadTooLarge(f"The file is larger than {limit // (1024 * 1024)} MB.")
+    return bytes(data)

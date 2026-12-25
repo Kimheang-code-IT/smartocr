@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from app.api.auth import Short
 from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body
+from app.api.ocr import error_message
 from app.api.workspace import audit_body
 from app.modules.users.platform_service import PlatformUserView
 
@@ -87,3 +88,78 @@ def list_audit_logs(
         services.platform_users.audit_log(who, page, scope=scope, account_id=workspace_id, action=action),
         audit_body,
     )
+
+
+def _days(rows: list[dict]) -> list[dict]:
+    return [{name: row[name] for name in ("date", "completed", "failed", "pages")} for row in rows]
+
+
+@router.get("/overview")
+def overview(who: Who, services: ServicesDep) -> dict:
+    data = services.platform_stats.overview(who)
+    totals, jobs = data["totals"], data["jobs"]
+    return {
+        "users": {
+            "total": totals["users"],
+            "active": totals["active_users"],
+            "suspended": totals["users"] - totals["active_users"],
+            "admins": totals["admins"],
+        },
+        "workspaces": totals["workspaces"],
+        "documents": totals["documents"],
+        "storage_bytes": totals["storage_bytes"],
+        "ocr": {
+            "total": jobs["total"],
+            "completed": jobs["completed"],
+            "failed": jobs["failed"],
+            "in_flight": jobs["queued"] + jobs["processing"],
+            "pages": jobs["pages"],
+        },
+        "api_requests": totals["api_requests"],
+        "jobs_by_day": _days(data["days"]),
+    }
+
+
+@router.get("/workspaces")
+def list_workspaces(who: Who, page: Paging, services: ServicesDep) -> dict:
+    # There are no plans and no workspace suspension yet, so every workspace is active.
+    return page_body(
+        services.platform_stats.workspaces(who, page), lambda row: {**row, "plan": None, "status": "active"}
+    )
+
+
+@router.get("/usage")
+def usage(who: Who, services: ServicesDep, days: Annotated[int, Query(ge=1, le=90)] = 30) -> dict:
+    data = services.platform_stats.usage(who, days)
+    by_day = _days(data["days"])
+    return {
+        "by_day": by_day,
+        "by_user": data["users"],
+        "totals": {
+            "ocr_jobs": sum(day["completed"] + day["failed"] for day in by_day),
+            "pages": sum(day["pages"] for day in by_day),
+            "api_requests": data["totals"]["api_requests"],
+            "storage_bytes": data["totals"]["storage_bytes"],
+        },
+    }
+
+
+@router.get("/system/health")
+def system_health(who: Who, services: ServicesDep) -> dict:
+    data = services.platform_stats.health(who)
+    jobs = data["jobs"]
+    return {
+        "jobs": {name: jobs[name] for name in ("queued", "processing", "failed", "completed")},
+        "recent_failures": [
+            {
+                "job_id": row["job_id"],
+                # Not the file name: administrators do not see document contents.
+                "document": f"Document {str(row['document_id'])[:8]}",
+                "at": row["at"],
+                "error": error_message(row["error_code"]),
+            }
+            for row in data["failures"]
+        ],
+        "api_requests": data["totals"]["api_requests"],
+        "api_errors": data["totals"]["api_errors"],
+    }

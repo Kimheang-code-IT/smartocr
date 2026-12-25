@@ -33,3 +33,5 @@ from app.modules.auth.models import (  # noqa: F401
     UserSession,
 )
 from app.modules.audit.models import AuditEvent  # noqa: F401
+from app.modules.developer_api.models import ApiKey, UsageEvent  # noqa: F401
+from app.modules.ai_assistant.models import AssistantMessage, AssistantThread  # noqa: F401

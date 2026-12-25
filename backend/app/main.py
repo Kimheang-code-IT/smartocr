@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, documents, me, ocr, platform, workspace
+from app.api import assistant, auth, developer, documents, me, ocr, platform, reports, workspace
 from app.api.errors import error_response, install_error_handlers, unexpected_error
 from app.core.config import Settings, get_settings
 from app.db.session import create_db_engine, create_session_factory
@@ -43,11 +45,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.router.add_event_handler("shutdown", engine.dispose)
 
     install_error_handlers(app)
-    for module in (auth, me, workspace, platform, documents, ocr):
+    for module in (auth, me, workspace, platform, documents, ocr, developer, reports, assistant):
         app.include_router(module.router, prefix="/api/v1")
 
     @app.middleware("http")
     async def request_guard(request: Request, call_next):
+        started = time.monotonic()
         given = request.headers.get("x-request-id", "")
         request.state.request_id = given if _REQUEST_ID.fullmatch(given) else str(uuid.uuid4())
         origin = request.headers.get("origin")
@@ -59,6 +62,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 response = await call_next(request)
             except Exception as error:  # noqa: BLE001 - the last place that can answer in our format
                 response = unexpected_error(request, error)
+            call = getattr(request.state, "api_call", None)
+            if call is not None:
+                await run_in_threadpool(
+                    app.state.services.keys.finish_call, call.event_id,
+                    status=response.status_code, latency_ms=round((time.monotonic() - started) * 1000),
+                )
         response.headers["x-request-id"] = request.state.request_id
         response.headers.setdefault("cache-control", "no-store")
         response.headers["x-content-type-options"] = "nosniff"

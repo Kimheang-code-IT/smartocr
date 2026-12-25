@@ -1,4 +1,4 @@
-"""Which workspace role may do which document or OCR action (DEC-33, for Kimheang's review).
+"""Which workspace role may do what (DEC-33, for Kimheang's review).
 
 It fills the ``Authorizer`` port with the frontend's role matrix, which lives in
 ``roles.py``. An action without an entry below is refused.
@@ -26,6 +26,9 @@ _NEEDED: dict[str, tuple[str, str]] = {
     "documents.createFolder": ("Folder", "create"),
     "ocr.read": ("OCR Job", "view"),
     "ocr.start": ("OCR Job", "create"),
+    "reports.view": ("Document", "view"),
+    "keys.view": ("API Key", "view"),
+    "keys.manage": ("API Key", "create"),
 }
 
 

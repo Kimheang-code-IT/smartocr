@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import io
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi.concurrency import run_in_threadpool
 
-from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body
+from app.api.deps import ApiModel, Paging, ServicesDep, Who, page_body, read_file, signed_in_or_key
+from app.modules.auth.context import SignedIn
 from app.modules.ocr.job_service import JobView
 
 router = APIRouter(prefix="/ocr", tags=["ocr"])
+JobReader = Annotated[SignedIn, Depends(signed_in_or_key("jobs:read"))]
 
 #: Safe explanations for the fixed error codes of ``ocr/processing.py`` and the queue.
 _MESSAGES = {
@@ -55,6 +59,10 @@ _OPTION_NAMES = {
 }
 
 
+def error_message(code: str | None) -> str:
+    return _MESSAGES.get(code or "", "OCR failed. Try again.")
+
+
 def job_body(view: JobView) -> dict:
     job = view.job
     duration = (
@@ -77,9 +85,7 @@ def job_body(view: JobView) -> dict:
         "duration_ms": duration,
         # While a job waits for its next automatic attempt, the last error is not final.
         "error_code": job.last_error_code if job.status == "failed" else None,
-        "error_message": (
-            _MESSAGES.get(job.last_error_code or "", "OCR failed. Try again.") if job.status == "failed" else None
-        ),
+        "error_message": error_message(job.last_error_code) if job.status == "failed" else None,
         "options": (
             {name: job.options.get(stored) for name, stored in _OPTION_NAMES.items()} if job.options else None
         ),
@@ -104,8 +110,46 @@ def start_job(
 
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: uuid.UUID, who: Who, services: ServicesDep) -> dict:
+def get_job(job_id: uuid.UUID, who: JobReader, services: ServicesDep) -> dict:
     return job_body(services.jobs.get(who, job_id))
+
+
+@router.get("/jobs/{job_id}/result")
+def get_result(job_id: uuid.UUID, who: JobReader, services: ServicesDep) -> dict:
+    pages = services.jobs.pages(who, job_id)
+    return {"job_id": job_id, "status": "completed", "pages": [{"page": n, "text": text} for n, text in pages]}
+
+
+@router.post("/extract", status_code=202)
+async def extract(
+    request: Request,
+    who: Annotated[SignedIn, Depends(signed_in_or_key("ocr:extract"))],
+    services: ServicesDep,
+    idempotency_key: Annotated[str, Header(min_length=8, max_length=100)],
+    name: Annotated[str, Query(max_length=1000)] = "document",
+) -> dict:
+    """For programs: upload one file (the request body) and start OCR in one call.
+
+    Sending the same ``Idempotency-Key`` again returns the first job.
+    """
+    data = await read_file(request)
+
+    def run() -> JobView:
+        # Separate from the keys that people's browsers send for the same workspace.
+        key = f"extract:{idempotency_key}"
+        earlier = services.jobs.find_by_request_key(who, key)
+        if earlier is not None:
+            return earlier
+        document = services.items.upload_with_key(who, io.BytesIO(data), name=name)
+        return services.jobs.start(who, document.id, {}, request_key=key)
+
+    view = await run_in_threadpool(run)
+    return {
+        "job_id": view.job.id,
+        "document_id": view.job.document_id,
+        "status": view.job.status,
+        "submitted_at": view.job.created_at,
+    }
 
 
 @router.post("/jobs/{job_id}/retry", status_code=202)

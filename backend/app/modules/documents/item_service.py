@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, BinaryIO
 
 from sqlalchemy import delete, func, select, update
@@ -126,6 +126,13 @@ class ItemService:
     def upload(self, who: SignedIn, stream: BinaryIO, *, name: str, parent_id: uuid.UUID | None) -> Item:
         return self._store(who, stream, _clean_name(name), parent_id, "{name} uploaded")
 
+    def upload_with_key(self, who: SignedIn, stream: BinaryIO, *, name: str) -> Item:
+        """A program cannot answer "this name is taken", so it gets "scan (2).pdf"."""
+        scope = self._allow(who, "documents.upload")
+        with self._uow_factory() as uow:
+            free = _free_name(uow.session, scope, _clean_name(name), None, first="", next_one=" ({number})")
+        return self._store(who, stream, free, None, "{name} uploaded with an API key", source="api")
+
     def copy(self, who: SignedIn, item_id: uuid.UUID, *, parent_id: uuid.UUID | None) -> Item:
         """A copy has its own stored file and starts without OCR results."""
         scope = self._allow(who, "documents.copy")
@@ -138,13 +145,17 @@ class ItemService:
                 )
             if source.trashed_at is not None:
                 raise _trashed()
-            name = _free_copy_name(uow.session, scope, source.name, parent_id)
+            # "scan.pdf" becomes "scan (copy).pdf", then "scan (copy 2).pdf" and so on.
+            name = _free_name(
+                uow.session, scope, source.name, parent_id, first=" (copy)", next_one=" (copy {number})"
+            )
         _, stream = self.open_content(who, item_id)
         with stream:
             return self._store(who, stream, name, parent_id, f'Copy of "{source.name}" created')
 
     def _store(
-        self, who: SignedIn, stream: BinaryIO, name: str, parent_id: uuid.UUID | None, details: str
+        self, who: SignedIn, stream: BinaryIO, name: str, parent_id: uuid.UUID | None, details: str,
+        *, source: str = "upload",
     ) -> Item:
         audit = self._audit
 
@@ -152,7 +163,7 @@ class ItemService:
             """Writes the audit entry in the transaction that adds the document."""
 
             def add(self, scope: Scope, data: NewDocument) -> DocumentRecord:
-                document = super().add(scope, data)
+                document = super().add(scope, replace(data, source=source))
                 text = details.replace("{name}", document.name)
                 audit(self._session, who, document, "Create", text, "document_uploaded")
                 return document
@@ -440,8 +451,10 @@ def _refuse_filled_folders(session: Session, scope: Scope, folders: Sequence[Fol
         )
 
 
-def _free_copy_name(session: Session, scope: Scope, name: str, folder_id: uuid.UUID | None) -> str:
-    """"scan.pdf" becomes "scan (copy).pdf", then "scan (copy 2).pdf" and so on."""
+def _free_name(
+    session: Session, scope: Scope, name: str, folder_id: uuid.UUID | None, *, first: str, next_one: str
+) -> str:
+    """Put ``first`` or ``next_one`` before the extension until the name is not used."""
     in_folder = Document.folder_id.is_(None) if folder_id is None else Document.folder_id == folder_id
     used = set(
         session.scalars(
@@ -453,7 +466,7 @@ def _free_copy_name(session: Session, scope: Scope, name: str, folder_id: uuid.U
     stem, extension = re.fullmatch(r"(.+?)(\.[^.]+)?", name, re.DOTALL).groups()
     number = 1
     while True:
-        mark = " (copy)" if number == 1 else f" (copy {number})"
+        mark = first if number == 1 else next_one.format(number=number)
         candidate = f"{stem[: MAX_NAME - 40]}{mark}{extension or ''}"
         if candidate.lower() not in used:
             return candidate

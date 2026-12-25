@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     upload_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
     batch_max_items: int = Field(default=100, ge=1)
     ocr_max_attempts: int = Field(default=3, ge=1)
+    # The number the frontend shows; plans with other limits do not exist yet.
+    api_monthly_requests: int = Field(default=500, ge=1)
 
     @property
     def origins(self) -> list[str]:

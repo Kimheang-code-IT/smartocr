@@ -14,17 +14,19 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.uow import UnitOfWork
+from app.modules.ai_assistant.models import AssistantThread
 from app.modules.audit.recorder import change, record_audit
 from app.modules.auth.context import SignedIn
 from app.modules.auth.models import EmailChange, LoginEvent, PasswordCredential, UserSession
 from app.modules.auth.passwords import hash_password, token_hash, verify_password
 from app.modules.auth.service import require_reauth, revoke_sessions, seconds_from_now
+from app.modules.developer_api.key_service import revoke_keys_of
 from app.modules.documents.models import Folder
 from app.modules.users import validation as v
 from app.modules.users.member_service import lock_active_owners
@@ -278,7 +280,9 @@ class AccountSettingsService:
                 row = session.get(table, who.user_id)
                 if row is not None:
                     session.delete(row)
+            session.execute(delete(AssistantThread).where(AssistantThread.user_id == who.user_id))
             revoke_sessions(session, UserSession.user_id == who.user_id)
+            revoke_keys_of(session, who.user_id)
             session.execute(
                 update(Membership)
                 .where(Membership.user_id == who.user_id)

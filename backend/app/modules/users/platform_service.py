@@ -21,6 +21,7 @@ from app.modules.audit.recorder import change, list_audit, record_audit
 from app.modules.auth.context import SignedIn
 from app.modules.auth.models import UserSession
 from app.modules.auth.service import revoke_sessions
+from app.modules.developer_api.key_service import revoke_keys_of
 from app.modules.users import validation as v
 from app.modules.users.models import PLATFORM_ROLES, Account, Membership, Role, User
 from app.modules.users.roles import Person, platform_change_denial
@@ -109,6 +110,7 @@ class PlatformUserService:
             target.disabled = suspended
             if suspended:
                 revoke_sessions(session, UserSession.user_id == user_id)
+                revoke_keys_of(session, user_id)
             before, after = ("Active", "Suspended") if suspended else ("Suspended", "Active")
             self._audit(
                 session, who, target, "Disable" if suspended else "Enable",
