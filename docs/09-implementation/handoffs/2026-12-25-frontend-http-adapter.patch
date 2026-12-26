@@ -1,0 +1,1741 @@
+diff --git a/frontend/app/(app)/ocr/page.tsx b/frontend/app/(app)/ocr/page.tsx
+index 5c2d759..4938e4b 100644
+--- a/frontend/app/(app)/ocr/page.tsx
++++ b/frontend/app/(app)/ocr/page.tsx
+@@ -1,5 +1,14 @@
+-import { OcrPage } from "@/features/ocr/ocr-page";
++import { OcrRouteView } from "@/features/ocr/ocr-route-view"
+ 
+-export default function OcrRoute() {
+-  return <OcrPage />;
++export default async function OcrRoute({
++  searchParams,
++}: {
++  searchParams: Promise<{ documentId?: string | string[] }>
++}) {
++  const { documentId } = await searchParams
++  return (
++    <OcrRouteView
++      documentId={typeof documentId === "string" ? documentId : undefined}
++    />
++  )
+ }
+diff --git a/frontend/components/admin/admin-shell.tsx b/frontend/components/admin/admin-shell.tsx
+index e63fd76..dbef4a3 100644
+--- a/frontend/components/admin/admin-shell.tsx
++++ b/frontend/components/admin/admin-shell.tsx
+@@ -31,6 +31,7 @@ import { HeaderUserMenu } from "@/components/layout/site-header"
+ import { NotificationsDrawer } from "@/components/layout/notifications-drawer"
+ import { ADMIN_NAV, adminPageTitle, isAdminItemActive } from "@/lib/admin-navigation"
+ import { ROUTES } from "@/lib/config/env"
++import { apiMode } from "@/lib/api/api-client"
+ import { platformRoleLabel } from "@/lib/permissions"
+ import { useSession } from "@/lib/session"
+ 
+@@ -162,9 +163,11 @@ export function AdminHeader() {
+         </BreadcrumbList>
+       </Breadcrumb>
+       <div className="ml-auto flex items-center gap-2">
+-        <span className="hidden rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-700 sm:inline dark:text-amber-400">
+-          Demo data · no backend
+-        </span>
++        {apiMode() === "mock" ? (
++          <span className="hidden rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-700 sm:inline dark:text-amber-400">
++            Demo data · no backend
++          </span>
++        ) : null}
+         <NotificationsDrawer />
+         <HeaderUserMenu portal="admin" />
+       </div>
+diff --git a/frontend/components/ui/context-menu.tsx b/frontend/components/ui/context-menu.tsx
+index 0408e09..c002747 100644
+--- a/frontend/components/ui/context-menu.tsx
++++ b/frontend/components/ui/context-menu.tsx
+@@ -92,6 +92,8 @@ function ContextMenuItem({
+   className,
+   inset,
+   variant = "default",
++  onClick,
++  onSelect,
+   ...props
+ }: ContextMenuPrimitive.Item.Props & {
+   inset?: boolean
+@@ -107,6 +109,12 @@ function ContextMenuItem({
+         className
+       )}
+       {...props}
++      // Base UI has no `onSelect` for menu items: it would be the browser's
++      // text-selection event and never run. Treat it as a click.
++      onClick={(event) => {
++        onClick?.(event)
++        onSelect?.(event)
++      }}
+     />
+   )
+ }
+diff --git a/frontend/components/ui/dropdown-menu.tsx b/frontend/components/ui/dropdown-menu.tsx
+index 79c4cd8..7130aaa 100644
+--- a/frontend/components/ui/dropdown-menu.tsx
++++ b/frontend/components/ui/dropdown-menu.tsx
+@@ -79,6 +79,8 @@ function DropdownMenuItem({
+   className,
+   inset,
+   variant = "default",
++  onClick,
++  onSelect,
+   ...props
+ }: MenuPrimitive.Item.Props & {
+   inset?: boolean
+@@ -94,6 +96,12 @@ function DropdownMenuItem({
+         className
+       )}
+       {...props}
++      // Base UI has no `onSelect` for menu items: it would be the browser's
++      // text-selection event and never run. Treat it as a click.
++      onClick={(event) => {
++        onClick?.(event)
++        onSelect?.(event)
++      }}
+     />
+   )
+ }
+diff --git a/frontend/features/documents/dialogs.tsx b/frontend/features/documents/dialogs.tsx
+index 330a815..3748184 100644
+--- a/frontend/features/documents/dialogs.tsx
++++ b/frontend/features/documents/dialogs.tsx
+@@ -16,7 +16,6 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
+ import { Input } from "@/components/ui/input";
+ import { Folder as FolderIcon, FolderClosed, FolderOpen } from "lucide-react";
+ import { getApi, errorCodeOf, useMockQuery } from "@/lib/api/api-client";
+-import { isFolderDescendant } from "@/lib/mock/db";
+ import type { FileSystemItem, Folder } from "@/lib/types";
+ import { cn } from "@/lib/utils";
+ 
+@@ -304,11 +303,14 @@ export function MoveDialog({
+     for (const folder of foldersQuery.data ?? []) {
+       if (folder.trashedAt) disabled.add(folder.id);
+     }
+-    for (const item of items.filter((i) => i.kind === "folder")) {
+-      disabled.add(item.id);
+-      for (const folder of foldersQuery.data ?? []) {
+-        if (isFolderDescendant(item.id, folder.id)) disabled.add(folder.id);
+-      }
++    // Each pass adds the children of the folders found so far.
++    let next = items.filter((i) => i.kind === "folder").map((i) => i.id);
++    while (next.length > 0) {
++      next.forEach((id) => disabled.add(id));
++      const parents = new Set(next);
++      next = (foldersQuery.data ?? [])
++        .filter((f) => f.parentId && parents.has(f.parentId) && !disabled.has(f.id))
++        .map((f) => f.id);
+     }
+     return disabled;
+   }, [items, foldersQuery.data]);
+diff --git a/frontend/features/documents/item-menu.tsx b/frontend/features/documents/item-menu.tsx
+index 49208da..0aaca2d 100644
+--- a/frontend/features/documents/item-menu.tsx
++++ b/frontend/features/documents/item-menu.tsx
+@@ -55,7 +55,9 @@ export async function downloadDocument(doc: Document): Promise<void> {
+     return;
+   }
+   try {
+-    const response = await fetch(source);
++    // The API's file route needs the session cookie; blob: and demo URLs ignore it.
++    const response = await fetch(source, { credentials: "include" });
++    if (!response.ok) throw new Error(`Download failed (${response.status}).`);
+     const blob = await response.blob();
+     const url = URL.createObjectURL(blob);
+     const link = document.createElement("a");
+diff --git a/frontend/features/ocr/extraction-field-editor.tsx b/frontend/features/ocr/extraction-field-editor.tsx
+index 05f82cb..c1fbb24 100644
+--- a/frontend/features/ocr/extraction-field-editor.tsx
++++ b/frontend/features/ocr/extraction-field-editor.tsx
+@@ -3,12 +3,14 @@
+ import * as React from "react";
+ 
+ import { Input } from "@/components/ui/input";
++import { Textarea } from "@/components/ui/textarea";
+ import { Badge } from "@/components/ui/badge";
+ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+ import { CircleAlert } from "lucide-react";
+ import { checkCalculatorConsistency, fieldsForDocument, type FieldDefinition } from "@/features/ocr/field-schemas";
+ import { formatFieldLabel } from "@/features/documents/field-labels";
+ import type { Document, DocumentCategory, ExtractedFieldValue } from "@/lib/types";
++import { cn } from "@/lib/utils";
+ 
+ /**
+  * ExtractionFieldEditor (spec §6): type-specific editable fields, "Not
+@@ -75,21 +77,34 @@ function FieldInput({
+   const id = `field-${field.key}`;
+   const notFound = value === "" && (fallback === null || fallback === undefined);
+   const numeric = field.kind === "currency" || field.kind === "number";
++  // The API returns the text of a whole page as "page_1", "page_2"… A one-line
++  // input would delete its line breaks.
++  const wholePage = /^page_\d+$/.test(field.key);
+ 
+   return (
+-    <div className="grid gap-1">
++    <div className={cn("grid gap-1", wholePage && "sm:col-span-2")}>
+       <label htmlFor={id} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+         {formatFieldLabel(field.label)}
+         {numeric ? <Badge variant="outline" className="text-[9px] font-normal">number</Badge> : null}
+       </label>
+-      <Input
+-        id={id}
+-        inputMode={numeric ? "decimal" : undefined}
+-        value={value}
+-        placeholder={notFound ? "Not found" : ""}
+-        aria-invalid={numeric && value !== "" && Number.isNaN(Number(value))}
+-        onChange={(e) => onChange(e.currentTarget.value)}
+-      />
++      {wholePage ? (
++        <Textarea
++          id={id}
++          className="min-h-40"
++          value={value}
++          placeholder={notFound ? "Not found" : ""}
++          onChange={(e) => onChange(e.currentTarget.value)}
++        />
++      ) : (
++        <Input
++          id={id}
++          inputMode={numeric ? "decimal" : undefined}
++          value={value}
++          placeholder={notFound ? "Not found" : ""}
++          aria-invalid={numeric && value !== "" && Number.isNaN(Number(value))}
++          onChange={(e) => onChange(e.currentTarget.value)}
++        />
++      )}
+     </div>
+   );
+ }
+diff --git a/frontend/features/ocr/ocr-route-view.tsx b/frontend/features/ocr/ocr-route-view.tsx
+new file mode 100644
+index 0000000..e277e42
+--- /dev/null
++++ b/frontend/features/ocr/ocr-route-view.tsx
+@@ -0,0 +1,16 @@
++"use client"
++
++import { OcrPage } from "@/features/ocr/ocr-page"
++import { OcrWorkspace } from "@/features/ocr/ocr-workspace"
++import { apiMode } from "@/lib/api/api-client"
++
++/**
++ * `OcrPage` simulates every result in the browser, so it is for demo mode only.
++ * With a real API, `OcrWorkspace` uploads the file and shows the server's result.
++ */
++export function OcrRouteView({ documentId }: { documentId?: string }) {
++  if (apiMode() === "mock") return <OcrPage />
++  return (
++    <OcrWorkspace key={documentId ?? "new"} initialDocumentId={documentId} />
++  )
++}
+diff --git a/frontend/features/ocr/ocr-workspace.tsx b/frontend/features/ocr/ocr-workspace.tsx
+index 945bdf7..a3cd097 100644
+--- a/frontend/features/ocr/ocr-workspace.tsx
++++ b/frontend/features/ocr/ocr-workspace.tsx
+@@ -25,7 +25,7 @@ import {
+ } from "@/components/shared/states"
+ import { AppPageLayout } from "@/components/shared/app-page-layout"
+ import { PageHeader } from "@/components/shared/page-header"
+-import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client"
++import { apiMode, getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client"
+ import { ROUTES, UPLOAD_LIMITS } from "@/lib/config/env"
+ import {
+   fileExtension,
+@@ -304,7 +304,7 @@ export function OcrWorkspace({
+           </Link>
+         </div>
+         <p className="text-xs text-muted-foreground">
+-          Simulated processing · PDF, PNG or JPEG · 20 MB per file · 50 pages
++          {apiMode() === "mock" ? "Simulated processing · " : ""}PDF, PNG or JPEG · 20 MB per file · 50 pages
+           per PDF · 10 files per batch. Initial design limits; PDF page counting
+           is not enforced in this preview.
+         </p>
+diff --git a/frontend/features/platform-admin/system-page.tsx b/frontend/features/platform-admin/system-page.tsx
+index 628d31b..afcdd64 100644
+--- a/frontend/features/platform-admin/system-page.tsx
++++ b/frontend/features/platform-admin/system-page.tsx
+@@ -30,9 +30,13 @@ type Service = { name: string; detail: string; tone: ListTone; state: string };
+ /**
+  * Service states are statements of fact about this build, not probes:
+  * nothing is pinged, so nothing claims to be "Operational".
++ * With the HTTP adapter, "Connected" means the API answered this page's request.
+  */
+-function services(): Service[] {
++function services(connected: boolean): Service[] {
+   const mock = apiMode() === "mock";
++  const backend: Pick<Service, "tone" | "state"> = connected
++    ? { tone: "success", state: "Connected" }
++    : { tone: "neutral", state: "Not connected" };
+   return [
+     { name: "Web app (Next.js)", detail: "This interface — it rendered this page.", tone: "success", state: "Running" },
+     {
+@@ -41,10 +45,10 @@ function services(): Service[] {
+       tone: mock ? "warning" : "info",
+       state: mock ? "Demo mode" : "HTTP",
+     },
+-    { name: "FastAPI backend", detail: "No backend code is deployed yet.", tone: "neutral", state: "Not connected" },
+-    { name: "OCR inference (dots.mOCR · vLLM)", detail: "OCR results in the demo are simulated.", tone: "neutral", state: "Not connected" },
+-    { name: "PostgreSQL", detail: "Data lives in the browser mock store.", tone: "neutral", state: "Not connected" },
+-    { name: "Object storage (R2)", detail: "Files are not uploaded anywhere.", tone: "neutral", state: "Not connected" },
++    { name: "FastAPI backend", detail: mock ? "No backend is used in demo mode." : "Answers this page's requests.", ...backend },
++    { name: "OCR inference (dots.mOCR · vLLM)", detail: "No OCR model is connected; results are placeholder text.", tone: "neutral", state: "Not connected" },
++    { name: "PostgreSQL", detail: mock ? "Data lives in the browser mock store." : "The numbers below come from it.", ...backend },
++    { name: "Object storage (R2)", detail: mock ? "Files are not uploaded anywhere." : "Files are stored on the API server's own disk.", tone: "neutral", state: "Not connected" },
+   ];
+ }
+ 
+@@ -108,7 +112,7 @@ export function AdminSystemPage() {
+ 
+         <AdminCard title="Services" description="Configuration facts — no live health checks are run.">
+           <ul className="divide-y">
+-            {services().map((s) => (
++            {services(data !== undefined && !query.error).map((s) => (
+               <li key={s.name} className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                 <div className="min-w-0">
+                   <p className="text-sm font-medium">{s.name}</p>
+diff --git a/frontend/lib/api/adapters/http-adapter.ts b/frontend/lib/api/adapters/http-adapter.ts
+index b7b7a3e..6ad49bf 100644
+--- a/frontend/lib/api/adapters/http-adapter.ts
++++ b/frontend/lib/api/adapters/http-adapter.ts
+@@ -3,7 +3,6 @@ import {
+   REAUTH_HEADER,
+   type AdminUserDto,
+   type AuditLogDto,
+-  type Page,
+   type ProfileDto,
+   type SecurityDto,
+   type SessionDto,
+@@ -12,34 +11,27 @@ import type { Preferences } from "@/lib/preferences-schema";
+ import type { Api } from "@/lib/api/contracts";
+ import { ApiHttpError, http, type HttpClient } from "@/lib/api/http-client";
+ import {
+-  MockApiError,
+-  type AccountProfile,
+-  type AuditLogEntry,
+-  type SecurityOverview,
+-  type Session,
+-  type User,
+-} from "@/lib/types";
++  createRefresh,
++  fetchAll,
++  listMembers,
++  makePlatformReads,
++  makeWorkspaceApi,
++  toAuditEntry,
++  type Refresh,
++} from "@/lib/api/adapters/http-workspace";
++import { RUNTIME } from "@/lib/config/runtime";
++import { notifyDataChanged } from "@/lib/mock/db";
++import type { AccountProfile, SecurityOverview, Session, User } from "@/lib/types";
+ 
+ /**
+- * FastAPI transport.
++ * FastAPI transport: sign-in, account, preferences and platform users.
++ * The workspace half (documents, OCR, reports…) is in `http-workspace.ts`.
+  *
+- * Implemented against the PROPOSED contracts in `admin-contracts.ts`:
+- * auth (session cookie) and the user/audit parts of platform admin. Not
+- * yet verified against a running backend — no backend exists yet.
+- *
+- * Everything else fails loudly with `not_implemented` (501) so nothing can
+- * silently pretend to be a live service, and there is no fallback to mock
+- * data on failure.
++ * Works against the development backend in `backend/` (DEC-33). An operation
++ * the backend does not have fails with `not_implemented` (501). There is no
++ * fallback to mock data on failure.
+  */
+ 
+-function notImplemented(operation: string): never {
+-  throw new MockApiError(
+-    "not_implemented",
+-    `"${operation}" requires the FastAPI backend, which is not connected in this frontend-only milestone.`,
+-    501,
+-  );
+-}
+-
+ // ── Wire → UI mapping ─────────────────────────────────────────────────────────────────────
+ 
+ export function toSession(dto: SessionDto): Session {
+@@ -74,23 +66,6 @@ export function toUser(dto: AdminUserDto): User {
+   };
+ }
+ 
+-export function toAuditEntry(dto: AuditLogDto): AuditLogEntry {
+-  return {
+-    id: dto.id,
+-    at: dto.at,
+-    userId: dto.actor_id ?? "system",
+-    userName: dto.actor_email ?? "System",
+-    action: dto.action,
+-    doctype: dto.target_type,
+-    resource: dto.target_id ?? undefined,
+-    details: Object.entries(dto.metadata)
+-      .map(([key, value]) => `${key}: ${String(value)}`)
+-      .join(", "),
+-    severity: "info",
+-    scope: dto.scope,
+-  };
+-}
+-
+ export function toProfile(dto: ProfileDto): AccountProfile {
+   return {
+     id: dto.id,
+@@ -136,56 +111,20 @@ export function toSecurity(dto: SecurityDto): SecurityOverview {
+   };
+ }
+ 
+-/** Reads every page of a paginated list (bounded, so a bad `total` can't loop forever). */
+-async function fetchAll<T>(client: HttpClient, path: string, query: Record<string, string> = {}, maxPages = 20): Promise<T[]> {
+-  const items: T[] = [];
+-  for (let page = 1; page <= maxPages; page++) {
+-    const result = await client<Page<T>>(path, { query: { ...query, page, page_size: 100 } });
+-    items.push(...result.items);
+-    if (items.length >= result.total || result.items.length === 0) break;
++export function makeHttpApi(
++  client: HttpClient = http,
++  baseUrl: string = RUNTIME.apiBaseUrl ?? "",
++  refresh: Refresh = createRefresh(notifyDataChanged),
++): Api {
++  /** Runs a change, then re-runs the queries on screen. */
++  async function change<T>(work: Promise<T>): Promise<T> {
++    const result = await work;
++    refresh.changed();
++    return result;
+   }
+-  return items;
+-}
+-
+-export function makeHttpApi(client: HttpClient = http): Api {
+-  // async: callers always get a rejected promise, never a synchronous throw.
+-  const fail = (name: string) => async () => notImplemented(name);
+   return {
++    ...makeWorkspaceApi(client, baseUrl, refresh),
+     mode: "http",
+-    documents: {
+-      list: fail("documents.list"),
+-      get: fail("documents.get"),
+-      getPath: fail("documents.getPath"),
+-      listAllFolders: fail("documents.listAllFolders"),
+-      createFolder: fail("documents.createFolder"),
+-      upload: fail("documents.upload"),
+-      rename: fail("documents.rename"),
+-      move: fail("documents.move"),
+-      copy: fail("documents.copy"),
+-      trash: fail("documents.trash"),
+-      restore: fail("documents.restore"),
+-      removePermanently: fail("documents.removePermanently"),
+-      updateExtraction: fail("documents.updateExtraction"),
+-      searchAll: fail("documents.searchAll"),
+-    },
+-    ocr: {
+-      start: fail("ocr.start"),
+-      getJob: fail("ocr.getJob"),
+-      listJobs: fail("ocr.listJobs"),
+-      listJobsForDocument: fail("ocr.listJobsForDocument"),
+-      retry: fail("ocr.retry"),
+-    },
+-    assistant: {
+-      listThreads: fail("assistant.listThreads"),
+-      getThread: fail("assistant.getThread"),
+-      send: fail("assistant.send"),
+-    },
+-    keys: {
+-      list: fail("keys.list"),
+-      create: fail("keys.create"),
+-      revoke: fail("keys.revoke"),
+-      rotate: fail("keys.rotate"),
+-    },
+     auth: {
+       async getSession() {
+         try {
+@@ -196,7 +135,7 @@ export function makeHttpApi(client: HttpClient = http): Api {
+           throw error;
+         }
+       },
+-      listUsers: fail("auth.listUsers"),
++      listUsers: () => listMembers(client),
+       async login(input) {
+         return toSession(await client<SessionDto>(endpointPath("login"), { method: "POST", body: input }));
+       },
+@@ -207,13 +146,6 @@ export function makeHttpApi(client: HttpClient = http): Api {
+         await client<void>(endpointPath("logout"), { method: "POST" });
+       },
+     },
+-    reports: {
+-      getReport: fail("reports.getReport"),
+-      getDashboard: fail("reports.getDashboard"),
+-      getUsage: fail("reports.getUsage"),
+-      listActivity: fail("reports.listActivity"),
+-      listUsageEvents: fail("reports.listUsageEvents"),
+-    },
+     preferences: {
+       get: () => client<Preferences>(endpointPath("getPreferences")),
+       update: (patch) => client<Preferences>(endpointPath("updatePreferences"), { method: "PATCH", body: patch }),
+@@ -245,12 +177,13 @@ export function makeHttpApi(client: HttpClient = http): Api {
+           return { token: dto.token, expiresAt: dto.expires_at };
+         },
+         async requestEmailChange(email, token) {
+-          const dto = await client<{ pending_email: string }>(endpointPath("requestEmailChange"), {
++          const dto = await client<{ pending_email: string; demo_code?: string }>(endpointPath("requestEmailChange"), {
+             method: "POST",
+             body: { email },
+             headers: reauth(token),
+           });
+-          return { pendingEmail: dto.pending_email };
++          // `demo_code` only comes from a development server, which sends no email.
++          return { pendingEmail: dto.pending_email, demoCode: dto.demo_code ?? undefined };
+         },
+         confirmEmailChange: (code) => profile(endpointPath("confirmEmailChange"), { method: "POST", body: { code } }),
+         cancelEmailChange: () => profile(endpointPath("cancelEmailChange"), { method: "DELETE" }),
+@@ -269,9 +202,16 @@ export function makeHttpApi(client: HttpClient = http): Api {
+           client<{ revoked: number }>(endpointPath("revokeOtherSessions"), { method: "DELETE", headers: reauth(token) }),
+         exportData: () => client<Record<string, unknown>>(endpointPath("exportData")),
+         clearOcrHistory: (token) =>
+-          client<{ removed: number }>(endpointPath("clearOcrHistory"), { method: "DELETE", headers: reauth(token) }),
++          change(
++            client<{ removed: number }>(endpointPath("clearOcrHistory"), { method: "DELETE", headers: reauth(token) }),
++          ),
+         deleteOwnDocuments: (token) =>
+-          client<{ removed: number }>(endpointPath("deleteOwnDocuments"), { method: "DELETE", headers: reauth(token) }),
++          change(
++            client<{ removed: number }>(endpointPath("deleteOwnDocuments"), {
++              method: "DELETE",
++              headers: reauth(token),
++            }),
++          ),
+         async deleteAccount(input, token) {
+           await client<void>(endpointPath("deleteAccount"), {
+             method: "DELETE",
+@@ -281,45 +221,36 @@ export function makeHttpApi(client: HttpClient = http): Api {
+         },
+       } satisfies Api["account"];
+     })(),
+-    admin: {
+-      listUsers: fail("admin.listUsers"),
+-      inviteUser: fail("admin.inviteUser"),
+-      updateRole: fail("admin.updateRole"),
+-      setDisabled: fail("admin.setDisabled"),
+-      removeUser: fail("admin.removeUser"),
+-      listRoles: fail("admin.listRoles"),
+-      updateRolePermissions: fail("admin.updateRolePermissions"),
+-      listAuditLogs: fail("admin.listAuditLogs"),
+-    },
+-    // /api/v1/admin/* — overview, workspaces, usage and system still need
+-    // their UI types aligned with the DTOs before they can be mapped.
+     platform: {
+-      getOverview: fail("platform.getOverview"),
++      ...makePlatformReads(client),
+       async listUsers() {
+         return (await fetchAll<AdminUserDto>(client, endpointPath("listUsers"))).map(toUser);
+       },
+       async updateUser(userId, input) {
+-        const dto = await client<AdminUserDto>(endpointPath("updateUser", { user_id: userId }), {
+-          method: "PATCH",
+-          body: { name: input.name, position: input.position ?? null },
+-        });
++        const dto = await change(
++          client<AdminUserDto>(endpointPath("updateUser", { user_id: userId }), {
++            method: "PATCH",
++            body: { name: input.name, position: input.position ?? null },
++          }),
++        );
+         return toUser(dto);
+       },
+       async setUserSuspended(userId, suspended) {
+-        await client<void>(endpointPath("setUserStatus", { user_id: userId }), {
+-          method: "PUT",
+-          body: { status: suspended ? "suspended" : "active" },
+-        });
++        await change(
++          client<void>(endpointPath("setUserStatus", { user_id: userId }), {
++            method: "PUT",
++            body: { status: suspended ? "suspended" : "active" },
++          }),
++        );
+       },
+       async setPlatformRole(userId, role) {
+-        await client<void>(endpointPath("setPlatformRole", { user_id: userId }), {
+-          method: "PUT",
+-          body: { platform_role: role },
+-        });
++        await change(
++          client<void>(endpointPath("setPlatformRole", { user_id: userId }), {
++            method: "PUT",
++            body: { platform_role: role },
++          }),
++        );
+       },
+-      listWorkspaces: fail("platform.listWorkspaces"),
+-      getUsage: fail("platform.getUsage"),
+-      getSystemStatus: fail("platform.getSystemStatus"),
+       async listAuditLogs() {
+         return (await fetchAll<AuditLogDto>(client, endpointPath("auditLogs"), { scope: "platform" })).map(toAuditEntry);
+       },
+diff --git a/frontend/lib/api/adapters/http-workspace.ts b/frontend/lib/api/adapters/http-workspace.ts
+new file mode 100644
+index 0000000..6f8888b
+--- /dev/null
++++ b/frontend/lib/api/adapters/http-workspace.ts
+@@ -0,0 +1,569 @@
++import type { AuditLogDto, Page } from "@/lib/api/admin-contracts";
++import type { Api } from "@/lib/api/contracts";
++import type { HttpClient } from "@/lib/api/http-client";
++import {
++  WORKSPACE_PATHS as PATHS,
++  type ActivityDto,
++  type AuditDetailsDto,
++  type CreatedKeyDto,
++  type DashboardDto,
++  type DocumentDto,
++  type FolderDto,
++  type ItemDto,
++  type JobDto,
++  type KeyDto,
++  type MemberDto,
++  type MessageDto,
++  type OcrOptionsDto,
++  type PlatformHealthDto,
++  type PlatformOverviewDto,
++  type PlatformUsageDto,
++  type PlatformWorkspaceDto,
++  type ReportDto,
++  type ThreadDto,
++  type UsageEventDto,
++  type UsageSummaryDto,
++  type WorkspaceRoleDetailDto,
++} from "@/lib/api/workspace-contracts";
++import {
++  MockApiError,
++  type ApiKeyCreateResult,
++  type ApiKeySummary,
++  type AuditLogEntry,
++  type ChatMessage,
++  type ChatThread,
++  type Document,
++  type FileBrowserQuery,
++  type FileSystemItem,
++  type Folder,
++  type OcrJob,
++  type OcrJobOptions,
++  type UsageEvent,
++  type User,
++} from "@/lib/types";
++
++/** Workspace half of the FastAPI transport: documents, OCR, reports, keys, members. */
++
++export type Refresh = {
++  /** Something changed: re-run the queries on screen. */
++  changed: () => void;
++  /** Some job is still running: re-run them again shortly. */
++  watch: () => void;
++};
++
++const POLL_MS = 2_000;
++
++/** One shared timer, so many cards waiting for the same job ask only once. */
++export function createRefresh(notify: () => void): Refresh {
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  return {
++    changed: notify,
++    watch() {
++      if (timer !== undefined || typeof window === "undefined") return;
++      timer = setTimeout(() => {
++        timer = undefined;
++        notify();
++      }, POLL_MS);
++    },
++  };
++}
++
++const running = (status: string) => status === "queued" || status === "processing";
++const segment = encodeURIComponent;
++
++/** Reads every page of a paginated list (bounded, so a bad `total` can't loop forever). */
++export async function fetchAll<T>(
++  client: HttpClient,
++  path: string,
++  query: Record<string, string> = {},
++  maxPages = 20,
++): Promise<T[]> {
++  const items: T[] = [];
++  for (let page = 1; page <= maxPages; page++) {
++    const result = await client<Page<T>>(path, { query: { ...query, page, page_size: 100 } });
++    items.push(...result.items);
++    if (items.length >= result.total || result.items.length === 0) break;
++  }
++  return items;
++}
++
++// ── Wire → UI mapping ──────────────────────────────────────────────────────
++
++function toFolder(dto: FolderDto): Folder {
++  return {
++    id: dto.id,
++    kind: "folder",
++    parentId: dto.parent_id,
++    name: dto.name,
++    ownerId: dto.owner_id,
++    createdAt: dto.created_at,
++    updatedAt: dto.updated_at,
++    trashedAt: dto.trashed_at,
++  };
++}
++
++function toDocument(dto: DocumentDto, baseUrl: string): Document {
++  return {
++    id: dto.id,
++    kind: "file",
++    parentId: dto.parent_id,
++    name: dto.name,
++    mimeType: dto.mime_type,
++    sizeBytes: dto.size_bytes,
++    ownerId: dto.owner_id,
++    source: dto.source,
++    category: dto.category ?? "other",
++    ocrStatus: dto.ocr_status,
++    createdAt: dto.created_at,
++    updatedAt: dto.updated_at,
++    trashedAt: dto.trashed_at,
++    pageCount: dto.page_count ?? undefined,
++    // The original file, streamed by the API after its own permission check.
++    previewFixtureUrl: `${baseUrl}${dto.content_path}`,
++    extractedText: dto.extracted_text ?? undefined,
++    extractedFields: dto.extracted_fields ?? undefined,
++    correctedFields: dto.corrected_fields ?? undefined,
++  };
++}
++
++function toOptions(dto: OcrOptionsDto): OcrJobOptions {
++  return {
++    language: dto.language,
++    autoDetectLanguage: dto.auto_detect_language,
++    modelId: dto.model_id,
++    outputFormat: dto.output_format,
++    preprocess: dto.preprocess,
++    autoRotate: dto.auto_rotate,
++    preserveLayout: dto.preserve_layout,
++  };
++}
++
++/** Options that are left out keep the user's saved document preferences. */
++function fromOptions(options: Partial<OcrJobOptions>): Partial<OcrOptionsDto> {
++  return {
++    language: options.language,
++    auto_detect_language: options.autoDetectLanguage,
++    model_id: options.modelId,
++    output_format: options.outputFormat,
++    preprocess: options.preprocess,
++    auto_rotate: options.autoRotate,
++    preserve_layout: options.preserveLayout,
++  };
++}
++
++function toJob(dto: JobDto): OcrJob {
++  return {
++    id: dto.id,
++    documentId: dto.document_id,
++    status: dto.status,
++    createdAt: dto.created_at,
++    updatedAt: dto.updated_at,
++    attempt: dto.run_number,
++    startedAt: dto.started_at ?? undefined,
++    finishedAt: dto.finished_at ?? undefined,
++    durationMs: dto.duration_ms ?? undefined,
++    errorCode: dto.error_code ?? undefined,
++    errorMessage: dto.error_message ?? undefined,
++    options: dto.options ? toOptions(dto.options) : undefined,
++  };
++}
++
++function toThread(dto: ThreadDto): ChatThread {
++  return {
++    id: dto.id,
++    title: dto.title,
++    documentId: dto.document_id,
++    createdAt: dto.created_at,
++    updatedAt: dto.updated_at,
++  };
++}
++
++function toMessage(dto: MessageDto): ChatMessage {
++  return {
++    id: dto.id,
++    threadId: dto.thread_id,
++    role: dto.role,
++    text: dto.text,
++    documentId: dto.document_id,
++    createdAt: dto.created_at,
++    mock: dto.mock,
++  };
++}
++
++function toKey(dto: KeyDto): ApiKeySummary {
++  return {
++    id: dto.id,
++    label: dto.label,
++    prefix: dto.prefix,
++    scopes: dto.scopes,
++    status: dto.status,
++    createdAt: dto.created_at,
++    lastUsedAt: dto.last_used_at,
++  };
++}
++
++function toCreatedKey(dto: CreatedKeyDto): ApiKeyCreateResult {
++  return { summary: toKey(dto.key), oneTimeSecret: dto.secret };
++}
++
++function toUsageEvent(dto: UsageEventDto): UsageEvent {
++  return {
++    id: dto.id,
++    at: dto.at,
++    endpoint: dto.endpoint,
++    method: dto.method,
++    // The UI type lists the demo's statuses; the API can also answer 202, 403 or 5xx.
++    responseStatus: (dto.response_status ?? 0) as UsageEvent["responseStatus"],
++    latencyMs: dto.latency_ms ?? 0,
++    apiKeyId: dto.api_key_id,
++  };
++}
++
++function toMember(dto: MemberDto): User {
++  return {
++    id: dto.id,
++    name: dto.name,
++    email: dto.email,
++    position: dto.position ?? undefined,
++    role: dto.role,
++    platformRole: dto.platform_role,
++    disabled: dto.disabled,
++    createdAt: dto.created_at,
++    lastLoginAt: dto.last_login_at,
++  };
++}
++
++export function toAuditEntry(dto: AuditLogDto & Partial<AuditDetailsDto>): AuditLogEntry {
++  return {
++    id: dto.id,
++    at: dto.at,
++    userId: dto.actor_id ?? "system",
++    userName: dto.actor_name ?? dto.actor_email ?? "System",
++    action: dto.action,
++    doctype: dto.target_type,
++    resource: dto.resource ?? dto.target_id ?? undefined,
++    details:
++      dto.details ??
++      Object.entries(dto.metadata)
++        .map(([key, value]) => `${key}: ${String(value)}`)
++        .join(", "),
++    severity: dto.severity ?? "info",
++    changes: dto.changes?.length ? dto.changes : undefined,
++    scope: dto.scope,
++  };
++}
++
++const SORT = { name: "name", updatedAt: "updated_at", sizeBytes: "size_bytes", category: "category" } as const;
++
++function listQuery(query: FileBrowserQuery) {
++  return {
++    parent_id: query.parentId,
++    trashed: query.includeTrashed || undefined,
++    q: query.search?.trim(),
++    type: query.type,
++    ocr_status: query.ocrStatus,
++    source: query.source,
++    owner_id: query.ownerId,
++    category: query.category,
++    modified_from: query.modifiedFrom?.slice(0, 10),
++    modified_to: query.modifiedTo?.slice(0, 10),
++    sort: SORT[query.sortBy],
++    direction: query.sortDirection,
++    page: query.page,
++    page_size: query.pageSize,
++  };
++}
++
++/** The picked file (or demo sample) as bytes, read from its browser URL. */
++async function readSource(url: string | undefined): Promise<Blob> {
++  if (!url) throw new MockApiError("validation", "Choose a file to upload.", 422);
++  const response = await fetch(url);
++  if (!response.ok) throw new MockApiError("not_found", "The file could not be read.", 404);
++  return response.blob();
++}
++
++// ── Services ───────────────────────────────────────────────────────────────
++
++type WorkspaceApi = Pick<Api, "documents" | "ocr" | "assistant" | "keys" | "reports" | "admin">;
++
++export function makeWorkspaceApi(client: HttpClient, baseUrl: string, refresh: Refresh): WorkspaceApi {
++  const item = (dto: ItemDto): FileSystemItem => (dto.kind === "folder" ? toFolder(dto) : toDocument(dto, baseUrl));
++  /** Runs a change and refreshes the screens after it, also when it failed halfway. */
++  async function change<T>(work: Promise<T>): Promise<T> {
++    try {
++      return await work;
++    } finally {
++      refresh.changed();
++    }
++  }
++  const post = <T = void>(path: string, body?: unknown) => change(client<T>(path, { method: "POST", body }));
++  const put = <T = void>(path: string, body: unknown) => change(client<T>(path, { method: "PUT", body }));
++  const remove = (path: string) => change(client<void>(path, { method: "DELETE" }));
++  const watched = <T extends { status: string }>(jobs: T[]): T[] => {
++    if (jobs.some((job) => running(job.status))) refresh.watch();
++    return jobs;
++  };
++  const document = (id: string) => `${PATHS.documents}/${segment(id)}`;
++
++  return {
++    documents: {
++      async list(query) {
++        const page = await client<Page<ItemDto>>(PATHS.documents, { query: listQuery(query) });
++        if (page.items.some((dto) => dto.kind === "file" && running(dto.ocr_status))) refresh.watch();
++        return {
++          items: page.items.map(item),
++          page: page.page,
++          pageSize: page.page_size,
++          total: page.total,
++          totalPages: Math.max(1, Math.ceil(page.total / page.page_size)),
++        };
++      },
++      async get(id) {
++        const dto = await client<ItemDto>(document(id));
++        if (dto.kind === "file" && running(dto.ocr_status)) refresh.watch();
++        return item(dto);
++      },
++      async getPath(folderId) {
++        if (!folderId) return [];
++        const path = `${PATHS.documents}/folders/${segment(folderId)}/path`;
++        return (await client<FolderDto[]>(path)).map(toFolder);
++      },
++      listAllFolders: async () => (await fetchAll<FolderDto>(client, `${PATHS.documents}/folders`)).map(toFolder),
++      createFolder: async (parentId, name) =>
++        toFolder(await post<FolderDto>(`${PATHS.documents}/folders`, { name, parent_id: parentId })),
++      async upload(input) {
++        const file = await readSource(input.objectUrl ?? input.previewFixtureUrl);
++        const dto = await change(
++          client<DocumentDto>(PATHS.documents, {
++            method: "POST",
++            query: { name: input.name, parent_id: input.parentId },
++            file,
++          }),
++        );
++        return toDocument(dto, baseUrl);
++      },
++      rename: async (id, name) => void (await change(client(document(id), { method: "PATCH", body: { name } }))),
++      move: (ids, target) => post(`${PATHS.documents}/move`, { ids, parent_id: target }),
++      copy: async (id, target) => item(await post<ItemDto>(`${document(id)}/copy`, { parent_id: target })),
++      trash: (ids) => post(`${PATHS.documents}/trash`, { ids }),
++      restore: (ids) => post(`${PATHS.documents}/restore`, { ids }),
++      removePermanently: (ids) => post(`${PATHS.documents}/delete-permanently`, { ids }),
++      updateExtraction: async (id, fields, options) =>
++        toDocument(
++          await put<DocumentDto>(`${document(id)}/corrections`, {
++            fields,
++            mark_reviewed: options?.markReviewed ?? false,
++          }),
++          baseUrl,
++        ),
++      searchAll: async (term, limit) =>
++        (await client<DocumentDto[]>(`${PATHS.documents}/search`, { query: { q: term.trim(), limit } })).map((dto) =>
++          toDocument(dto, baseUrl),
++        ),
++    },
++    ocr: {
++      start: async (documentId, options = {}) =>
++        toJob(await post<JobDto>(PATHS.jobs, { document_id: documentId, options: fromOptions(options) })),
++      getJob: async (jobId) => toJob(watched([await client<JobDto>(`${PATHS.jobs}/${segment(jobId)}`)])[0]),
++      listJobs: async () => watched(await fetchAll<JobDto>(client, PATHS.jobs)).map(toJob),
++      listJobsForDocument: async (documentId) =>
++        watched(await fetchAll<JobDto>(client, PATHS.jobs, { document_id: documentId })).map(toJob),
++      retry: async (jobId) => toJob(await post<JobDto>(`${PATHS.jobs}/${segment(jobId)}/retry`)),
++    },
++    assistant: {
++      listThreads: async () => (await client<ThreadDto[]>(`${PATHS.assistant}/threads`)).map(toThread),
++      async getThread(threadId) {
++        const dto = await client<{ thread: ThreadDto; messages: MessageDto[] }>(
++          `${PATHS.assistant}/threads/${segment(threadId)}`,
++        );
++        return { thread: toThread(dto.thread), messages: dto.messages.map(toMessage) };
++      },
++      async send(input) {
++        // No refresh: the chat adds both messages to the screen itself.
++        const dto = await client<{ thread_id: string; user_message: MessageDto; assistant_message: MessageDto }>(
++          `${PATHS.assistant}/messages`,
++          {
++            method: "POST",
++            body: { text: input.text, thread_id: input.threadId ?? null, document_id: input.documentId ?? null },
++          },
++        );
++        return {
++          threadId: dto.thread_id,
++          userMessage: toMessage(dto.user_message),
++          assistantMessage: toMessage(dto.assistant_message),
++        };
++      },
++    },
++    keys: {
++      list: async () => (await client<KeyDto[]>(PATHS.keys)).map(toKey),
++      create: async (label) => toCreatedKey(await post<CreatedKeyDto>(PATHS.keys, { label })),
++      revoke: (id) => remove(`${PATHS.keys}/${segment(id)}`),
++      rotate: async (id) => toCreatedKey(await post<CreatedKeyDto>(`${PATHS.keys}/${segment(id)}/rotate`)),
++    },
++    reports: {
++      async getReport(range) {
++        const dto = await client<ReportDto>(PATHS.reports, { query: { from: range.from, to: range.to } });
++        return {
++          range: { from: dto.from, to: dto.to },
++          totals: {
++            documents: dto.totals.documents,
++            jobsSubmitted: dto.totals.jobs_submitted,
++            jobsCompleted: dto.totals.jobs_completed,
++            jobsFailed: dto.totals.jobs_failed,
++            needsReview: dto.totals.needs_review,
++            completionRate: dto.totals.completion_rate,
++            avgProcessingMs: dto.totals.avg_processing_ms,
++          },
++          byDay: dto.by_day,
++          byCategory: dto.by_category.map((row) => ({ category: row.category, documents: row.count })),
++          processingTimeSampleMs: dto.processing_times_ms,
++          caption: "Measured from this workspace's OCR jobs. Dates are in UTC.",
++        };
++      },
++      async getDashboard() {
++        const dto = await client<DashboardDto>(`${PATHS.reports}/dashboard`);
++        return {
++          totalFiles: dto.files,
++          totalFolders: dto.folders,
++          completedJobs: dto.completed,
++          needsReview: dto.needs_review,
++          failedJobs: dto.failed,
++          processingNow: dto.in_flight,
++          apiRequestsSample: dto.api_requests,
++          categoryCounts: dto.by_category,
++          accuracy: { label: "Not evaluated", detail: "OCR accuracy has not been measured on a labelled test set." },
++        };
++      },
++      async getUsage(range) {
++        const dto = await client<UsageSummaryDto>(PATHS.usage, { query: { from: range?.from, to: range?.to } });
++        return {
++          totalRequests: dto.total_requests,
++          okRequests: dto.ok_requests,
++          errorRequests: dto.error_requests,
++          quotaLimit: dto.quota_limit,
++          quotaUsed: dto.quota_used,
++          byDay: dto.by_day,
++          byEndpoint: dto.by_endpoint,
++          caption: "Requests made with this workspace's API keys. The limit counts the current month (UTC).",
++        };
++      },
++      listActivity: async (limit) =>
++        (await client<ActivityDto[]>(`${PATHS.reports}/activity`, { query: { limit } })).map((dto) => ({
++          id: dto.id,
++          at: dto.at,
++          type: dto.type,
++          message: dto.message,
++          documentId: dto.document_id ?? undefined,
++        })),
++      listUsageEvents: async (limit = 12) =>
++        (
++          await client<Page<UsageEventDto>>(`${PATHS.usage}/events`, {
++            query: { page: 1, page_size: Math.min(limit, 100) },
++          })
++        ).items.map(toUsageEvent),
++    },
++    admin: {
++      listUsers: () => listMembers(client),
++      inviteUser: async (input) =>
++        toMember(
++          await post<MemberDto>(PATHS.members, {
++            name: input.name,
++            email: input.email,
++            role: input.role,
++            position: input.position || null,
++          }),
++        ),
++      updateRole: async (userId, role) => void (await put(`${PATHS.members}/${segment(userId)}/role`, { role })),
++      setDisabled: async (userId, disabled) =>
++        void (await put(`${PATHS.members}/${segment(userId)}/status`, { disabled })),
++      removeUser: (userId) => remove(`${PATHS.members}/${segment(userId)}`),
++      listRoles: async () =>
++        (await client<WorkspaceRoleDetailDto[]>(PATHS.roles)).map((dto) => ({
++          id: dto.id,
++          name: dto.name,
++          description: dto.description,
++          permissions: dto.permissions,
++          system: dto.system,
++        })),
++      async updateRolePermissions() {
++        // The backend's roles are fixed until the team approves editable ones.
++        throw new MockApiError("not_implemented", "Role permissions are fixed on this server and can't be edited yet.", 501);
++      },
++      listAuditLogs: async () => (await fetchAll<AuditLogDto & AuditDetailsDto>(client, PATHS.auditLogs)).map(toAuditEntry),
++    },
++  };
++}
++
++export async function listMembers(client: HttpClient): Promise<User[]> {
++  return (await fetchAll<MemberDto>(client, PATHS.members)).map(toMember);
++}
++
++/** The read-only numbers of the admin portal. */
++export function makePlatformReads(
++  client: HttpClient,
++): Pick<Api["platform"], "getOverview" | "listWorkspaces" | "getUsage" | "getSystemStatus"> {
++  const admin = "/api/v1/admin";
++  return {
++    async getOverview() {
++      const dto = await client<PlatformOverviewDto>(`${admin}/overview`);
++      const { in_flight: inFlight, ...ocr } = dto.ocr;
++      return {
++        users: dto.users,
++        workspaces: dto.workspaces,
++        documents: dto.documents,
++        storageBytes: dto.storage_bytes,
++        ocr: { ...ocr, inFlight },
++        apiRequests: dto.api_requests,
++        jobsByDay: dto.jobs_by_day,
++      };
++    },
++    listWorkspaces: async () =>
++      (await fetchAll<PlatformWorkspaceDto>(client, `${admin}/workspaces`)).map((dto) => ({
++        id: dto.id,
++        name: dto.name,
++        owners: dto.owners,
++        memberCount: dto.member_count,
++        plan: dto.plan ?? "None",
++        status: dto.status,
++        documents: dto.documents,
++        storageBytes: dto.storage_bytes,
++        ocrJobs: dto.ocr_jobs,
++        createdAt: dto.created_at,
++      })),
++    async getUsage(days) {
++      const dto = await client<PlatformUsageDto>(`${admin}/usage`, { query: { days } });
++      return {
++        byDay: dto.by_day,
++        byUser: dto.by_user.map((row) => ({
++          userId: row.user_id,
++          name: row.name,
++          email: row.email,
++          documents: row.documents,
++          storageBytes: row.storage_bytes,
++          ocrJobs: row.ocr_jobs,
++          pages: row.pages,
++        })),
++        totals: {
++          ocrJobs: dto.totals.ocr_jobs,
++          pages: dto.totals.pages,
++          apiRequests: dto.totals.api_requests,
++          storageBytes: dto.totals.storage_bytes,
++        },
++      };
++    },
++    async getSystemStatus() {
++      const dto = await client<PlatformHealthDto>(`${admin}/system/health`);
++      return {
++        jobs: dto.jobs,
++        recentFailures: dto.recent_failures.map((row) => ({
++          jobId: row.job_id,
++          documentName: row.document,
++          at: row.at,
++          error: row.error,
++        })),
++        apiRequests: dto.api_requests,
++        apiErrors: dto.api_errors,
++      };
++    },
++  };
++}
+diff --git a/frontend/lib/api/http-client.ts b/frontend/lib/api/http-client.ts
+index b1856b6..a26b78f 100644
+--- a/frontend/lib/api/http-client.ts
++++ b/frontend/lib/api/http-client.ts
+@@ -32,6 +32,8 @@ export type HttpRequest = {
+   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+   query?: Record<string, string | number | boolean | undefined | null>;
+   body?: unknown;
++  /** Raw file bytes instead of a JSON body. The server checks the real type. */
++  file?: Blob;
+   /** Extra request headers (e.g. the reauthentication grant). */
+   headers?: Record<string, string>;
+   signal?: AbortSignal;
+@@ -97,9 +99,10 @@ export function createHttpClient(config: HttpClientConfig) {
+         headers: {
+           Accept: "application/json",
+           ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
++          ...(options.file ? { "Content-Type": "application/octet-stream" } : {}),
+           ...options.headers,
+         },
+-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
++        body: options.file ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
+         signal: options.signal,
+       });
+     } catch (error) {
+diff --git a/frontend/lib/api/workspace-contracts.ts b/frontend/lib/api/workspace-contracts.ts
+new file mode 100644
+index 0000000..0193272
+--- /dev/null
++++ b/frontend/lib/api/workspace-contracts.ts
+@@ -0,0 +1,251 @@
++/**
++ * Wire types of the workspace API (documents, OCR, assistant, API keys,
++ * reports, members). They match the FastAPI development backend in
++ * `backend/app/api` (DEC-33). Status: implemented for development, review by
++ * the API owner pending. JSON is snake_case and lists use `Page<T>`.
++ */
++
++import type {
++  ActivityEvent,
++  AuditChange,
++  AuditSeverity,
++  DocumentCategory,
++  ExtractedFieldValue,
++  FileSource,
++  OcrStatus,
++  PermissionNode,
++  PlatformDailyJobs,
++  PlatformRole,
++  PlatformSystemStatus,
++  PlatformUsage,
++  UserRole,
++} from "@/lib/types";
++
++const V1 = "/api/v1";
++
++export const WORKSPACE_PATHS = {
++  documents: `${V1}/documents`,
++  jobs: `${V1}/ocr/jobs`,
++  assistant: `${V1}/assistant`,
++  keys: `${V1}/keys`,
++  usage: `${V1}/usage`,
++  reports: `${V1}/reports`,
++  members: `${V1}/workspace/members`,
++  roles: `${V1}/workspace/roles`,
++  auditLogs: `${V1}/workspace/audit-logs`,
++} as const;
++
++export type FolderDto = {
++  kind: "folder";
++  id: string;
++  parent_id: string | null;
++  name: string;
++  owner_id: string;
++  created_at: string;
++  updated_at: string;
++  trashed_at: string | null;
++};
++
++export type DocumentDto = Omit<FolderDto, "kind"> & {
++  kind: "file";
++  mime_type: string;
++  size_bytes: number;
++  source: FileSource;
++  category: DocumentCategory | null;
++  ocr_status: OcrStatus;
++  page_count: number | null;
++  version: number;
++  /** Path of the original file; needs the session cookie. */
++  content_path: string;
++  extracted_text: string | null;
++  extracted_fields: Record<string, ExtractedFieldValue> | null;
++  corrected_fields: Record<string, ExtractedFieldValue> | null;
++};
++
++export type ItemDto = FolderDto | DocumentDto;
++
++export type OcrOptionsDto = {
++  language: "auto" | "km" | "en";
++  auto_detect_language: boolean;
++  model_id: string;
++  output_format: "text" | "markdown" | "json";
++  preprocess: boolean;
++  auto_rotate: boolean;
++  preserve_layout: boolean;
++};
++
++export type JobDto = {
++  id: string;
++  document_id: string;
++  status: OcrStatus;
++  /** 1 for the first run of a document, 2 after "Run again", and so on. */
++  run_number: number;
++  created_at: string;
++  updated_at: string;
++  started_at: string | null;
++  finished_at: string | null;
++  duration_ms: number | null;
++  error_code: string | null;
++  error_message: string | null;
++  options: OcrOptionsDto | null;
++};
++
++export type ThreadDto = {
++  id: string;
++  title: string;
++  document_id: string | null;
++  created_at: string;
++  updated_at: string;
++};
++
++export type MessageDto = {
++  id: string;
++  thread_id: string;
++  role: "user" | "assistant";
++  text: string;
++  document_id: string | null;
++  created_at: string;
++  mock: boolean;
++};
++
++export type KeyDto = {
++  id: string;
++  label: string;
++  prefix: string;
++  scopes: string[];
++  status: "active" | "revoked";
++  created_at: string;
++  last_used_at: string | null;
++};
++
++export type CreatedKeyDto = { key: KeyDto; secret: string };
++
++export type UsageSummaryDto = {
++  total_requests: number;
++  ok_requests: number;
++  error_requests: number;
++  quota_limit: number;
++  quota_used: number;
++  by_day: { date: string; requests: number; errors: number }[];
++  by_endpoint: { endpoint: string; requests: number }[];
++};
++
++export type UsageEventDto = {
++  id: string;
++  at: string;
++  api_key_id: string;
++  method: "GET" | "POST";
++  endpoint: string;
++  response_status: number | null;
++  latency_ms: number | null;
++};
++
++export type DashboardDto = {
++  files: number;
++  folders: number;
++  completed: number;
++  needs_review: number;
++  failed: number;
++  in_flight: number;
++  api_requests: number;
++  by_category: { category: DocumentCategory; count: number }[];
++};
++
++export type ReportDto = {
++  from: string;
++  to: string;
++  totals: {
++    documents: number;
++    jobs_submitted: number;
++    jobs_completed: number;
++    jobs_failed: number;
++    needs_review: number;
++    completion_rate: number;
++    avg_processing_ms: number;
++  };
++  by_day: { date: string; submitted: number; completed: number; failed: number }[];
++  by_category: { category: DocumentCategory; count: number }[];
++  processing_times_ms: number[];
++};
++
++export type ActivityDto = {
++  id: string;
++  at: string;
++  type: ActivityEvent["type"];
++  message: string;
++  document_id: string | null;
++};
++
++export type MemberDto = {
++  id: string;
++  name: string;
++  email: string;
++  position: string | null;
++  role: UserRole;
++  platform_role: PlatformRole | null;
++  disabled: boolean;
++  created_at: string;
++  last_login_at: string | null;
++};
++
++export type WorkspaceRoleDetailDto = {
++  id: string;
++  name: string;
++  description: string;
++  system: boolean;
++  permissions: PermissionNode[];
++};
++
++/** Extra fields of the audit list on top of the contract's `AuditLogDto`. */
++export type AuditDetailsDto = {
++  actor_name: string | null;
++  details: string;
++  resource: string | null;
++  severity: AuditSeverity;
++  changes: AuditChange[];
++};
++
++export type PlatformOverviewDto = {
++  users: { total: number; active: number; suspended: number; admins: number };
++  workspaces: number;
++  documents: number;
++  storage_bytes: number;
++  ocr: { total: number; completed: number; failed: number; in_flight: number; pages: number };
++  api_requests: number;
++  jobs_by_day: PlatformDailyJobs[];
++};
++
++export type PlatformWorkspaceDto = {
++  id: string;
++  name: string;
++  owners: { id: string; name: string; email: string }[];
++  member_count: number;
++  plan: string | null;
++  status: "active" | "suspended";
++  documents: number;
++  storage_bytes: number;
++  ocr_jobs: number;
++  created_at: string;
++};
++
++export type PlatformUsageDto = {
++  by_day: PlatformUsage["byDay"];
++  by_user: {
++    user_id: string;
++    name: string;
++    email: string;
++    documents: number;
++    storage_bytes: number;
++    ocr_jobs: number;
++    pages: number;
++  }[];
++  totals: { ocr_jobs: number; pages: number; api_requests: number; storage_bytes: number };
++};
++
++export type PlatformHealthDto = {
++  jobs: PlatformSystemStatus["jobs"];
++  /** `document` is a short reference: administrators do not see file names. */
++  recent_failures: { job_id: string; document: string; at: string; error: string }[];
++  api_requests: number;
++  api_errors: number;
++};
+diff --git a/frontend/tests/e2e/http-mode.spec.ts b/frontend/tests/e2e/http-mode.spec.ts
+new file mode 100644
+index 0000000..9be1303
+--- /dev/null
++++ b/frontend/tests/e2e/http-mode.spec.ts
+@@ -0,0 +1,181 @@
++import { expect, test, type Page } from "@playwright/test"
++
++/**
++ * The main flow against the real API. It needs the backend, its worker and the
++ * demo data (backend/README.md), and a dev server started with
++ * NEXT_PUBLIC_SMARTOCR_API_MODE=http. It changes data, so use a fresh database:
++ *
++ *   E2E_HTTP_PASSWORD=<SEED_PASSWORD> pnpm test:e2e http-mode
++ */
++const PASSWORD = process.env.E2E_HTTP_PASSWORD ?? ""
++const API = process.env.E2E_API_URL ?? "http://localhost:8000"
++const PNG = Buffer.from(
++  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
++  "base64"
++)
++const run = Date.now().toString(36)
++
++test.skip(!PASSWORD, "Set E2E_HTTP_PASSWORD to test against the real API.")
++
++async function signIn(page: Page, email: string, password = PASSWORD) {
++  await page.goto("/login")
++  await page.getByLabel("Email").fill(email)
++  await page.getByLabel("Password").fill(password)
++  await page.getByRole("button", { name: "Sign in", exact: true }).click()
++}
++
++async function itemAction(page: Page, item: string, action: string) {
++  const entry = page.getByRole("menuitem", { name: action })
++  // The list may still be refreshing after the previous change.
++  await expect(async () => {
++    await page
++      .getByRole("button", { name: `More actions for ${item}` })
++      .click({ timeout: 2000 })
++    await expect(entry).toBeVisible({ timeout: 1000 })
++  }).toPass({ timeout: 15_000 })
++  await entry.click()
++}
++
++test("a wrong password is refused, the right one opens the dashboard", async ({
++  page,
++}) => {
++  await signIn(page, "demo@smartocr.local", "not-the-password")
++  await expect(page.getByText(/email or password/i).first()).toBeVisible()
++  await expect(page).toHaveURL(/\/login/)
++  await signIn(page, "demo@smartocr.local")
++  await expect(page).toHaveURL(/\/dashboard/)
++  await page.reload()
++  await expect(page).toHaveURL(/\/dashboard/)
++})
++
++test("upload, OCR, correction and review", async ({ page }) => {
++  const name = `scan-${run}.png`
++  await signIn(page, "demo@smartocr.local")
++  await expect(page).toHaveURL(/\/dashboard/)
++  await page.goto("/ocr")
++  await page
++    .locator('input[type="file"]')
++    .setInputFiles({ name, mimeType: "image/png", buffer: PNG })
++  const field = page.locator("#field-page_1")
++  await expect(field).toHaveValue(/NOT REAL OCR/, { timeout: 30_000 })
++  await expect(page.getByAltText(`Preview of ${name}`)).toBeVisible()
++  await field.fill("line one\nline two")
++  await page.getByRole("button", { name: "Save corrections" }).click()
++  await expect(page.getByText(/corrections saved/i).first()).toBeVisible()
++
++  await page.goto("/documents")
++  await page.getByPlaceholder("Search documents").fill(name)
++  await expect(page.getByText(name).first()).toBeVisible()
++  await itemAction(page, name, "Open in OCR Workspace")
++  await expect(page.locator("#field-page_1")).toHaveValue(
++    "line one\nline two"
++  )
++})
++
++test("folders: create, refuse a duplicate, rename, trash and restore", async ({
++  page,
++}) => {
++  await signIn(page, "demo@smartocr.local")
++  await expect(page).toHaveURL(/\/dashboard/)
++  await page.goto("/documents")
++  const create = async (name: string) => {
++    await page.getByRole("button", { name: "New", exact: true }).click()
++    await page.getByRole("menuitem", { name: /new folder/i }).click()
++    await page.getByLabel("Name", { exact: true }).fill(name)
++    await page.getByRole("button", { name: "Create folder" }).click()
++  }
++  await create(`Tax ${run}`)
++  await expect(page.getByRole("dialog")).toHaveCount(0)
++  await create(`Tax ${run}`)
++  await expect(
++    page.getByRole("dialog").getByText(/already/i)
++  ).toBeVisible()
++  await page.keyboard.press("Escape")
++  await itemAction(page, `Tax ${run}`, "Rename")
++  await page.getByRole("dialog").getByRole("textbox").fill(`Taxes ${run}`)
++  await page.keyboard.press("Enter")
++  await expect(page.getByText(`Taxes ${run}`).first()).toBeVisible()
++
++  await itemAction(page, `Taxes ${run}`, "Move to trash")
++  await page
++    .getByRole("alertdialog")
++    .getByRole("button", { name: /trash/i })
++    .click()
++  await page.getByRole("link", { name: "Trash" }).click()
++  await itemAction(page, `Taxes ${run}`, "Restore")
++  await expect(page.getByText(/restored/i).first()).toBeVisible()
++})
++
++test("an API key works for a program and its requests are counted", async ({
++  page,
++  playwright,
++}) => {
++  await signIn(page, "demo@smartocr.local")
++  await expect(page).toHaveURL(/\/dashboard/)
++  await page.goto("/api-platform/keys")
++  await page.getByRole("button", { name: "Create API key" }).first().click()
++  await page.getByLabel("Name", { exact: true }).fill(`Server ${run}`)
++  await page
++    .getByRole("dialog")
++    .getByRole("button", { name: /create/i })
++    .click()
++  const dialog = page.getByRole("dialog", { name: "Copy your token now" })
++  const secret = (await dialog.innerText()).match(/smartocr_sk_[\w-]+/)?.[0]
++  expect(secret).toBeTruthy()
++
++  const program = await playwright.request.newContext({
++    extraHTTPHeaders: { "X-API-Key": secret!, "Idempotency-Key": `e2e-${run}` },
++  })
++  const sent = await program.post(
++    `${API}/api/v1/ocr/extract?name=api-${run}.png`,
++    { data: PNG }
++  )
++  expect(sent.status()).toBe(202)
++  await page.goto("/documents")
++  await page.getByPlaceholder("Search documents").fill(`api-${run}`)
++  await expect(page.getByText(`api-${run}.png`).first()).toBeVisible()
++})
++
++test("a viewer cannot upload, and a suspended person is signed out", async ({
++  page,
++  browser,
++}) => {
++  await signIn(page, "sophy@smartocr.local")
++  await expect(page).toHaveURL(/\/dashboard/)
++  const refused = await page.request.post(
++    `${API}/api/v1/documents?name=no.png`,
++    { data: PNG, headers: { Origin: "http://localhost:3000" } }
++  )
++  expect(refused.status()).toBe(403)
++
++  const context = await browser.newContext()
++  const admin = await context.newPage()
++  await signIn(admin, "admin@smartocr.local")
++  await expect(admin).toHaveURL(/\/(dashboard|admin)/)
++  await admin.goto("/admin/users")
++  const actions = admin
++    .getByRole("row", { name: /sophy@smartocr\.local/ })
++    .getByRole("button")
++  await actions.click()
++  await admin.getByRole("menuitem", { name: /suspend/i }).click()
++  await admin
++    .getByRole("alertdialog")
++    .getByRole("button", { name: /suspend/i })
++    .click()
++  await expect(
++    admin.getByRole("row", { name: /sophy.*Suspended/i })
++  ).toBeVisible()
++  await page.goto("/documents")
++  await expect(page).toHaveURL(/\/login/)
++
++  await actions.click()
++  await admin.getByRole("menuitem", { name: /reactivate/i }).click()
++  await admin
++    .getByRole("alertdialog")
++    .getByRole("button", { name: /reactivate/i })
++    .click()
++  await expect(
++    admin.getByRole("row", { name: /sophy.*Active/i })
++  ).toBeVisible()
++  await context.close()
++})
+diff --git a/frontend/tests/unit/http-client.test.ts b/frontend/tests/unit/http-client.test.ts
+index 39ad3bf..029704b 100644
+--- a/frontend/tests/unit/http-client.test.ts
++++ b/frontend/tests/unit/http-client.test.ts
+@@ -131,8 +131,113 @@ describe("http adapter", () => {
+     expect(init).toMatchObject({ method: "PUT", body: '{"platform_role":null}' });
+   });
+ 
+-  it("unimplemented endpoints fail loudly with 501", async () => {
+-    const { client } = clientWith();
+-    await expect(makeHttpApi(client).platform.getOverview()).rejects.toMatchObject({ status: 501, code: "not_implemented" });
++  it("operations the backend does not have fail loudly with 501", async () => {
++    const { client, fetchMock } = clientWith();
++    await expect(makeHttpApi(client).admin.updateRolePermissions("r1", [])).rejects.toMatchObject({
++      status: 501,
++      code: "not_implemented",
++    });
++    expect(fetchMock).not.toHaveBeenCalled();
++  });
++});
++
++describe("http adapter: workspace", () => {
++  const file = {
++    kind: "file",
++    id: "d1",
++    parent_id: null,
++    name: "scan.png",
++    mime_type: "image/png",
++    size_bytes: 10,
++    owner_id: "u1",
++    source: "upload",
++    category: null,
++    ocr_status: "processing",
++    page_count: null,
++    version: 1,
++    content_path: "/api/v1/documents/d1/content",
++    extracted_text: null,
++    extracted_fields: null,
++    corrected_fields: null,
++    created_at: "2026-12-01T00:00:00Z",
++    updated_at: "2026-12-01T00:00:00Z",
++    trashed_at: null,
++  };
++  const spies = () => ({ changed: vi.fn(), watch: vi.fn() });
++
++  it("sends the browser's list filters and maps a file", async () => {
++    const { client, fetchMock } = clientWith(jsonResponse(200, { items: [file], page: 2, page_size: 25, total: 26 }));
++    const refresh = spies();
++    const page = await makeHttpApi(client, BASE, refresh).documents.list({
++      parentId: "f1",
++      search: " scan ",
++      type: "image",
++      modifiedFrom: "2026-12-01T00:00:00.000Z",
++      sortBy: "sizeBytes",
++      sortDirection: "desc",
++      page: 2,
++      pageSize: 25,
++    });
++    const url = new URL(String(fetchMock.mock.calls[0][0]));
++    expect(Object.fromEntries(url.searchParams)).toEqual({
++      parent_id: "f1",
++      q: "scan",
++      type: "image",
++      modified_from: "2026-12-01",
++      sort: "size_bytes",
++      direction: "desc",
++      page: "2",
++      page_size: "25",
++    });
++    expect(page).toMatchObject({ total: 26, totalPages: 2 });
++    expect(page.items[0]).toMatchObject({
++      category: "other",
++      ocrStatus: "processing",
++      previewFixtureUrl: `${BASE}/api/v1/documents/d1/content`,
++    });
++    // A running job: the screen asks again later.
++    expect(refresh.watch).toHaveBeenCalledOnce();
++  });
++
++  it("uploads the picked file as raw bytes and refreshes the screen", async () => {
++    const { client, fetchMock } = clientWith(jsonResponse(201, { ...file, ocr_status: "not_processed" }));
++    const refresh = spies();
++    const picked = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("bytes"));
++    await makeHttpApi(client, BASE, refresh).documents.upload({
++      name: "ស្កេន 1.png",
++      mimeType: "image/png",
++      sizeBytes: 5,
++      parentId: null,
++      source: "upload",
++      objectUrl: "blob:x",
++    });
++    picked.mockRestore();
++    const [url, init] = fetchMock.mock.calls[0];
++    expect(new URL(String(url)).searchParams.get("name")).toBe("ស្កេន 1.png");
++    expect(init?.headers).toMatchObject({ "Content-Type": "application/octet-stream" });
++    expect(await new Response(init?.body).text()).toBe("bytes");
++    expect(refresh.changed).toHaveBeenCalledOnce();
++  });
++
++  it("shows a repeated OCR run as the next attempt", async () => {
++    const job = {
++      id: "j2",
++      document_id: "d1",
++      status: "completed",
++      run_number: 2,
++      created_at: "2026-12-01T00:00:00Z",
++      updated_at: "2026-12-01T00:00:00Z",
++      started_at: null,
++      finished_at: null,
++      duration_ms: null,
++      error_code: null,
++      error_message: null,
++      options: null,
++    };
++    const { client } = clientWith(jsonResponse(200, { items: [job], page: 1, page_size: 100, total: 1 }));
++    const refresh = spies();
++    const jobs = await makeHttpApi(client, BASE, refresh).ocr.listJobsForDocument("d1");
++    expect(jobs).toMatchObject([{ id: "j2", attempt: 2, status: "completed", options: undefined }]);
++    expect(refresh.watch).not.toHaveBeenCalled();
+   });
+ });

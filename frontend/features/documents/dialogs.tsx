@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +15,6 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Folder as FolderIcon, FolderClosed, FolderOpen } from "lucide-react";
 import { getApi, errorCodeOf, useMockQuery } from "@/lib/api/api-client";
-import { isFolderDescendant } from "@/lib/mock/db";
 import type { FileSystemItem, Folder } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +53,6 @@ export function NewFolderDialog({
     setPending(true);
     try {
       const folder = await getApi().documents.createFolder(parentId, trimmed);
-      toast.success(`Folder "${folder.name}" created`);
       onCreated?.(folder);
       onOpenChange(false);
       setName("");
@@ -143,7 +140,6 @@ export function RenameDialog({
     setPending(true);
     try {
       await getApi().documents.rename(item.id, trimmed);
-      toast.success(`Renamed to "${trimmed}"`);
       onOpenChange(false);
       onRenamed?.();
     } catch (err) {
@@ -246,7 +242,7 @@ function FolderTreeNode({
           disabled={disabled}
           onClick={() => onSelect(folder.id)}
         >
-          <FolderClosed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <FolderClosed className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
           <span className="truncate">{folder.name}</span>
           {disabled ? (
             <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">not allowed</span>
@@ -271,6 +267,16 @@ function FolderTreeNode({
         : null}
     </div>
   );
+}
+
+/** True when `folder` is somewhere below `ancestorId`. */
+function isInside(folder: { parentId: string | null }, ancestorId: string, parents: Map<string, string | null>): boolean {
+  let parent = folder.parentId;
+  for (let depth = 0; parent && depth <= parents.size; depth++) {
+    if (parent === ancestorId) return true;
+    parent = parents.get(parent) ?? null;
+  }
+  return false;
 }
 
 export function MoveDialog({
@@ -301,13 +307,14 @@ export function MoveDialog({
   // Disallow: the moved folder itself, its descendants, and trashed folders.
   const disabledIds = React.useMemo(() => {
     const disabled = new Set<string>();
+    const parents = new Map((foldersQuery.data ?? []).map((folder) => [folder.id, folder.parentId]));
     for (const folder of foldersQuery.data ?? []) {
       if (folder.trashedAt) disabled.add(folder.id);
     }
     for (const item of items.filter((i) => i.kind === "folder")) {
       disabled.add(item.id);
       for (const folder of foldersQuery.data ?? []) {
-        if (isFolderDescendant(item.id, folder.id)) disabled.add(folder.id);
+        if (isInside(folder, item.id, parents)) disabled.add(folder.id);
       }
     }
     return disabled;
@@ -318,11 +325,6 @@ export function MoveDialog({
     setError(undefined);
     try {
       await getApi().documents.move(items.map((i) => i.id), target);
-      toast.success(
-        target
-          ? `Moved ${items.length} item(s) to "${foldersQuery.data?.find((f) => f.id === target)?.name ?? target}"`
-          : `Moved ${items.length} item(s) to My Documents`,
-      );
       onOpenChange(false);
       onMoved?.();
     } catch (err) {

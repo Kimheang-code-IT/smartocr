@@ -21,6 +21,13 @@
 - Root `.gitignore`, `AGENTS.md` (remote version preserved + layout pointer) and `README.md` (remote version preserved + structure/quick-start sections) updated.
 - Repairs made to the relocated frontend (debugging, pre-existing WIP defects — not path-migration issues): corrupted `configs/tables/users.json` first line (`openc{` → `{`), zod v4 `.default({})` → `.prefault({})` in `lib/data-table/schema.ts`, `maxHeight` schema now `min(0)` (0 = unbounded), missing/typo imports and identifiers in the JSON DataTable (`components/shared/json-data-table/*`, `lib/data-table/*`), conditional-hook order fix in `table-footer.tsx`, effect-setState patterns converted to the adjusted-state-during-render pattern (`use-table-controller.ts`, `use-table-preferences.ts`), ref-in-render removed (`use-url-state.ts`).
 
+## Verified 2026-12-24: frontend speed, sample data and sign-in pages
+Branch `feature/22-production-wording`, not merged. Measured on one Windows laptop against a local production build with sample data; not measured on the live site or on real devices.
+- **Sample data:** every module has linked records (50 accounts, 13 workspaces, 244 documents, 224 OCR jobs, plus subscriptions, invoices, payments, rules and tickets). They are invented. The $19 and $59 plan prices are examples, not approved prices.
+- **Login and sign-up (Lighthouse mobile, median of 3):** performance 94 and 98, LCP 1.1 s, CLS 0, blocking time 292 ms and 169 ms (100 and 100, 64 ms and 51 ms before).
+- **Signed-in pages on a simulated slow phone (4x slower CPU, 1.6 Mbps), before and after:** first load LCP dashboard 5.1 to 4.0 s, documents 5.0 to 3.5 s, admin users 3.5 to 3.5 s. **The 2.5 s target is not met there.** Slowest measured interaction 640 to 208 ms (account menu; target 200 ms).
+- **Checks:** type check, lint (0 errors, 1 known warning), production build, 293 unit and integration tests and 24 browser tests pass, including the password reset, payment methods and subscribing to a plan (sample data only; no payment provider is connected).
+
 ## NOT verified
 - Any backend, worker, database schema, migration, Docker deployment or OCR model is implemented or working (backend/ and infrastructure/ contain planning documentation only).
 - Frontend connected to a real backend, storage or inference service — the demo runs entirely on the mock adapter.

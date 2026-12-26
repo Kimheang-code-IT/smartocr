@@ -1,8 +1,8 @@
 "use client"
 
+import { ModelLogo } from "@/components/shared/model-logo"
 import * as React from "react"
-import { ScanText } from "lucide-react"
-import { toast } from "sonner"
+import { jobModel } from "@/lib/ocr-options"
 
 import {
   Select,
@@ -14,7 +14,8 @@ import {
 import { AppPageLayout } from "@/components/shared/app-page-layout"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { PageHeader } from "@/components/shared/page-header"
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
+import { useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client"
+import { listJobRows } from "@/lib/api/job-rows"
 import { downloadTextFile, toCsv } from "@/lib/formatters"
 import type { Document, OcrJob } from "@/lib/types"
 
@@ -50,7 +51,6 @@ const STATUS: Record<OcrJob["status"], { tone: LogTone; label: string }> = {
   not_processed: { tone: "neutral", label: "Not processed" },
 }
 
-const MODEL = { name: "dots.mOCR", provider: "SmartOCR" }
 
 const COLUMNS: LogColumn<RequestRow>[] = [
   {
@@ -76,12 +76,11 @@ const COLUMNS: LogColumn<RequestRow>[] = [
   {
     id: "model",
     header: "Model",
-    cell: () => (
+    className: "hidden lg:table-cell",
+    cell: (row) => (
       <span className="flex items-center gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 text-white">
-          <ScanText className="size-5" />
-        </span>
-        <StackedCell primary={MODEL.name} secondary={MODEL.provider} />
+        <ModelLogo model={jobModel(row)} />
+        <StackedCell primary={jobModel(row).name} secondary={jobModel(row).provider} />
       </span>
     ),
   },
@@ -105,7 +104,7 @@ const COLUMNS: LogColumn<RequestRow>[] = [
     id: "pages",
     header: "Pages",
     align: "right",
-    className: "w-24 tabular-nums",
+    className: "hidden w-24 tabular-nums sm:table-cell",
     cell: (row) => row.document?.pageCount ?? "—",
   },
   {
@@ -119,30 +118,14 @@ const COLUMNS: LogColumn<RequestRow>[] = [
     id: "attempt",
     header: "Attempt",
     align: "right",
-    className: "w-24 tabular-nums",
+    className: "hidden w-24 tabular-nums md:table-cell",
     cell: (row) => row.attempt,
   },
 ]
 
 export function RequestsPage() {
   const version = useDataVersion()
-  const [refreshKey, setRefreshKey] = React.useState(0)
-  const query = useMockQuery(async () => {
-    const api = getApi()
-    const jobs = await api.ocr.listJobs()
-    const documents = await Promise.all(
-      [...new Set(jobs.map((job) => job.documentId))].map(async (id) => {
-        const item = await api.documents.get(id).catch(() => null)
-        return item?.kind === "file" ? item : null
-      })
-    )
-    const byId = new Map(
-      documents.filter((doc): doc is Document => doc !== null).map((doc) => [doc.id, doc])
-    )
-    return jobs
-      .map((job) => ({ ...job, document: byId.get(job.documentId) }))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  }, [version, refreshKey])
+  const query = useMockQuery(listJobRows, [version])
 
   const [status, setStatus] = React.useState("all")
   const [range, setRange] = React.useState<LogRange>("all")
@@ -163,7 +146,7 @@ export function RequestsPage() {
       ...rows.map((job) => [
         job.createdAt,
         job.status,
-        MODEL.name,
+        jobModel(job).name,
         job.document?.name ?? "",
         job.document?.pageCount ?? "",
         job.durationMs ? (job.durationMs / 1000).toFixed(2) : "",
@@ -171,7 +154,6 @@ export function RequestsPage() {
       ]),
     ])
     downloadTextFile("requests.csv", csv, "text/csv")
-    toast.success(`Exported ${rows.length} request(s).`)
   }
 
   return (
@@ -206,7 +188,7 @@ export function RequestsPage() {
               <RefreshButton
                 label="Refresh requests"
                 spinning={query.loading}
-                onClick={() => setRefreshKey((key) => key + 1)}
+                onClick={refreshQueries}
               />
             </>
           }
@@ -218,7 +200,7 @@ export function RequestsPage() {
           hidden={hidden}
           loading={query.loading}
           error={query.error}
-          onRetry={() => setRefreshKey((key) => key + 1)}
+          onRetry={refreshQueries}
           emptyTitle="No requests in range"
           emptyDescription="Run an OCR job from the OCR page or widen the date range."
         />

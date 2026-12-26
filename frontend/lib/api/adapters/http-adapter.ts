@@ -3,42 +3,59 @@ import {
   REAUTH_HEADER,
   type AdminUserDto,
   type AuditLogDto,
+  type DocumentDto,
+  type AddPaymentMethodResponse,
+  type InvoiceDto,
+  type PaymentMethodDto,
+  type PaymentDto,
+  type SubscribeRequest,
+  type SubscriptionDto,
+  type ItemDto,
   type Page,
   type ProfileDto,
   type SecurityDto,
   type SessionDto,
 } from "@/lib/api/admin-contracts";
+import type { AdminInvoice, Payment, PaymentMethod, Subscription } from "@/lib/billing";
+import { bumpVersion } from "@/lib/api/data-version";
+import { fromWire, toWire } from "@/lib/api/wire";
 import type { Preferences } from "@/lib/preferences-schema";
 import type { Api } from "@/lib/api/contracts";
 import { ApiHttpError, http, type HttpClient } from "@/lib/api/http-client";
 import {
   MockApiError,
   type AccountProfile,
+  type ActivityEvent,
+  type ApiKeyCreateResult,
+  type ApiKeySummary,
   type AuditLogEntry,
+  type ChatThread,
+  type DashboardMetrics,
+  type Document,
+  type FileSystemItem,
+  type Folder,
+  type OcrJob,
+  type OcrResult,
+  type OcrStatus,
+  type PlatformOverview,
+  type PlatformSystemStatus,
+  type PlatformUsage,
+  type PlatformWorkspace,
+  type ReportData,
+  type RoleDefinition,
   type SecurityOverview,
   type Session,
+  type UsageEvent,
+  type UsageSummary,
   type User,
+  type Workspace,
 } from "@/lib/types";
 
 /**
- * FastAPI transport.
- *
- * Implemented against the PROPOSED contracts in `admin-contracts.ts`:
- * auth (session cookie) and the user/audit parts of platform admin. Not
- * yet verified against a running backend — no backend exists yet.
- *
- * Everything else fails loudly with `not_implemented` (501) so nothing can
- * silently pretend to be a live service, and there is no fallback to mock
- * data on failure.
+ * FastAPI transport, written against the PROPOSED contracts in
+ * `admin-contracts.ts` and not yet verified against a running backend. There
+ * is no fallback to mock data: a failed request is an error.
  */
-
-function notImplemented(operation: string): never {
-  throw new MockApiError(
-    "not_implemented",
-    `"${operation}" requires the FastAPI backend, which is not connected in this frontend-only milestone.`,
-    501,
-  );
-}
 
 // ── Wire → UI mapping ─────────────────────────────────────────────────────────────────────
 
@@ -150,46 +167,189 @@ async function fetchAll<T>(client: HttpClient, path: string, query: Record<strin
   return items;
 }
 
-export function makeHttpApi(client: HttpClient = http): Api {
-  // async: callers always get a rejected promise, never a synchronous throw.
-  const fail = (name: string) => async () => notImplemented(name);
+/** Files and folders: `preview_url` is what the UI shows. */
+export function toItem(dto: ItemDto): FileSystemItem {
+  if (dto.kind === "folder") return fromWire<Folder>(dto);
+  const { preview_url, ...rest } = dto;
+  return { ...fromWire<Document>(rest), previewFixtureUrl: preview_url ?? undefined };
+}
+
+export function toSubscription(dto: SubscriptionDto): Subscription {
+  return {
+    id: dto.id,
+    workspaceId: dto.workspace_id,
+    workspaceName: dto.workspace_name,
+    ownerEmail: dto.owner_email,
+    planId: dto.plan_id,
+    planName: dto.plan_name,
+    status: dto.status,
+    amountCents: dto.amount_minor,
+    pagesPerMonth: dto.pages_per_month,
+    apiRequestsPerMonth: dto.api_requests_per_month,
+    createdAt: dto.created_at,
+    currentPeriodEnd: dto.amount_minor === 0 ? null : dto.current_period_end,
+  };
+}
+
+export function toPayment(dto: PaymentDto): Payment {
+  return {
+    id: dto.id,
+    workspaceId: dto.workspace_id,
+    workspaceName: dto.workspace_name,
+    invoiceNumber: dto.invoice_number,
+    amountCents: dto.amount_minor,
+    status: dto.status,
+    method: dto.method,
+    failureReason: dto.failure_reason,
+    createdAt: dto.created_at,
+  };
+}
+
+export function toInvoice(dto: InvoiceDto): AdminInvoice {
+  return {
+    id: dto.id,
+    number: dto.number,
+    workspaceId: dto.workspace_id,
+    workspaceName: dto.workspace_name,
+    name: `SmartOCR ${dto.plan_name} plan`,
+    kind: "subscription",
+    status: dto.amount_minor === 0 ? "no_charge" : dto.refunded ? "refunded" : dto.status === "paid" ? "paid" : "open",
+    date: dto.issued_at,
+    method: dto.method,
+    amountCents: dto.amount_minor,
+    currency: "USD",
+    pdfUrl: dto.pdf_url,
+  };
+}
+
+const isActive = (job: { status: OcrStatus }) => job.status === "queued" || job.status === "processing";
+const isIssued = (dto: InvoiceDto) => dto.status !== "draft" && dto.status !== "void";
+const ACTIVE_JOB_REFRESH_MS = 4000;
+
+/**
+ * `onChange` runs after every change, so open screens load again. It also runs
+ * a few seconds after a screen showed a job that is still running.
+ */
+export function makeHttpApi(send: HttpClient = http, onChange: () => void = () => {}): Api {
+  /** A call that changes workspace or platform data. */
+  const change = async <T>(...args: Parameters<HttpClient>): Promise<T> => {
+    const result = await send<T>(...args);
+    onChange();
+    return result;
+  };
+  const client = send;
+  const list = <T>(path: string, query?: Record<string, string>) =>
+    fetchAll<unknown>(client, path, query).then((items) => fromWire<T[]>(items));
+  const latest = <T>(path: string, limit: number) =>
+    client<Page<unknown>>(path, { query: { page: 1, page_size: Math.min(limit, 100) } }).then((page) => fromWire<T[]>(page.items));
+
+  let refresh: ReturnType<typeof setTimeout> | undefined;
+  const watch = <T>(value: T, running: boolean): T => {
+    if (running && !refresh) {
+      refresh = setTimeout(() => {
+        refresh = undefined;
+        onChange();
+      }, ACTIVE_JOB_REFRESH_MS);
+    }
+    return value;
+  };
+  const watchJobs = (jobs: OcrJob[]) => watch(jobs, jobs.some(isActive));
+  const watchItem = (item: FileSystemItem) => watch(item, item.kind === "file" && isActive({ status: item.ocrStatus }));
+
   return {
     mode: "http",
     documents: {
-      list: fail("documents.list"),
-      get: fail("documents.get"),
-      getPath: fail("documents.getPath"),
-      listAllFolders: fail("documents.listAllFolders"),
-      createFolder: fail("documents.createFolder"),
-      upload: fail("documents.upload"),
-      rename: fail("documents.rename"),
-      move: fail("documents.move"),
-      copy: fail("documents.copy"),
-      trash: fail("documents.trash"),
-      restore: fail("documents.restore"),
-      removePermanently: fail("documents.removePermanently"),
-      updateExtraction: fail("documents.updateExtraction"),
-      searchAll: fail("documents.searchAll"),
+      async list(query) {
+        const page = await client<Page<ItemDto>>(endpointPath("listDocuments"), { query: { ...toWire(query) } });
+        return {
+          items: page.items.map(toItem).map(watchItem),
+          page: page.page,
+          pageSize: page.page_size,
+          total: page.total,
+          totalPages: Math.max(1, Math.ceil(page.total / page.page_size)),
+        };
+      },
+      get: async (id) => watchItem(toItem(await client<ItemDto>(endpointPath("getDocument", { id })))),
+      getPath: async (id) => (id ? fromWire<Folder[]>(await client(endpointPath("folderPath", { id }))) : []),
+      listAllFolders: () => list<Folder>(endpointPath("listFolders")),
+      createFolder: async (parentId, name) =>
+        fromWire<Folder>(await change(endpointPath("createFolder"), { method: "POST", body: { parent_id: parentId, name } })),
+      async upload(input) {
+        if (!input.file) throw new MockApiError("validation", "Choose a file to upload.", 422);
+        const body = new FormData();
+        body.set("file", input.file, input.name);
+        if (input.parentId) body.set("parent_id", input.parentId);
+        const doc = toItem(await change<ItemDto>(endpointPath("uploadDocument"), { method: "POST", body })) as Document;
+        // Show the local copy until the server has a preview.
+        return doc.previewFixtureUrl ? doc : { ...doc, localObjectUrl: input.objectUrl };
+      },
+      async rename(id, name) {
+        await change(endpointPath("renameDocument", { id }), { method: "PATCH", body: { name } });
+      },
+      async move(ids, targetFolderId) {
+        await change(endpointPath("moveDocuments"), { method: "POST", body: { ids, target_folder_id: targetFolderId } });
+      },
+      copy: async (id, targetFolderId) =>
+        toItem(await change<ItemDto>(endpointPath("copyDocument", { id }), { method: "POST", body: { target_folder_id: targetFolderId } })),
+      async trash(ids) {
+        await change(endpointPath("trashDocuments"), { method: "POST", body: { ids } });
+      },
+      async restore(ids) {
+        await change(endpointPath("restoreDocuments"), { method: "POST", body: { ids } });
+      },
+      async removePermanently(ids) {
+        await change(endpointPath("deleteDocuments"), { method: "POST", body: { ids } });
+      },
+      async emptyTrash() {
+        await change(endpointPath("emptyTrash"), { method: "POST" });
+      },
+      updateExtraction: async (id, fields, options) =>
+        toItem(
+          await change<ItemDto>(endpointPath("updateExtraction", { id }), {
+            method: "PUT",
+            body: { fields, mark_reviewed: options?.markReviewed ?? false },
+          }),
+        ) as Document,
+      async searchAll(term, limit = 20) {
+        if (!term.trim()) return [];
+        const page = await client<Page<DocumentDto>>(endpointPath("searchDocuments"), {
+          query: { q: term.trim(), page: 1, page_size: limit },
+        });
+        return page.items.map((item) => toItem(item) as Document);
+      },
     },
     ocr: {
-      start: fail("ocr.start"),
-      getJob: fail("ocr.getJob"),
-      listJobs: fail("ocr.listJobs"),
-      listJobsForDocument: fail("ocr.listJobsForDocument"),
-      retry: fail("ocr.retry"),
+      start: async (id, options) =>
+        fromWire<OcrJob>(await change(endpointPath("startOcr", { id }), { method: "POST", body: toWire(options ?? {}) })),
+      getJob: async (id) => fromWire<OcrJob>(await client(endpointPath("getJob", { id }))),
+      listJobs: async () => watchJobs(await list<OcrJob>(endpointPath("listJobs"))),
+      listJobsForDocument: async (id) => watchJobs(await list<OcrJob>(endpointPath("listDocumentJobs", { id }))),
+      retry: async (id) => fromWire<OcrJob>(await change(endpointPath("retryJob", { id }), { method: "POST" })),
+      getResult: async (id) => fromWire<OcrResult>(await client(endpointPath("getJobResult", { id }))),
     },
     assistant: {
-      listThreads: fail("assistant.listThreads"),
-      getThread: fail("assistant.getThread"),
-      send: fail("assistant.send"),
-      runAction: fail("assistant.runAction"),
-      cancelAction: fail("assistant.cancelAction"),
+      listThreads: () => list<ChatThread>(endpointPath("listThreads")),
+      getThread: async (id) => fromWire(await client(endpointPath("getThread", { id }))),
+      send: async ({ signal, ...input }) =>
+        fromWire(await change(endpointPath("sendMessage"), { method: "POST", body: toWire(input), signal })),
+      async runAction(id) {
+        await change(endpointPath("runAssistantAction", { id }), { method: "POST" });
+      },
+      async cancelAction(id) {
+        await change(endpointPath("cancelAssistantAction", { id }), { method: "POST" });
+      },
+      async rateMessage(id, rating) {
+        await change(endpointPath("rateAssistantMessage", { id }), { method: "PUT", body: { rating } });
+      },
     },
     keys: {
-      list: fail("keys.list"),
-      create: fail("keys.create"),
-      revoke: fail("keys.revoke"),
-      rotate: fail("keys.rotate"),
+      list: () => list<ApiKeySummary>(endpointPath("listKeys")),
+      create: async (label) =>
+        fromWire<ApiKeyCreateResult>(await change(endpointPath("createKey"), { method: "POST", body: { label } })),
+      async revoke(id) {
+        await change(endpointPath("revokeKey", { id }), { method: "DELETE" });
+      },
+      rotate: async (id) => fromWire<ApiKeyCreateResult>(await change(endpointPath("rotateKey", { id }), { method: "POST" })),
     },
     auth: {
       async getSession() {
@@ -201,7 +361,7 @@ export function makeHttpApi(client: HttpClient = http): Api {
           throw error;
         }
       },
-      listUsers: fail("auth.listUsers"),
+      listUsers: () => list<User>(endpointPath("listMembers")),
       async login(input) {
         return toSession(await client<SessionDto>(endpointPath("login"), { method: "POST", body: input }));
       },
@@ -211,18 +371,54 @@ export function makeHttpApi(client: HttpClient = http): Api {
       async logout() {
         await client<void>(endpointPath("logout"), { method: "POST" });
       },
+      async requestPasswordReset(email) {
+        await client<void>(endpointPath("requestPasswordReset"), { method: "POST", body: { email } });
+        return {};
+      },
+      async resetPassword({ email, code, newPassword }) {
+        await client<void>(endpointPath("resetPassword"), { method: "POST", body: { email, code, new_password: newPassword } });
+      },
     },
     workspaces: {
-      list: fail("workspaces.list"),
-      create: fail("workspaces.create"),
-      switchTo: fail("workspaces.switchTo"),
+      list: () => list<Workspace>(endpointPath("listMyWorkspaces")),
+      create: async (name) =>
+        fromWire<Workspace>(await change(endpointPath("createWorkspace"), { method: "POST", body: { name } })),
+      async switchTo(id) {
+        await change(endpointPath("switchWorkspace"), { method: "PUT", body: { workspace_id: id } });
+      },
     },
     reports: {
-      getReport: fail("reports.getReport"),
-      getDashboard: fail("reports.getDashboard"),
-      getUsage: fail("reports.getUsage"),
-      listActivity: fail("reports.listActivity"),
-      listUsageEvents: fail("reports.listUsageEvents"),
+      getReport: async (range) => fromWire<ReportData>(await client(endpointPath("getReport"), { query: range })),
+      getDashboard: async () => fromWire<DashboardMetrics>(await client(endpointPath("getDashboard"))),
+      getUsage: async (range) => fromWire<UsageSummary>(await client(endpointPath("getUsage"), { query: range })),
+      listActivity: (limit = 12) => latest<ActivityEvent>(endpointPath("listActivity"), limit),
+      listUsageEvents: (limit = 12) => latest<UsageEvent>(endpointPath("listUsageEvents"), limit),
+    },
+    billing: {
+      listInvoices: async () => (await fetchAll<InvoiceDto>(client, endpointPath("myInvoices"))).filter(isIssued).map(toInvoice),
+      getSubscription: async () => toSubscription(await client<SubscriptionDto>(endpointPath("mySubscription"))),
+      subscribe: async ({ planId, interval, paymentMethod }) => {
+        const body: SubscribeRequest = {
+          plan_id: planId,
+          interval,
+          payment_method_id: "id" in paymentMethod ? paymentMethod.id : null,
+          payment_method_type: "type" in paymentMethod ? paymentMethod.type : null,
+        };
+        const answer = await change<AddPaymentMethodResponse>(endpointPath("subscribe"), { method: "POST", body });
+        return { redirectUrl: answer.redirect_url };
+      },
+      listPaymentMethods: async () =>
+        fromWire<PaymentMethod[]>(await fetchAll<PaymentMethodDto>(client, endpointPath("listPaymentMethods"))),
+      addPaymentMethod: async (type) => {
+        const answer = await change<AddPaymentMethodResponse>(endpointPath("addPaymentMethod"), { method: "POST", body: { type } });
+        return { redirectUrl: answer.redirect_url };
+      },
+      setDefaultPaymentMethod: async (id) => {
+        await change(endpointPath("setDefaultPaymentMethod", { method_id: id }), { method: "PATCH", body: { is_default: true } });
+      },
+      removePaymentMethod: async (id) => {
+        await change(endpointPath("removePaymentMethod", { method_id: id }), { method: "DELETE" });
+      },
     },
     preferences: {
       get: () => client<Preferences>(endpointPath("getPreferences")),
@@ -279,9 +475,9 @@ export function makeHttpApi(client: HttpClient = http): Api {
           client<{ revoked: number }>(endpointPath("revokeOtherSessions"), { method: "DELETE", headers: reauth(token) }),
         exportData: () => client<Record<string, unknown>>(endpointPath("exportData")),
         clearOcrHistory: (token) =>
-          client<{ removed: number }>(endpointPath("clearOcrHistory"), { method: "DELETE", headers: reauth(token) }),
+          change<{ removed: number }>(endpointPath("clearOcrHistory"), { method: "DELETE", headers: reauth(token) }),
         deleteOwnDocuments: (token) =>
-          client<{ removed: number }>(endpointPath("deleteOwnDocuments"), { method: "DELETE", headers: reauth(token) }),
+          change<{ removed: number }>(endpointPath("deleteOwnDocuments"), { method: "DELETE", headers: reauth(token) }),
         async deleteAccount(input, token) {
           await client<void>(endpointPath("deleteAccount"), {
             method: "DELETE",
@@ -292,44 +488,54 @@ export function makeHttpApi(client: HttpClient = http): Api {
       } satisfies Api["account"];
     })(),
     admin: {
-      listUsers: fail("admin.listUsers"),
-      inviteUser: fail("admin.inviteUser"),
-      updateRole: fail("admin.updateRole"),
-      setDisabled: fail("admin.setDisabled"),
-      removeUser: fail("admin.removeUser"),
-      listRoles: fail("admin.listRoles"),
-      updateRolePermissions: fail("admin.updateRolePermissions"),
-      listAuditLogs: fail("admin.listAuditLogs"),
+      listUsers: () => list<User>(endpointPath("listMembers")),
+      inviteUser: async (input) => fromWire<User>(await change(endpointPath("inviteMember"), { method: "POST", body: toWire(input) })),
+      async updateRole(id, role) {
+        await change(endpointPath("updateMember", { id }), { method: "PATCH", body: { role } });
+      },
+      async setDisabled(id, disabled) {
+        await change(endpointPath("updateMember", { id }), { method: "PATCH", body: { disabled } });
+      },
+      async removeUser(id) {
+        await change(endpointPath("removeMember", { id }), { method: "DELETE" });
+      },
+      listRoles: () => list<RoleDefinition>(endpointPath("listWorkspaceRoles")),
+      updateRolePermissions: async (id, permissions) =>
+        fromWire<RoleDefinition>(await change(endpointPath("updateWorkspaceRole", { id }), { method: "PUT", body: { permissions } })),
+      async listAuditLogs() {
+        return (await fetchAll<AuditLogDto>(client, endpointPath("workspaceAuditLogs"))).map(toAuditEntry);
+      },
     },
-    // /api/v1/admin/* — overview, workspaces, usage and system still need
-    // their UI types aligned with the DTOs before they can be mapped.
     platform: {
-      getOverview: fail("platform.getOverview"),
+      getOverview: async () => fromWire<PlatformOverview>(await client(endpointPath("overview"))),
       async listUsers() {
         return (await fetchAll<AdminUserDto>(client, endpointPath("listUsers"))).map(toUser);
       },
       async updateUser(userId, input) {
-        const dto = await client<AdminUserDto>(endpointPath("updateUser", { user_id: userId }), {
+        const dto = await change<AdminUserDto>(endpointPath("updateUser", { user_id: userId }), {
           method: "PATCH",
           body: { name: input.name, position: input.position ?? null },
         });
         return toUser(dto);
       },
       async setUserSuspended(userId, suspended) {
-        await client<void>(endpointPath("setUserStatus", { user_id: userId }), {
+        await change<void>(endpointPath("setUserStatus", { user_id: userId }), {
           method: "PUT",
           body: { status: suspended ? "suspended" : "active" },
         });
       },
       async setPlatformRole(userId, role) {
-        await client<void>(endpointPath("setPlatformRole", { user_id: userId }), {
+        await change<void>(endpointPath("setPlatformRole", { user_id: userId }), {
           method: "PUT",
           body: { platform_role: role },
         });
       },
-      listWorkspaces: fail("platform.listWorkspaces"),
-      getUsage: fail("platform.getUsage"),
-      getSystemStatus: fail("platform.getSystemStatus"),
+      listWorkspaces: () => list<PlatformWorkspace>(endpointPath("listWorkspaces")),
+      listSubscriptions: async () => (await fetchAll<SubscriptionDto>(client, endpointPath("listSubscriptions"))).map(toSubscription),
+      listPayments: async () => (await fetchAll<PaymentDto>(client, endpointPath("listPayments"))).map(toPayment),
+      listInvoices: async () => (await fetchAll<InvoiceDto>(client, endpointPath("listInvoices"))).filter(isIssued).map(toInvoice),
+      getUsage: async (days) => fromWire<PlatformUsage>(await client(endpointPath("usage"), { query: { days } })),
+      getSystemStatus: async () => fromWire<PlatformSystemStatus>(await client(endpointPath("systemHealth"))),
       async listAuditLogs() {
         return (await fetchAll<AuditLogDto>(client, endpointPath("auditLogs"), { scope: "platform" })).map(toAuditEntry);
       },
@@ -337,4 +543,5 @@ export function makeHttpApi(client: HttpClient = http): Api {
   };
 }
 
-export const httpApi = makeHttpApi();
+/** The transport the app uses; `makeHttpApi` takes its parts for tests. */
+export const httpApi = () => makeHttpApi(http, bumpVersion);

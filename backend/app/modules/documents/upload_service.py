@@ -16,9 +16,14 @@ Joins the pieces that already exist into one business operation
    the staged object is deleted and the original error is raised.
 6. If that **compensating delete also fails**, the deletion obligation is
    handed to the injected ``obligation_sink`` and the original error is
-   still raised. The durable ``object_deletions`` table is not in the
-   provisional schema (``B-04``), so where the obligation goes is the
-   caller's wiring decision.
+   still raised. Wire ``DeletionQueue.record`` (``object_cleanup.py``) as the
+   sink to save it in ``object_deletions``. If the sink fails as well, the key
+   is logged as an error, because then no other record of the file exists.
+
+7. If the error comes from COMMIT itself, the row may exist (for example, the
+   connection broke before the answer arrived). The object is then kept and
+   handed to the sink too; the clean-up deletes it only if no document uses it
+   (``F-C04-01``).
 
 Errors are translated to domain errors: intake policy → ``ValidationFailed`` /
 ``PayloadTooLarge`` / ``UnsupportedMediaType``; storage failure →
@@ -43,11 +48,14 @@ Status: AI-drafted under ``DEC-22``; student review pending; ``B-04``/``B-05``/
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import BinaryIO
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.uow import UnitOfWork
@@ -74,11 +82,14 @@ from app.shared.intake import (
 )
 from app.shared.storage.port import StorageError, StoragePort
 from app.shared.storage.upload import (
+    CommitOutcomeUnknownError,
     CompensationFailedError,
     ObjectDeletionObligation,
     commit_staged_object,
     stage_document,
 )
+
+logger = logging.getLogger(__name__)
 
 UPLOAD_ACTION = "documents.upload"
 
@@ -91,6 +102,8 @@ class IntakePolicy:
 
     allowed_mime_types: frozenset[str]
     max_bytes: int
+    #: ``(file name, bytes) -> content type``; without it only signatures count.
+    recognize: Callable[[str, bytes], str | None] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.allowed_mime_types, frozenset) or not self.allowed_mime_types:
@@ -144,6 +157,7 @@ class DocumentUploadService:
                 stream,
                 allowed_mime_types=self._policy.allowed_mime_types,
                 max_bytes=self._policy.max_bytes,
+                recognize=partial(self._policy.recognize, name) if self._policy.recognize else None,
             )
         except IntakeValidationError as error:
             raise _intake_error(error) from error
@@ -162,16 +176,36 @@ class DocumentUploadService:
             storage_key=staged.key,
         )
 
+        commit_started = False
+
         def commit() -> DocumentRecord:
+            nonlocal commit_started
             with self._uow_factory() as uow:
-                return self._repository_factory(uow.session).add(actor.scope(), new_document)
+                record = self._repository_factory(uow.session).add(actor.scope(), new_document)
+                commit_started = True  # leaving this block sends COMMIT
+            return record
+
+        def outcome_unknown(error: Exception) -> bool:
+            # Before COMMIT, an error always means a rollback. During COMMIT,
+            # only a constraint error proves that nothing was saved.
+            return commit_started and not isinstance(error, IntegrityError)
 
         try:
-            return commit_staged_object(self._storage, staged.key, commit)
-        except CompensationFailedError as failure:
-            # Both the commit and the clean-up failed: hand over the promise to
-            # delete later, then report the ORIGINAL failure to the caller.
-            self._obligation_sink(failure.obligation)
+            return commit_staged_object(
+                self._storage, staged.key, commit, outcome_unknown=outcome_unknown
+            )
+        except (CompensationFailedError, CommitOutcomeUnknownError) as failure:
+            # The object could not be deleted, or must not be deleted yet: hand
+            # it over for later, then report the ORIGINAL failure to the caller.
+            try:
+                self._obligation_sink(failure.obligation)
+            except Exception as sink_error:
+                # Often the same database outage. The key holds only random
+                # IDs, and this line is the last trace of the file.
+                logger.error(
+                    "object_deletion_not_recorded key=%s error=%s",
+                    failure.obligation.key, type(sink_error).__name__,
+                )
             raise failure.commit_error from failure
 
 
@@ -194,7 +228,9 @@ def _intake_error(error: IntakeValidationError) -> Exception:
     if isinstance(error, DocumentTooLarge):
         return PayloadTooLarge(str(error), details={"field": "file"})
     if isinstance(error, UnsupportedContentType):
-        return UnsupportedMediaType(str(error), details={"field": "file"})
+        return UnsupportedMediaType(
+            "This type of file can't be used here, or the file doesn't match its name.", details={"field": "file"}
+        )
     if isinstance(error, EmptyDocument):
         return ValidationFailed(str(error), details={"field": "file", "reason": "empty"})
     return ValidationFailed(str(error), details={"field": "file"})

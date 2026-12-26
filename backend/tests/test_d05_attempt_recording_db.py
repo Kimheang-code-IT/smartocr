@@ -3,13 +3,14 @@
 Spec: docs/09-implementation/backend/D05-worker-integration-2026-12-15.md
 AI-written under DEC-23. Real migrations under the B04-R01 guard; synthetic data.
 
-``simulate_claim`` is a TEST-ONLY stand-in for the claim mechanism, which is
-open decision D3. It writes the state D01-T3 describes (processing, lease,
+``simulate_claim`` is a TEST-ONLY way to claim one chosen job. The real claim
+(``queue.claim_next``) takes the oldest job and has its own tests. It writes the state D01-T3 describes (processing, lease,
 attempt_count, open attempt row) so the recording side can be verified now.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import uuid
 from dataclasses import dataclass
@@ -87,7 +88,7 @@ class World:
 def world(migrated_engine: Engine) -> World:
     with session_scope(create_session_factory(migrated_engine)) as session:
         account, other = Account(name="A"), Account(name="B")
-        user = User(oidc_subject="sub-a", email="a@example.com", display_name="a")
+        user = User(oidc_subject="sub-a", oidc_issuer="https://idp.example.test", email="a@example.com", display_name="a")
         session.add_all([account, other, user])
         session.flush()
         make_member(session, account.id, user.id)
@@ -114,7 +115,7 @@ def world(migrated_engine: Engine) -> World:
 
 
 def simulate_claim(world: World, job_id: uuid.UUID, worker: str = "w1") -> ClaimedJob:
-    """TEST-ONLY stand-in for D01-T3 (the claim, D3 open)."""
+    """TEST-ONLY stand-in for D01-T3, for one chosen job."""
     token = uuid.uuid4()
     with world.engine.begin() as c:
         row = c.execute(
@@ -123,7 +124,9 @@ def simulate_claim(world: World, job_id: uuid.UUID, worker: str = "w1") -> Claim
                 "lease_owner=:w, lease_token=:t, lease_expires_at=now()+interval '5 minutes', "
                 "started_at=coalesce(started_at, now()), next_retry_at=NULL "
                 "WHERE id=:j AND status='queued' "
-                "RETURNING account_id, document_id, attempt_count, max_attempts"
+                "RETURNING account_id, document_id, attempt_count, max_attempts, "
+                "(SELECT storage_key FROM documents d WHERE d.id=document_id) AS storage_key, "
+                "(SELECT mime_type FROM documents d WHERE d.id=document_id) AS mime_type"
             ),
             {"w": worker, "t": token, "j": job_id},
         ).one()
@@ -134,7 +137,8 @@ def simulate_claim(world: World, job_id: uuid.UUID, worker: str = "w1") -> Claim
             ),
             {"i": uuid.uuid4(), "j": job_id, "a": row.account_id, "n": row.attempt_count, "w": worker, "t": token},
         )
-    return ClaimedJob(job_id, row.account_id, row.document_id, row.attempt_count, row.max_attempts, token)
+    return ClaimedJob(job_id, row.account_id, row.document_id, row.attempt_count, row.max_attempts, token,
+                      row.storage_key, row.mime_type)
 
 
 def page(n: int, raw: str) -> ProcessedPage:
@@ -226,7 +230,7 @@ def test_d05_db_03_terminal_failure_finishes_the_job(world):
 def test_d05_db_10_a_wrong_token_writes_nothing(world):
     job_id = world.start()
     claimed = simulate_claim(world, job_id)
-    forged = ClaimedJob(claimed.job_id, claimed.account_id, claimed.document_id, 1, 3, uuid.uuid4())
+    forged = dataclasses.replace(claimed, lease_token=uuid.uuid4())
     with pytest.raises(StaleAttempt):
         record(world, forged, completed(1, page(1, "x")))
     assert job_row(world, job_id)["status"] == "processing"
@@ -269,7 +273,7 @@ def test_d05_db_13_a_different_outcome_after_finishing_is_stale(world):
 def test_d05_db_14_another_account_cannot_record_on_the_job(world):
     job_id = world.start()
     claimed = simulate_claim(world, job_id)
-    foreign = ClaimedJob(job_id, world.other_account, claimed.document_id, 1, 3, claimed.lease_token)
+    foreign = dataclasses.replace(claimed, account_id=world.other_account)
     with pytest.raises(StaleAttempt):
         record(world, foreign, completed(1, page(1, "x")))
     assert job_row(world, job_id)["status"] == "processing"
@@ -465,7 +469,7 @@ def test_d05_db_25_a_claim_naming_another_document_writes_nothing(world):
         )
     job_id = world.start()
     claimed = simulate_claim(world, job_id)
-    wrong = ClaimedJob(claimed.job_id, claimed.account_id, other_doc, 1, 3, claimed.lease_token)
+    wrong = dataclasses.replace(claimed, document_id=other_doc)
     with pytest.raises(StaleAttempt):
         record(world, wrong, completed(1, page(1, "misfiled")))
     assert pages_of(world, job_id) == [] and job_row(world, job_id)["status"] == "processing"

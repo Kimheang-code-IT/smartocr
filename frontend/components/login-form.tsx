@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -18,8 +17,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { AuthSocialButtons } from "@/components/auth-social-buttons";
 import { PasswordInput } from "@/components/shared/password-input";
+import { AssistantIcon } from "@/components/assistant/assistant-icon";
 import { AuthMediaPanel } from "@/components/auth-media-panel";
-import { RUNTIME } from "@/lib/config/runtime";
+import { PreviewNotice } from "@/components/preview-notice";
+import { RUNTIME, UNAVAILABLE_MESSAGE } from "@/lib/config/runtime";
 import { useSession } from "@/lib/session";
 import { APP_NAME, ROUTES } from "@/lib/config/env";
 
@@ -33,9 +34,7 @@ export function LoginForm({
   ...props
 }: React.ComponentProps<"div">) {
   const { login } = useSession();
-  // Demo accounts are only pre-filled/advertised when demo auth is enabled
-  // (development, or an explicit NEXT_PUBLIC_SMARTOCR_DEMO=true build).
-  const [email, setEmail] = React.useState(RUNTIME.demoAuth ? "demo@smartocr.local" : "");
+  const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | undefined>(undefined);
   const [pending, setPending] = React.useState(false);
@@ -51,17 +50,17 @@ export function LoginForm({
       return;
     }
     // Stay pending: the auth layout now routes the user by role.
-    toast.success("Signed in to SmartOCR");
   };
 
   return (
     <div className={cn("flex flex-col gap-3", className)} {...props}>
       <Card className="overflow-hidden p-0">
-        <CardContent className="grid p-0 md:grid-cols-2">
-          <form className="p-5 md:p-6" onSubmit={handleSubmit} noValidate>
-            <FieldGroup className="gap-4 **:data-[slot=field]:gap-2">
+        <CardContent className="grid p-0 md:min-h-[32.5rem] md:grid-cols-2">
+          <form className="flex flex-col justify-center p-6 md:px-10 md:py-7" onSubmit={handleSubmit} noValidate>
+            <FieldGroup className="gap-3.5 **:data-[slot=field]:gap-1.5 [&_input]:h-9 [&_[data-slot=input-group]]:h-9 [&_[data-slot=button][type=submit]]:h-9">
               <div className="flex flex-col items-center gap-1 text-center">
-                <h1 className="text-xl font-bold">Welcome back</h1>
+                <AssistantIcon className="mb-2 size-10 text-black dark:text-white" />
+                <h1 className="text-2xl font-bold">Welcome back</h1>
                 <p className="text-sm text-balance text-muted-foreground">
                   Sign in to your {APP_NAME} workspace
                 </p>
@@ -101,11 +100,7 @@ export function LoginForm({
                 {error ? (
                   <FieldError>{error}</FieldError>
                 ) : RUNTIME.configError ? (
-                  <FieldError>{RUNTIME.configError}</FieldError>
-                ) : RUNTIME.demoAuth ? (
-                  <FieldDescription>
-                    Demo: any password of 8+ characters works. Admin: admin@smartocr.local
-                  </FieldDescription>
+                  <FieldError>{UNAVAILABLE_MESSAGE}</FieldError>
                 ) : null}
               </Field>
               <Field>
@@ -125,9 +120,7 @@ export function LoginForm({
           <AuthMediaPanel />
         </CardContent>
       </Card>
-      <FieldDescription className="px-4 text-center text-xs text-foreground/70">
-        By continuing, you agree to our Terms of Service and Privacy Policy.
-      </FieldDescription>
+      <PreviewNotice />
     </div>
   )
 }

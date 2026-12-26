@@ -15,6 +15,7 @@ docs/09-implementation/
 ├── README.md          # this file: purpose, conventions, status vocabulary
 ├── PROGRESS.md        # persistent roadmap progress register (resume point)
 ├── TEMPLATE.md        # implementation record / ADR / bug record templates
+├── THESIS_CAPTURE.md  # what each task must save for the thesis book, and where it already is
 ├── backend/           # backend implementation records and audits
 ├── development-logs/  # dated session logs (what happened, what was verified)
 ├── traceability/      # blocker/decision register, requirement→code→test mapping

@@ -44,7 +44,7 @@ describe("notifications per portal", () => {
     expect(screen.queryByText("OCR completed")).toBeNull();
     expect(screen.queryByText("Document uploaded")).toBeNull();
 
-    fireEvent.click(screen.getByText("User suspended"));
+    fireEvent.click(screen.getAllByText("User suspended")[0]);
     expect(push).toHaveBeenCalledWith("/admin/users");
   });
 

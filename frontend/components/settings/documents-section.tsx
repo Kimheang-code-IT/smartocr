@@ -3,6 +3,7 @@
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
 
+import { ModelLogo } from "@/components/shared/model-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,7 +17,9 @@ import {
   useSavePreference,
 } from "@/components/settings/shared";
 import { getApi, useMockQuery } from "@/lib/api/api-client";
-import { availableOcrModels, readEnabledModels, resolveModel, supportedOutputFormats, supportsLayout } from "@/lib/ocr-options";
+import { useWorkspaceState } from "@/hooks/use-workspace-state";
+import { DEFAULT_ENABLED, ENABLED_KEY } from "@/lib/models-catalog";
+import { availableOcrModels, resolveModel, supportedOutputFormats, supportsLayout } from "@/lib/ocr-options";
 import { usePreferences, useT } from "@/lib/preferences";
 import {
   applyNamingTemplate,
@@ -53,7 +56,8 @@ function DocumentsForm() {
 
   // Only the models this workspace enabled (API › Models), and only the
   // outputs/layout options that model supports.
-  const [enabled] = React.useState(readEnabledModels);
+  const [storedModels] = useWorkspaceState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED);
+  const enabled = { ...DEFAULT_ENABLED, ...storedModels };
   const models = availableOcrModels(enabled);
   const model = resolveModel(d.modelId, enabled);
   const outputs = supportedOutputFormats(model);
@@ -116,6 +120,7 @@ function DocumentsForm() {
             <SelectContent>
               {models.map((m) => (
                 <SelectItem key={m.id} value={m.id}>
+                  <ModelLogo model={m} className="size-5 rounded-sm p-0.5" />
                   {m.name}
                   {m.status === "primary" ? " (workspace default)" : ""}
                 </SelectItem>
@@ -226,9 +231,7 @@ function DocumentsForm() {
       </SettingGroup>
 
       <UnsupportedNote>
-        The demo OCR engine records these options on each new job but returns sample text; the real engine applies
-        them once the inference service is connected. No subscription plans exist yet, so no option is
-        limited by plan.
+        These choices apply to new OCR jobs.
       </UnsupportedNote>
     </div>
   );

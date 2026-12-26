@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -43,16 +44,13 @@ import {
 import { cn } from "@/lib/utils";
 import { DocumentsFilterMenu } from "@/features/documents/filter-menu";
 import { DocumentGrid } from "@/features/documents/document-grid";
-import { NewFolderDialog, RenameDialog, MoveDialog } from "@/features/documents/dialogs";
-import { UploadDialog } from "@/features/documents/upload-dialog";
-import { DocumentPreviewSheet } from "@/features/documents/preview-sheet";
+import { useIdlePreload, useOpenedOnce } from "@/hooks/use-idle-preload";
 import {
   ContextMenuItems,
   ItemMenuItems,
   downloadDocument,
   useItemActions,
 } from "@/features/documents/item-menu";
-import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
 import { EmptyState } from "@/components/shared/states";
 import {
@@ -75,6 +73,16 @@ import type {
 } from "@/lib/types";
 import { usePreferences } from "@/lib/preferences";
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+
+const loadDialogs = () => import("@/features/documents/dialogs");
+const loadUpload = () => import("@/features/documents/upload-dialog");
+const loadPreview = () => import("@/features/documents/preview-sheet");
+const loadAllDialogs = () => Promise.all([loadDialogs(), loadUpload(), loadPreview()]);
+const NewFolderDialog = dynamic(() => loadDialogs().then((module) => module.NewFolderDialog), { ssr: false });
+const RenameDialog = dynamic(() => loadDialogs().then((module) => module.RenameDialog), { ssr: false });
+const MoveDialog = dynamic(() => loadDialogs().then((module) => module.MoveDialog), { ssr: false });
+const UploadDialog = dynamic(() => loadUpload().then((module) => module.UploadDialog), { ssr: false });
+const DocumentPreviewSheet = dynamic(() => loadPreview().then((module) => module.DocumentPreviewSheet), { ssr: false });
 
 /**
  * Google Drive-like Documents browser (spec §5/§12) on the shared ListTable.
@@ -128,7 +136,7 @@ export function DocumentsPage() {
   const [moveItems, setMoveItems] = React.useState<FileSystemItem[]>([]);
   const [previewId, setPreviewId] = React.useState<string | null>(null);
   const [confirmTrash, setConfirmTrash] = React.useState<FileSystemItem[] | null>(null);
-  const [confirmDestroy, setConfirmDestroy] = React.useState<FileSystemItem[] | null>(null);
+  const [confirmDestroy, setConfirmDestroy] = React.useState<FileSystemItem[] | "all" | null>(null);
 
   // Drive-style "drop files anywhere": the upload dialog is remounted (key)
   // with the dropped files pre-queued.
@@ -208,6 +216,12 @@ export function DocumentsPage() {
   };
 
   const afterMutate = () => {};
+  const newFolderSeen = useOpenedOnce(newFolderOpen);
+  const uploadSeen = useOpenedOnce(uploadOpen);
+  const renameSeen = useOpenedOnce(renameItem !== null);
+  const moveSeen = useOpenedOnce(moveItems.length > 0);
+  const previewSeen = useOpenedOnce(previewId !== null);
+  useIdlePreload(loadAllDialogs);
   const openPreview = (item: FileSystemItem) => setPreviewId(item.id);
   const openRename = (item: FileSystemItem) => setRenameItem(item);
   const openMove = (items: FileSystemItem[]) => setMoveItems(items);
@@ -240,7 +254,7 @@ export function DocumentsPage() {
           const files = Array.from(e.dataTransfer.files);
           if (!files.length) return;
           if (files.length > UPLOAD_LIMITS.maxFilesPerBatch) {
-            toast.warning(
+            showProblem(
               `Only the first ${UPLOAD_LIMITS.maxFilesPerBatch} files were added — that's the limit per upload.`,
             );
           }
@@ -278,17 +292,16 @@ export function DocumentsPage() {
   const restore = async (targets: FileSystemItem[]) => {
     try {
       await getApi().documents.restore(targets.map((i) => i.id));
-      toast.success(`Restored ${targets.length === 1 ? `"${targets[0]!.name}"` : `${targets.length} items`}`);
       setSelected(new Set());
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Restore failed.");
+      showProblem(error instanceof Error ? error.message : "Restore failed.");
     }
   };
 
   const downloadAll = async (targets: FileSystemItem[]) => {
     const files = targets.filter((i) => i.kind === "file");
     if (!files.length) {
-      toast.info("Folders can't be downloaded yet — select files instead.");
+      showProblem("Folders can't be downloaded yet — select files instead.");
       return;
     }
     for (const file of files) await downloadDocument(file);
@@ -330,6 +343,7 @@ export function DocumentsPage() {
     {
       id: "name",
       header: "Name",
+      className: "w-full max-w-0",
       sortable: true,
       required: true,
       cell: (item) => {
@@ -393,20 +407,12 @@ export function DocumentsPage() {
       ),
     },
     {
-      id: "ocrStatus",
-      header: "OCR",
-      className: "hidden w-32 sm:table-cell",
-      cell: (item) =>
-        item.kind === "file" ? (
-          <DocumentStatusBadge status={item.ocrStatus} className="text-[10px]" />
-        ) : null,
-    },
-    {
       id: "actions",
       header: "",
       required: true,
       align: "right",
-      className: "w-14",
+      // Wide enough for the buttons that appear on hover, so they never cover another column.
+      className: "w-14 md:pl-28",
       cell: (item) => <DocumentRowActions item={item} {...menuHandlers} />,
     },
   ];
@@ -531,6 +537,7 @@ export function DocumentsPage() {
           onUpload={openUpload}
           onRenameFolder={(folder) => setRenameItem(folder)}
           onTrashFolder={(folder) => setConfirmTrash([folder])}
+          onEmptyTrash={total > 0 ? () => setConfirmDestroy("all") : undefined}
         />
 
         {dragOver ? (
@@ -647,23 +654,31 @@ export function DocumentsPage() {
       </div>
 
       {/* Dialogs */}
-      <NewFolderDialog
-        open={newFolderOpen}
-        onOpenChange={setNewFolderOpen}
-        parentId={folderId}
-        onCreated={() => afterMutate()}
-      />
-      <UploadDialog
+      {newFolderSeen ? (
+        <NewFolderDialog
+          open={newFolderOpen}
+          onOpenChange={setNewFolderOpen}
+          parentId={folderId}
+          onCreated={() => afterMutate()}
+        />
+      ) : null}
+      {uploadSeen ? <UploadDialog
         key={uploadKey}
         initialFiles={droppedFiles}
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         parentId={folderId}
         defaultAutoRun={prefs.documents.ocrAutoRunOnUpload}
-      />
-      <RenameDialog item={renameItem} onOpenChange={(open) => !open && setRenameItem(null)} onRenamed={afterMutate} />
-      <MoveDialog items={moveItems} onOpenChange={(open) => !open && setMoveItems([])} onMoved={afterMutate} />
-      <DocumentPreviewSheet documentId={previewId} onOpenChange={(open) => !open && setPreviewId(null)} />
+      /> : null}
+      {renameSeen ? (
+        <RenameDialog item={renameItem} onOpenChange={(open) => !open && setRenameItem(null)} onRenamed={afterMutate} />
+      ) : null}
+      {moveSeen ? (
+        <MoveDialog items={moveItems} onOpenChange={(open) => !open && setMoveItems([])} onMoved={afterMutate} />
+      ) : null}
+      {previewSeen ? (
+        <DocumentPreviewSheet documentId={previewId} onOpenChange={(open) => !open && setPreviewId(null)} />
+      ) : null}
 
       <AlertDialog open={!!confirmTrash} onOpenChange={(open) => !open && setConfirmTrash(null)}>
         <AlertDialogContent>
@@ -684,10 +699,9 @@ export function DocumentsPage() {
                   if (!confirmTrash) return;
                   try {
                     await getApi().documents.trash(confirmTrash.map((i) => i.id));
-                    toast.success(`Moved ${confirmTrash.length} item(s) to trash`);
                     afterMutate();
                   } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "Move to trash failed.");
+                    showProblem(error instanceof Error ? error.message : "Move to trash failed.");
                   } finally {
                     setConfirmTrash(null);
                   }
@@ -703,10 +717,10 @@ export function DocumentsPage() {
       <AlertDialog open={!!confirmDestroy} onOpenChange={(open) => !open && setConfirmDestroy(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete forever?</AlertDialogTitle>
+            <AlertDialogTitle>{confirmDestroy === "all" ? "Empty the trash?" : "Delete forever?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the mock record(s) and their OCR job history. It cannot
-              be undone (local records only).
+              This permanently deletes {confirmDestroy === "all" ? "everything in the trash" : "the selected items"},
+              everything inside deleted folders, and their OCR history. You can&apos;t undo this.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -716,18 +730,18 @@ export function DocumentsPage() {
                 void (async () => {
                   if (!confirmDestroy) return;
                   try {
-                    await getApi().documents.removePermanently(confirmDestroy.map((i) => i.id));
-                    toast.success(`Deleted ${confirmDestroy.length} item(s) forever`);
+                    if (confirmDestroy === "all") await getApi().documents.emptyTrash();
+                    else await getApi().documents.removePermanently(confirmDestroy.map((i) => i.id));
                     afterMutate();
                   } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "Delete failed.");
+                    showProblem(error instanceof Error ? error.message : "Delete failed.");
                   } finally {
                     setConfirmDestroy(null);
                   }
                 })();
               }}
             >
-              Delete forever
+              {confirmDestroy === "all" ? "Empty trash" : "Delete forever"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -748,6 +762,7 @@ function DriveHeader({
   onUpload,
   onRenameFolder,
   onTrashFolder,
+  onEmptyTrash,
 }: {
   trashed: boolean;
   path: Folder[];
@@ -755,6 +770,8 @@ function DriveHeader({
   onUpload: () => void;
   onRenameFolder: (folder: Folder) => void;
   onTrashFolder: (folder: Folder) => void;
+  /** Missing while the trash is empty. */
+  onEmptyTrash?: () => void;
 }) {
   const current = path.at(-1);
   // Long paths collapse the middle: My documents › … › parent › current.
@@ -774,7 +791,7 @@ function DriveHeader({
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight">Trash</h1>
           <p className="text-sm text-muted-foreground">
-            Items in trash can be restored or deleted forever.
+            Items stay here until you restore them or delete them forever.
           </p>
         </div>
       ) : (
@@ -809,6 +826,7 @@ function DriveHeader({
             </React.Fragment>
           ))}
           {current ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" /> : null}
+          <h1 className="flex min-w-0">
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -848,9 +866,16 @@ function DriveHeader({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
+          </h1>
         </nav>
       )}
 
+      {trashed && onEmptyTrash ? (
+        <Button variant="outline" size="sm" className="ml-auto" onClick={onEmptyTrash}>
+          <Trash2 className="size-4" />
+          Empty trash
+        </Button>
+      ) : null}
       <nav aria-label="Documents location" className="flex rounded-lg bg-muted p-0.5">
         <Link href={ROUTES.documents} aria-current={!trashed ? "page" : undefined} className={tab(!trashed)}>
           <FolderIcon className="size-4" />

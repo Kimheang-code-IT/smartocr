@@ -164,8 +164,8 @@ def demo(migrated_engine: Engine) -> Demo:
     # Step 1: synthetic accounts, users and active memberships.
     with session_scope(create_session_factory(migrated_engine)) as session:
         account, other = Account(name="Demo Co"), Account(name="Other Co")
-        user = User(oidc_subject="demo-sub", email="demo@example.invalid", display_name="Demo")
-        stranger = User(oidc_subject="other-sub", email="other@example.invalid", display_name="Other")
+        user = User(oidc_subject="demo-sub", oidc_issuer="https://idp.example.test", email="demo@example.invalid", display_name="Demo")
+        stranger = User(oidc_subject="other-sub", oidc_issuer="https://idp.example.test", email="other@example.invalid", display_name="Other")
         session.add_all([account, other, user, stranger])
         session.flush()
         make_member(session, account.id, user.id)
@@ -205,19 +205,27 @@ def test_mvp_01_upload_to_text_status_reports_and_audit(demo):
 
     # Step 11: status and text.
     view = demo.results().document_view(demo.actor, document.id)
-    assert view.status == "completed"
+    # Kimheang review §3: success sets review_state='pending' in the same
+    # transaction, so the derived status is needs_review.
+    assert view.status == "needs_review"
     assert [p.page_number for p in view.text.pages] == [1, 2]
     assert view.text.pages[0].raw_text == "INVOICE Café ១២៣"  # raw kept exactly
     assert view.text.pages[0].normalized_text == "INVOICE Café ១២៣"  # NFC
     assert view.text.pages[0].unicode_policy == "NFC;demo-v1"
     assert view.text.joined("normalized") == "INVOICE Café ១២៣\fសរុប Total: 42.00 USD"
 
-    # Step 12: account summary.
+    # Step 12: a reviewer accepts the result (the review workflow itself is not
+    # built yet; simulated with the state the future endpoint will set).
+    with demo.engine.begin() as c:
+        c.execute(text("UPDATE documents SET review_state='accepted' WHERE id=:d"), {"d": document.id})
+    assert demo.results().document_view(demo.actor, document.id).status == "completed"
+
+    # Step 13: account summary.
     s = demo.snapshot()
     assert (s.documents_active, s.pages_recognized, s.attempts_recorded) == (1, 2, 1)
     assert s.documents_by_ocr_status["completed"] == 1 and s.jobs_by_status["completed"] == 1
 
-    # Step 13: read-only storage reconciliation.
+    # Step 14: read-only storage reconciliation.
     report = demo.audit(verify_content=True)
     assert (report.documents_checked, report.findings, report.complete) == (1, (), True)
 

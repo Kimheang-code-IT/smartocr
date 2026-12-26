@@ -1,6 +1,6 @@
 "use client";
 
-import { toast } from "sonner";
+import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -22,6 +22,7 @@ const PROVIDERS = [
 
 /** Provider buttons for login and sign-up. No OAuth flow is connected yet. */
 export function AuthSocialButtons({ action }: { action: "Login" | "Sign up" }) {
+  const [chosen, setChosen] = React.useState<string>();
   return (
     <Field className="grid grid-cols-3 gap-3">
       {PROVIDERS.map(({ name, path }) => (
@@ -30,19 +31,22 @@ export function AuthSocialButtons({ action }: { action: "Login" | "Sign up" }) {
           variant="outline"
           type="button"
           onClick={() =>
-            toast.info("Provider not connected", {
-              description: `${name} sign-in is not connected yet. Use your email and password instead.`,
-            })
+            setChosen(name)
           }
         >
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
             <path d={path} fill="currentColor" />
           </svg>
           <span className="sr-only">
-            {action} with {name} (not connected)
+            {action} with {name}
           </span>
         </Button>
       ))}
+      {chosen ? (
+        <p role="status" className="col-span-3 text-center text-sm text-muted-foreground">
+          {chosen} sign-in isn&apos;t available yet. Use your email and password.
+        </p>
+      ) : null}
     </Field>
   );
 }

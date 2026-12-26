@@ -71,6 +71,15 @@ class PermanentEngineError(Exception):
     """The engine refuses this input for good (for example an unreadable image)."""
 
 
+class AttemptAbandoned(Exception):
+    """The worker lost its lease between two pages. Another worker may already
+    have the job, so ``run_attempt`` stops without producing any outcome."""
+
+
+class AttemptDeadlineExceeded(Exception):
+    """The attempt ran longer than the worker allows (D04.03). Retry later."""
+
+
 class OcrEngine(Protocol):
     """Recognize one page image; return the model's raw output bytes."""
 
@@ -132,6 +141,7 @@ ERROR_INVALID_OUTPUT = "invalid_output"
 ERROR_NO_PAGES = "no_pages"
 ERROR_SOURCE_MISSING = "source_missing"
 ERROR_STORAGE_UNAVAILABLE = "storage_unavailable"
+ERROR_ATTEMPT_DEADLINE = "attempt_deadline"
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +182,10 @@ def run_attempt(
             finally:
                 stream.close()
             raw.append(PageResultInput(page_number=page.page_number, raw_text=decode_raw_bytes(output)))
+    except AttemptAbandoned:
+        raise  # nothing to record: this worker no longer owns the job
+    except AttemptDeadlineExceeded:
+        return _retry_or_fail(attempt_number, policy, ERROR_ATTEMPT_DEADLINE)
     except ObjectMissingError:
         # The original is gone: retrying cannot help (F-MVP-01).
         return _failed(attempt_number, ERROR_SOURCE_MISSING)

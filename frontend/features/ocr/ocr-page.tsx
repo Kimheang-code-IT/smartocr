@@ -1,16 +1,17 @@
 "use client"
 
+import { showProblem } from "@/lib/problem"
+import { useCopy } from "@/hooks/use-copy"
+import { ModelLogo } from "@/components/shared/model-logo"
 import * as React from "react"
-import { toast } from "sonner"
-import {
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
+import { Check,
   ArrowLeft,
-  Bot,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleCheck,
   Copy,
-  FileText,
+  Download,
   Maximize2,
   Minus,
   Plus,
@@ -20,14 +21,6 @@ import {
 import { AppPageLayout } from "@/components/shared/app-page-layout"
 import { Button } from "@/components/ui/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -36,175 +29,57 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
+import { errorMessageOf, getApi } from "@/lib/api/api-client"
 import { formatBytes } from "@/lib/formatters"
-import { UPLOAD_LIMITS } from "@/lib/config/env"
+import type { OcrJob, OcrResult } from "@/lib/types"
+import { ROUTES, UPLOAD_LIMITS } from "@/lib/config/env"
+import { RUNTIME } from "@/lib/config/runtime"
+import { CATALOG, DEFAULT_ENABLED, ENABLED_KEY, type ModelRow } from "@/lib/models-catalog"
+import { availableOcrModels, primaryModel, supportsLayout } from "@/lib/ocr-options"
+import { useWorkspaceState } from "@/hooks/use-workspace-state"
 import { usePreferences } from "@/lib/preferences"
-import { applyNamingTemplate, type ExportFormat, type Preferences } from "@/lib/preferences-schema"
-
-/** Starting options from Settings › Document Preferences (changeable per run). */
-function defaultsFrom(documents: Preferences["documents"]): { mode: OcrMode; language: DocLanguage } {
-  return {
-    mode: documents.preserveLayout && documents.outputFormat !== "text" ? "full" : "plain",
-    language: documents.ocrLanguage === "auto" ? "mixed" : documents.ocrLanguage,
-  }
-}
+import { applyNamingTemplate, type ExportFormat } from "@/lib/preferences-schema"
 
 /**
  * OCR page (approved reference design): upload + queue + configuration on
- * one screen, and a split-panel result workspace below. Everything is
- * simulated client-side — no real OCR inference, no backend calls. Limits
- * shown are the approved initial design settings, not backend enforcement.
+ * one screen, and a split-panel result workspace below. Everything goes
+ * through the API service: upload, OCR job, result, corrections.
  */
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
 type OcrMode = "full" | "plain"
-type DocLanguage = "km" | "en" | "mixed" | "other"
 type FileState = "ready" | "processing" | "completed" | "failed"
-type SampleKind = "invoice" | "receipt" | "khmer"
 
-type MockResult = {
-  version: number
-  createdAt: string
-  durationMs: number
-  text: string
-  markdown: string
-  json: string
-  tables: string
-  raw: string
-}
+type ResultVersion = OcrResult & { version: number; createdAt: string }
 
 type OcrFile = {
   id: string
   name: string
   size: number
-  pages: number
+  /** Unknown until the file has been read. */
+  pages: number | null
   ext: string
   state: FileState
   error?: string
   objectUrl?: string
   isImage: boolean
-  kind: SampleKind
-  jobRef: string
+  /** The chosen file; absent when opened from Documents. */
+  file?: File
+  /** Set once uploaded, so another run doesn't upload it again. */
+  documentId?: string
+  /** Refused before upload: it can't be retried. */
+  rejected?: boolean
   mode: OcrMode
-  language: DocLanguage
-  results: MockResult[]
+  results: ResultVersion[]
   corrected?: string
-  reviewed: boolean
-}
-
-const LANGUAGES: { value: DocLanguage; label: string }[] = [
-  { value: "mixed", label: "Mixed (Khmer and English)" },
-  { value: "km", label: "Khmer" },
-  { value: "en", label: "English" },
-  { value: "other", label: "Other" },
-]
-
-// ── Mock content generators ──────────────────────────────────────────────────
-
-const INVOICE_TEXT = `INVOICE INV-2026-0042
-Date: 18 December 2026
-Bill to: [Customer name]
-
-ប្រភេទ សេវាកម្ម ចំនួន តម្លៃរួមគ្រប់ [TIN]
-
-Item          Qty   Unit price   Amount
-Printing service   2   $15.00   $30.00
-Delivery           1    $5.00    $5.00
-Total                            $35.00`
-
-const INVOICE_TABLE = `| Item             | Qty | Unit price | Amount |
-| ---------------- | --- | ---------- | ------ |
-| Printing service | 2   | $15.00     | $30.00 |
-| Delivery         | 1   | $5.00      | $5.00  |
-| **Total**        |     |            | **$35.00** |`
-
-const RECEIPT_TEXT = `LUCKY MART
-Receipt #R-88413
-2026-12-20 14:32
-
-Rice 1kg            $2.50
-Water 2L            $1.00
-សាច់មាន់ ១គីឡូ        $4.50
-ផ្លែចំការមាន         $3.00
-
-TOTAL               $11.00
-អរគុណដែលបានទិញ!`
-
-const RECEIPT_TABLE = `| Item       | Price  |
-| ---------- | ------ |
-| Rice 1kg   | $2.50  |
-| Water 2L   | $1.00  |
-| សាច់មាន់    | $4.50  |
-| ផ្លែចំការមាន | $3.00  |
-| **TOTAL**  | **$11.00** |`
-
-const KHMER_TEXT = `បញ្ជីការផ្គត់ផ្គង់ — ក្រុមហ៊ុន ABC
-
-កាលបរិច្ឆេទ៖ ២០ ធ្នូ ២០២៦
-អាជ្ញាបណ្ណអតិថិជន៖ ០០២៣៤
-
-លិខិតសំគាល់៖
-ផលិតផលទាំងអស់ត្រូវបានត្រួតពិនិត្យគុណភាពមុនពេលបញ្ជូន។
-ការដឹកជញ្ជូននឹងធ្វើឡើងវិញប្រសិនបើផលិតផលខូចខាត។
-
-| សេវាកម្ម          | ចំនួន | តម្លៃ    |
-| បោះពុម្ពឯកសារ     | ១០   | $៥០.០០  |
-| ស្កេនឯកសារ        | ៥    | $២០.០០  |`
-
-function buildResult(
-  file: Pick<OcrFile, "name" | "kind" | "mode" | "pages">,
-  version: number
-): MockResult {
-  const base =
-    file.kind === "receipt"
-      ? RECEIPT_TEXT
-      : file.kind === "khmer"
-        ? KHMER_TEXT
-        : INVOICE_TEXT
-  const table =
-    file.kind === "receipt"
-      ? RECEIPT_TABLE
-      : file.kind === "khmer"
-        ? KHMER_TEXT.slice(KHMER_TEXT.indexOf("|"))
-        : INVOICE_TABLE
-  const structured = {
-    document: file.name,
-    kind: file.kind,
-    total: file.kind === "receipt" ? "$11.00" : "$35.00",
-    currency: "USD",
-    language: file.kind === "khmer" ? "km" : "mixed",
-    demo: true,
-  }
-  const durationMs = 1400 + (file.name.length * 137) % 1700
-  const rawNoise =
-    file.kind === "receipt"
-      ? RECEIPT_TEXT.replace("LUCKY MART", "LUCKY  MART").replace(
-          "TOTAL",
-          "T0TAL"
-        )
-      : INVOICE_TEXT.replace("INVOICE", "1NV0ICE").replace(
-          "Delivery",
-          "De1ivery"
-        )
-  return {
-    version,
-    createdAt: new Date().toISOString(),
-    durationMs,
-    text: base,
-    markdown:
-      file.mode === "full"
-        ? `# ${file.name.replace(/\.[^.]+$/, "")}\n\n${base}`
-        : "",
-    json: JSON.stringify(structured, null, 2),
-    tables: file.mode === "full" ? table : "",
-    raw: rawNoise,
-  }
 }
 
 function hashString(value: string): number {
@@ -215,24 +90,100 @@ function hashString(value: string): number {
   return hash
 }
 
+const POLL_MS = RUNTIME.mode === "mock" ? 400 : 1500
+const MAX_WAIT_MS = 10 * 60 * 1000
+
+/** Follows a job until it ends. null = the caller is gone. */
+async function waitForJob(job: OcrJob, wanted: () => boolean): Promise<OcrJob | null> {
+  const giveUpAt = Date.now() + MAX_WAIT_MS
+  let current = job
+  while (current.status === "queued" || current.status === "processing") {
+    if (Date.now() > giveUpAt) throw new Error("This is taking longer than usual. Follow it under Logs.")
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+    if (!wanted()) return null
+    current = await getApi().ocr.getJob(job.id)
+  }
+  return current
+}
+
 // ── Page component ───────────────────────────────────────────────────────────
 
 export function OcrPage() {
   const [files, setFiles] = React.useState<OcrFile[]>([])
   const { prefs } = usePreferences()
-  const [mode, setMode] = React.useState<OcrMode>(() => defaultsFrom(prefs.documents).mode)
-  const [language, setLanguage] = React.useState<DocLanguage>(() => defaultsFrom(prefs.documents).language)
+  // Starting options come from Settings › Document Preferences.
+  const [chosenMode, setMode] = React.useState<OcrMode>(() =>
+    prefs.documents.preserveLayout && prefs.documents.outputFormat !== "text" ? "full" : "plain"
+  )
+  const [modelId, setModelId] = React.useState(prefs.documents.modelId)
+  const [storedModels] = useWorkspaceState<Record<string, boolean>>(ENABLED_KEY, DEFAULT_ENABLED)
+  const models = availableOcrModels({ ...DEFAULT_ENABLED, ...storedModels })
+  const model = models.find((entry) => entry.id === modelId) ?? primaryModel()
+  const mode: OcrMode = supportsLayout(model) ? chosenMode : "plain"
   const [running, setRunning] = React.useState(false)
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   // Result split view replaces the upload screen while open.
   const [resultOpen, setResultOpen] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const alive = React.useRef(true)
+  React.useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const patch = React.useCallback((id: string, update: Partial<OcrFile>) => {
     setFiles((prev) =>
       prev.map((file) => (file.id === id ? { ...file, ...update } : file))
     )
   }, [])
+
+  // ── "Open in OCR Workspace" (?documentId=) ────────────────────────────────
+  const documentId = useSearchParams().get("documentId")
+  React.useEffect(() => {
+    if (!documentId) return
+    let wanted = true
+    const load = async () => {
+      const api = getApi()
+      const [doc, jobs] = await Promise.all([
+        api.documents.get(documentId),
+        api.ocr.listJobsForDocument(documentId),
+      ])
+      if (doc.kind !== "file") return
+      const done = jobs.find((job) => job.status === "completed" || job.status === "needs_review")
+      const result = done ? await api.ocr.getResult(done.id) : null
+      if (!wanted) return
+      const ext = (doc.name.split(".").pop() ?? "").toLowerCase()
+      const supported = UPLOAD_LIMITS.acceptedExtensions.includes(ext as never)
+      const text = doc.correctedFields?.text
+      const entry: OcrFile = {
+        id: `document-${doc.id}`,
+        documentId: doc.id,
+        name: doc.name,
+        size: doc.sizeBytes,
+        pages: result?.pageCount ?? doc.pageCount ?? null,
+        ext,
+        state: result ? "completed" : supported ? "ready" : "failed",
+        rejected: !result && !supported,
+        error: result || supported ? undefined : `.${ext} not supported`,
+        objectUrl: doc.localObjectUrl ?? doc.previewFixtureUrl,
+        isImage: doc.mimeType.startsWith("image/"),
+        mode: done?.options?.preserveLayout === false ? "plain" : "full",
+        results: result && done ? [{ ...result, version: 1, createdAt: done.finishedAt ?? done.updatedAt }] : [],
+        corrected: typeof text === "string" ? text : result?.text,
+      }
+      setFiles((prev) => (prev.some((file) => file.documentId === doc.id) ? prev : [...prev, entry]))
+      if (result) {
+        setSelectedId(entry.id)
+        setResultOpen(true)
+      }
+    }
+    load().catch((error) => wanted && showProblem(errorMessageOf(error)))
+    return () => {
+      wanted = false
+    }
+  }, [documentId])
 
   // ── Adding files ─────────────────────────────────────────────────────────
   const addFiles = React.useCallback(
@@ -264,95 +215,35 @@ export function OcrPage() {
             id: `${file.name}-${file.size}-${hash}`,
             name: file.name,
             size: file.size,
-            pages: Math.max(1, (hash % 12) + 1),
+            pages: isImage ? 1 : null,
             ext,
             state: reasons.length ? "failed" : "ready",
+            rejected: reasons.length > 0,
             error: reasons.join(" · ") || undefined,
-            objectUrl: isImage ? URL.createObjectURL(file) : undefined,
+            file,
+            objectUrl: reasons.length ? undefined : URL.createObjectURL(file),
             isImage,
-            kind: ext === "pdf" ? "invoice" : "receipt",
-            jobRef: `job_${hash.toString(36).slice(0, 6)}`,
             mode,
-            language,
             results: [],
-            reviewed: false,
           })
           names.add(file.name)
         }
         if (rejected > 0) {
-          toast.warning(
+          showProblem(
             `${rejected} file(s) skipped — duplicates, unsupported, or over the ${UPLOAD_LIMITS.maxFilesPerBatch}-file batch.`
           )
         }
         return next
       })
     },
-    [mode, language]
+    [mode]
   )
-
-  // Synthetic samples so the journey works without local files.
-  const addSampleFiles = React.useCallback(() => {
-    setFiles((prev) => {
-      const next = [...prev]
-      const samples: Omit<
-        OcrFile,
-        "id" | "jobRef" | "results" | "reviewed" | "state"
-      >[] = [
-        {
-          name: "invoice_INV-2026-0042.pdf",
-          size: 1_258_291,
-          pages: 3,
-          ext: "pdf",
-          objectUrl: undefined,
-          isImage: false,
-          kind: "invoice",
-          mode,
-          language,
-        },
-        {
-          name: "receipt_lucky_mart.jpg",
-          size: 860_160,
-          pages: 1,
-          ext: "jpg",
-          objectUrl: undefined,
-          isImage: true,
-          kind: "receipt",
-          mode,
-          language,
-        },
-        {
-          name: "របាយការណ៍_ផ្គត់ផ្គង់.pdf",
-          size: 6_920_602,
-          pages: 12,
-          ext: "pdf",
-          objectUrl: undefined,
-          isImage: false,
-          kind: "khmer",
-          mode,
-          language,
-        },
-      ]
-      for (const sample of samples) {
-        if (next.length >= UPLOAD_LIMITS.maxFilesPerBatch) break
-        if (next.some((file) => file.name === sample.name)) continue
-        const hash = hashString(sample.name)
-        next.push({
-          ...sample,
-          id: `sample-${hash}`,
-          jobRef: `job_${hash.toString(36).slice(0, 6)}`,
-          state: "ready",
-          results: [],
-          reviewed: false,
-        })
-      }
-      return next
-    })
-  }, [mode, language])
 
   const removeFile = (id: string) => {
     setFiles((prev) => {
       const file = prev.find((entry) => entry.id === id)
-      if (file?.objectUrl) URL.revokeObjectURL(file.objectUrl)
+      // Once uploaded, the document list uses the same preview.
+      if (file?.objectUrl && !file.documentId) URL.revokeObjectURL(file.objectUrl)
       return prev.filter((entry) => entry.id !== id)
     })
     if (selectedId === id) setSelectedId(null)
@@ -363,76 +254,90 @@ export function OcrPage() {
     setResultOpen(true)
   }
 
-  // Mock reprocess: adds a new result version for the open file.
-  const reprocess = (id: string) => {
-    setFiles((prev) =>
-      prev.map((entry) =>
-        entry.id === id
-          ? {
-              ...entry,
-              reviewed: false,
-              results: [...entry.results, buildResult(entry, entry.results.length + 1)],
-            }
-          : entry
-      )
-    )
-    toast.success("Reprocessed (mock) — a new result version was added.")
-  }
-
-  // ── Processing (max 2 at a time, the rest wait in the queue) ─────────────
-  const startOcr = async () => {
-    // Snapshot from the current render's state; handler runs on the latest
-    // render so `files` is fresh without touching a ref.
-    const queue = files.filter((file) => file.state === "ready")
-    if (queue.length === 0) return
-    setRunning(true)
-    let cursor = 0
-    const processOne = async (file: OcrFile) => {
-      patch(file.id, { state: "processing", mode, language })
-      await new Promise((resolve) => setTimeout(resolve, 1400 + (hashString(file.id) % 1800)))
-      const result = buildResult(file, 1)
+  /** Uploads the file (once), runs OCR and adds the result as a new version. */
+  const processFile = async (file: OcrFile) => {
+    patch(file.id, { state: "processing", mode, error: undefined })
+    try {
+      const api = getApi()
+      let documentId = file.documentId
+      if (!documentId) {
+        const uploaded = await api.documents.upload({
+          name: file.name,
+          mimeType: file.file?.type || (file.ext === "pdf" ? "application/pdf" : `image/${file.ext === "jpg" ? "jpeg" : file.ext}`),
+          sizeBytes: file.size,
+          parentId: null,
+          source: "upload",
+          file: file.file,
+          objectUrl: file.objectUrl,
+        })
+        documentId = uploaded.id
+        patch(file.id, { documentId })
+      }
+      const started = await api.ocr.start(documentId, {
+        modelId: model.status === "primary" ? "" : model.id,
+        language: prefs.documents.ocrLanguage,
+        preserveLayout: mode === "full",
+        outputFormat: mode === "full" ? "markdown" : "text",
+      })
+      const job = await waitForJob(started, () => alive.current)
+      if (!job) return // the page was closed; the job carries on
+      if (job.status === "failed") throw new Error(job.errorMessage ?? "The file couldn't be read. Try again.")
+      const result = await api.ocr.getResult(job.id)
       setFiles((prev) =>
         prev.map((entry) =>
           entry.id === file.id
             ? {
                 ...entry,
                 state: "completed" as const,
+                pages: result.pageCount ?? entry.pages,
+                corrected: result.text,
                 results: [
                   ...entry.results,
-                  { ...result, version: entry.results.length + 1 },
+                  { ...result, version: entry.results.length + 1, createdAt: new Date().toISOString() },
                 ],
-                corrected: entry.corrected ?? result.text,
               }
             : entry
         )
       )
       setSelectedId((currentId) => currentId ?? file.id)
+      return true
+    } catch (error) {
+      patch(file.id, { state: "failed", error: errorMessageOf(error) })
+      return false
     }
+  }
+
+  // ── Processing (max 2 at a time, the rest wait in the queue) ─────────────
+  const startOcr = async () => {
+    const queue = files.filter((file) => file.state === "ready")
+    if (queue.length === 0) return
+    setRunning(true)
+    let cursor = 0
+    let done = 0
     const workers = Array.from(
       { length: Math.min(2, queue.length) },
       async () => {
-        while (cursor < queue.length) {
-          const file = queue[cursor++]
-          await processOne(file)
+        while (cursor < queue.length && alive.current) {
+          if (await processFile(queue[cursor++])) done += 1
         }
       }
     )
     await Promise.all(workers)
     setRunning(false)
     // Jump straight to the split view once the batch is done.
-    setResultOpen(true)
+    if (done > 0) setResultOpen(true)
   }
 
   const readyCount = files.filter((file) => file.state === "ready").length
   const completedCount = files.filter((file) => file.state === "completed").length
-  const failedCount = files.filter((file) => file.state === "failed").length
+  const failedCount = files.filter((file) => file.state === "failed" && !file.rejected).length
   const selected = files.find((file) => file.id === selectedId) ?? null
   const selectedResult = selected?.results.at(-1) ?? null
   const completedFiles = files.filter((file) => file.state === "completed" && file.results.length > 0)
 
   if (resultOpen && selected && selectedResult) {
     return (
-      <AppPageLayout scroll="fill">
+      <AppPageLayout scroll="fill" contentClassName="p-0 md:p-0">
         <ResultWorkspace
           key={selected.id + selectedResult.version}
           file={selected}
@@ -440,7 +345,7 @@ export function OcrPage() {
           completedFiles={completedFiles}
           onSelectFile={setSelectedId}
           onBack={() => setResultOpen(false)}
-          onReprocess={() => reprocess(selected.id)}
+          onSaved={(corrected) => patch(selected.id, { corrected })}
         />
       </AppPageLayout>
     )
@@ -448,9 +353,10 @@ export function OcrPage() {
 
   return (
     <AppPageLayout scroll="page">
-      <div className="grid w-full gap-4 pb-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 w-full gap-4 pb-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         {/* ── Screen A left: dropzone + queue ───────────────────────────── */}
         <div className="flex min-w-0 flex-col gap-4">
+          <h1 className="sr-only">OCR</h1>
           <div
             className="rounded-lg border border-dashed bg-muted/30 p-8 text-center"
             onDragOver={(event) => event.preventDefault()}
@@ -475,17 +381,12 @@ export function OcrPage() {
               >
                 Browse files
               </Button>
-              <Button size="sm" variant="outline" onClick={addSampleFiles}>
-                Load sample files (mock)
-              </Button>
             </div>
-            <p className="mt-3 text-[11px] text-muted-foreground">
-              Limits are the approved initial settings, not verified backend
-              enforcement.
-            </p>
             <input
               ref={inputRef}
               type="file"
+              aria-label="Choose files"
+              tabIndex={-1}
               multiple
               className="sr-only"
               accept={UPLOAD_LIMITS.acceptedExtensions
@@ -505,6 +406,7 @@ export function OcrPage() {
             failedCount={failedCount}
             onRemove={removeFile}
             onSelect={openResult}
+            onRetry={(id) => patch(id, { state: "ready", error: undefined })}
           />
         </div>
 
@@ -513,15 +415,35 @@ export function OcrPage() {
           <div className="rounded-lg border bg-card p-4">
             <div>
               <p className="text-xs font-medium">Model</p>
-              <div className="mt-2 flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2">
-                <span className="flex items-center gap-2 text-sm">
-                  <Bot className="size-4 text-muted-foreground" />
-                  dots.mOCR
-                </span>
-                <span className="rounded-sm border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                  Fixed
-                </span>
-              </div>
+              <Select value={model.id} onValueChange={(value) => value && setModelId(value)}>
+                <SelectTrigger className="mt-2 h-11! w-full" aria-label="Model">
+                  <SelectValue>{() => <ModelName model={model} />}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {models.map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id}>
+                        <ModelName model={entry} />
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                  <SelectGroup>
+                    <SelectLabel>Turned off</SelectLabel>
+                    {CATALOG.filter((entry) => entry.capabilities.includes("ocr") && !models.includes(entry)).map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id} disabled>
+                        <ModelName model={entry} />
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Turn more models on in{" "}
+                <Link href={ROUTES.apiModels} className="underline underline-offset-2 hover:text-foreground">
+                  Models
+                </Link>
+                .
+              </p>
             </div>
 
             <div className="mt-4">
@@ -534,9 +456,10 @@ export function OcrPage() {
                 <ModeOption
                   value="full"
                   selected={mode === "full"}
+                  disabled={!supportsLayout(model)}
                   onSelect={() => setMode("full")}
                   title="Full document"
-                  description="Text layout: headings, tables, reading order"
+                  description={supportsLayout(model) ? "Text layout: headings, tables, reading order" : `${model.name} reads text only`}
                 />
                 <ModeOption
                   value="plain"
@@ -546,32 +469,6 @@ export function OcrPage() {
                   description="Text only, without layout structure"
                 />
               </div>
-              <p className="mt-2 text-[11px] text-amber-600 dark:text-amber-400">
-                Mode behaviour is pending verification on the pinned model.
-              </p>
-            </div>
-
-            <div className="mt-4">
-              <p className="text-xs font-medium">Document language</p>
-              <Select
-                value={language}
-                onValueChange={(value) => setLanguage(value as DocLanguage)}
-              >
-                <SelectTrigger className="mt-2 w-full" aria-label="Document language">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {LANGUAGES.map((entry) => (
-                    <SelectItem key={entry.value} value={entry.value}>
-                      {entry.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                Saved with the document as metadata. It is not sent to the
-                model.
-              </p>
             </div>
 
             <Button
@@ -603,6 +500,7 @@ function QueueCard({
   failedCount,
   onRemove,
   onSelect,
+  onRetry,
 }: {
   files: OcrFile[]
   running: boolean
@@ -610,6 +508,7 @@ function QueueCard({
   failedCount: number
   onRemove: (id: string) => void
   onSelect: (id: string) => void
+  onRetry: (id: string) => void
 }) {
   if (files.length === 0) return null
   return (
@@ -623,7 +522,7 @@ function QueueCard({
         </h2>
         <p className="text-xs text-muted-foreground">
           {completedCount} completed · {failedCount} failed ·{" "}
-          {files.filter((file) => file.state === "failed" && file.error).length}{" "}
+          {files.filter((file) => file.rejected).length}{" "}
           rejected
         </p>
       </div>
@@ -674,9 +573,9 @@ function QueueCard({
                   </button>
                 </td>
                 <td className="px-4 py-2.5 text-xs">{formatBytes(file.size)}</td>
-                <td className="px-4 py-2.5 text-xs">{file.pages}</td>
+                <td className="px-4 py-2.5 text-xs">{file.pages ?? "—"}</td>
                 <td className="px-4 py-2.5">
-                  <StatusPill state={file.state} error={file.error} />
+                  <StatusPill state={file.state} rejected={file.rejected} />
                 </td>
                 <td className="px-4 py-2.5 text-right whitespace-nowrap">
                   {file.state === "completed" ? (
@@ -684,9 +583,15 @@ function QueueCard({
                       View result
                     </Button>
                   ) : null}
+                  {file.state === "failed" && !file.rejected ? (
+                    <Button size="sm" variant="outline" className="mr-2" onClick={() => onRetry(file.id)}>
+                      Try again
+                    </Button>
+                  ) : null}
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={file.state === "processing"}
                     onClick={() => onRemove(file.id)}
                     aria-label={`Remove ${file.name}`}
                   >
@@ -707,11 +612,11 @@ function QueueCard({
   )
 }
 
-function StatusPill({ state, error }: { state: FileState; error?: string }) {
+function StatusPill({ state, rejected }: { state: FileState; rejected?: boolean }) {
   const map: Record<FileState, string> = {
     ready: "border-transparent bg-muted text-muted-foreground",
     processing: "border-transparent bg-blue-500/15 text-blue-700 dark:text-blue-300",
-    completed: "border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    completed: "border-transparent bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
     failed: "border-transparent bg-red-500/15 text-red-700 dark:text-red-300",
   }
   return (
@@ -724,9 +629,18 @@ function StatusPill({ state, error }: { state: FileState; error?: string }) {
           ? "Processing"
           : state === "completed"
             ? "Completed"
-            : error
+            : rejected
               ? "Rejected"
               : "Failed"}
+    </span>
+  )
+}
+
+function ModelName({ model }: { model: ModelRow }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <ModelLogo model={model} className="size-6 rounded-md p-0.5" />
+      <span className="truncate">{model.name}</span>
     </span>
   )
 }
@@ -734,12 +648,14 @@ function StatusPill({ state, error }: { state: FileState; error?: string }) {
 function ModeOption({
   value,
   selected,
+  disabled,
   onSelect,
   title,
   description,
 }: {
   value: OcrMode
   selected: boolean
+  disabled?: boolean
   onSelect: () => void
   title: string
   description: string
@@ -748,7 +664,8 @@ function ModeOption({
     <label
       className={cn(
         "flex cursor-pointer items-start gap-2.5 rounded-md border p-3 transition-colors",
-        selected ? "border-ring bg-muted/40" : "hover:bg-muted/30"
+        selected ? "border-ring bg-muted/40" : "hover:bg-muted/30",
+        disabled && "pointer-events-none opacity-60"
       )}
     >
       <input
@@ -756,6 +673,7 @@ function ModeOption({
         name="ocr-mode"
         value={value}
         checked={selected}
+        disabled={disabled}
         onChange={onSelect}
         className="mt-0.5 accent-primary"
       />
@@ -806,14 +724,14 @@ function ResultWorkspace({
   completedFiles,
   onSelectFile,
   onBack,
-  onReprocess,
+  onSaved,
 }: {
   file: OcrFile
-  result: MockResult
+  result: ResultVersion
   completedFiles: OcrFile[]
   onSelectFile: (id: string) => void
   onBack: () => void
-  onReprocess: () => void
+  onSaved: (corrected: string) => void
 }) {
   const { prefs } = usePreferences()
   const { outputFormat, exportFormat, namingTemplate } = prefs.documents
@@ -824,25 +742,36 @@ function ResultWorkspace({
   const [fitWidth, setFitWidth] = React.useState(false)
   const [rotation, setRotation] = React.useState(0)
   const [corrected, setCorrected] = React.useState(file.corrected ?? result.text)
-  const [reviewed, setReviewed] = React.useState(file.reviewed)
+  const [saved, setSaved] = React.useState(false)
   const previewRef = React.useRef<HTMLDivElement>(null)
 
   const index = completedFiles.findIndex((entry) => entry.id === file.id)
   const prevFile = index > 0 ? completedFiles[index - 1] : undefined
   const nextFile = index >= 0 ? completedFiles[index + 1] : undefined
 
-  const saveDocument = () => {
-    setReviewed(true)
-    toast.success("Document saved (mock) — corrections kept with the demo result.")
+  const pages = file.pages ?? 1
+  const [saving, setSaving] = React.useState(false)
+  const saveDocument = async () => {
+    if (!file.documentId) return
+    setSaving(true)
+    try {
+      await getApi().documents.updateExtraction(file.documentId, { text: corrected }, { markReviewed: true })
+      setSaved(true)
+      onSaved(corrected)
+    } catch (error) {
+      showProblem(errorMessageOf(error))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const exportAs = (kind: ExportFormat) => {
     // File name from the naming template (Settings › Document Preferences).
-    const stem = applyNamingTemplate(namingTemplate, { name: file.name, date: new Date(), language: file.language })
+    const stem = applyNamingTemplate(namingTemplate, { name: file.name, date: new Date(), language: prefs.documents.ocrLanguage === "auto" ? "mixed" : prefs.documents.ocrLanguage })
     let content = ""
     let mime = "text/plain"
     if (kind === "json") {
-      content = JSON.stringify({ file: file.name, result, corrected, demo: true }, null, 2)
+      content = JSON.stringify({ file: file.name, result, corrected }, null, 2)
       mime = "application/json"
     } else if (kind === "txt") {
       content = corrected
@@ -870,13 +799,10 @@ function ResultWorkspace({
     raw: result.raw,
   }
 
+  const { copied, copy } = useCopy()
   const copyTab = () => {
     const value = tabContent[tab]
-    if (!value) return
-    void navigator.clipboard
-      .writeText(value)
-      .then(() => toast.success("Copied to the clipboard"))
-      .catch(() => toast.error("Couldn't copy to the clipboard"))
+    if (value) void copy(value)
   }
 
   const fullscreen = () => {
@@ -895,107 +821,15 @@ function ResultWorkspace({
 
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
       aria-label={`OCR result for ${file.name}`}
     >
-      {/* ── Header ───────────────────────────────────────────────────────── */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="icon-sm" aria-label="Back to the queue" title="Back to the queue" onClick={onBack}>
-            <ArrowLeft className="size-4" />
-          </Button>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold tracking-tight" lang="und" title={file.name}>
-              {file.name}
-            </h1>
-            <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                <CircleCheck className="size-3.5" />
-                Completed
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>dots.mOCR · {file.mode === "full" ? "Full document" : "Plain text"}</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {file.pages} page{file.pages === 1 ? "" : "s"} · {(result.durationMs / 1000).toFixed(1)} s
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Version {result.version}</span>
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {completedFiles.length > 1 ? (
-            <div className="mr-1 flex items-center gap-0.5 text-xs text-muted-foreground">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Previous result"
-                disabled={!prevFile}
-                onClick={() => prevFile && onSelectFile(prevFile.id)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <span className="tabular-nums">
-                {index + 1} / {completedFiles.length}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Next result"
-                disabled={!nextFile}
-                onClick={() => nextFile && onSelectFile(nextFile.id)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          ) : null}
-          <span
-            className={cn(
-              "rounded-full px-2.5 py-1 text-xs font-medium",
-              reviewed
-                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-            )}
-          >
-            Review: {reviewed ? "reviewed" : "pending"}
-          </span>
-          <ResultHistoryDialog file={file} />
-          <Button variant="outline" size="sm" onClick={onReprocess} title="Run OCR again (mock) — adds a new version">
-            Reprocess
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label="Export options" />}>
-              Export
-              <ChevronDown className="size-3.5" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {/* The default export format (Settings) is listed first. */}
-              {EXPORT_OPTIONS.toSorted((a, b) => Number(b.kind === exportFormat) - Number(a.kind === exportFormat)).map(
-                (option) => (
-                  <DropdownMenuItem
-                    key={option.kind}
-                    disabled={option.kind === "csv" && !tableRows.length}
-                    onClick={() => exportAs(option.kind)}
-                  >
-                    {option.label}
-                    {option.kind === exportFormat ? (
-                      <span className="ml-auto text-xs text-muted-foreground">Default</span>
-                    ) : null}
-                  </DropdownMenuItem>
-                ),
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button size="sm" onClick={saveDocument}>
-            Save document
-          </Button>
-        </div>
-      </header>
+      <h1 className="sr-only" lang="und">
+        {file.name}
+      </h1>
 
       {/* ── Split panel ──────────────────────────────────────────────────── */}
-      <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-2 lg:overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-2 lg:overflow-hidden">
         {/* Left: document preview */}
         <div
           ref={previewRef}
@@ -1003,6 +837,34 @@ function ResultWorkspace({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-3 py-2">
             <div className="flex items-center gap-1.5">
+              <Button variant="ghost" size="icon-sm" aria-label="Back to the queue" title="Back to the queue" onClick={onBack}>
+                <ArrowLeft className="size-4" />
+              </Button>
+              {completedFiles.length > 1 ? (
+                <div className="flex items-center gap-0.5 text-xs text-muted-foreground">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Previous result"
+                    disabled={!prevFile}
+                    onClick={() => prevFile && onSelectFile(prevFile.id)}
+                  >
+                    <ChevronLeft className="size-4" />
+                  </Button>
+                  <span className="tabular-nums">
+                    {index + 1} / {completedFiles.length}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Next result"
+                    disabled={!nextFile}
+                    onClick={() => nextFile && onSelectFile(nextFile.id)}
+                  >
+                    <ChevronRight className="size-4" />
+                  </Button>
+                </div>
+              ) : null}
               <Button
                 variant="outline"
                 size="icon-sm"
@@ -1013,14 +875,14 @@ function ResultWorkspace({
                 <ChevronLeft className="size-4" />
               </Button>
               <span className="px-1 text-xs tabular-nums">
-                Page {page} of {file.pages}
+                Page {page} of {pages}
               </span>
               <Button
                 variant="outline"
                 size="icon-sm"
                 aria-label="Next page"
-                disabled={page >= file.pages}
-                onClick={() => setPage((value) => Math.min(file.pages, value + 1))}
+                disabled={page >= pages}
+                onClick={() => setPage((value) => Math.min(pages, value + 1))}
               >
                 <ChevronRight className="size-4" />
               </Button>
@@ -1050,7 +912,7 @@ function ResultWorkspace({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto p-6">
+          <div role="group" aria-label="Page preview" tabIndex={0} className="min-h-0 flex-1 overflow-auto p-6">
             <div
               className="mx-auto flex aspect-[1/1.414] flex-col rounded-sm border bg-background shadow-sm transition-[width,transform] duration-150"
               style={{
@@ -1059,12 +921,13 @@ function ResultWorkspace({
                 transform: rotation ? `rotate(${rotation}deg)` : undefined,
               }}
             >
-              {file.isImage && file.objectUrl ? (
-                // Real dropped image — client-side object URL only, never uploaded.
+              {file.ext === "pdf" && file.objectUrl ? (
+                <iframe key={page} src={`${file.objectUrl}#page=${page}`} title={`Preview of ${file.name}`} className="h-full w-full rounded-sm" />
+              ) : file.isImage && file.objectUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={file.objectUrl} className="h-full w-full rounded-sm object-contain" alt={`Page ${page} of ${file.name}`} />
               ) : (
-                <MockPagePlaceholder page={page} />
+                <SamplePage page={page} />
               )}
             </div>
           </div>
@@ -1100,8 +963,30 @@ function ResultWorkspace({
               disabled={!tabContent[tab]}
               onClick={copyTab}
             >
-              <Copy className="size-4" />
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Export" title="Export" />}>
+                <Download className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {/* The default export format (Settings) is listed first. */}
+                {EXPORT_OPTIONS.toSorted((a, b) => Number(b.kind === exportFormat) - Number(a.kind === exportFormat)).map(
+                  (option) => (
+                    <DropdownMenuItem
+                      key={option.kind}
+                      disabled={option.kind === "csv" && !tableRows.length}
+                      onClick={() => exportAs(option.kind)}
+                    >
+                      {option.label}
+                      {option.kind === exportFormat ? (
+                        <span className="ml-auto text-xs text-muted-foreground">Default</span>
+                      ) : null}
+                    </DropdownMenuItem>
+                  ),
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           <div role="tabpanel" className="min-h-0 flex-1 overflow-auto p-5 text-sm leading-relaxed">
@@ -1149,21 +1034,28 @@ function ResultWorkspace({
                 <EmptyTab>No tables were found in this result.</EmptyTab>
               )
             ) : tab === "corrected" ? (
-              <label className="flex h-full min-h-72 flex-col gap-2">
+              <div className="flex h-full min-h-72 flex-col gap-3">
+                <label className="flex min-h-0 flex-1 flex-col">
                 <span className="sr-only">Corrected result</span>
                 <textarea
                   value={corrected}
                   onChange={(event) => {
                     setCorrected(event.currentTarget.value)
-                    setReviewed(false)
+                    setSaved(false)
                   }}
                   className="min-h-72 w-full flex-1 resize-none rounded-lg border bg-background p-3 font-sans text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
                   lang="und"
                 />
-                <span className="text-xs text-muted-foreground">
-                  Edits stay with this demo result — press “Save document” to mark it reviewed.
-                </span>
-              </label>
+                </label>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-muted-foreground" role="status">
+                    {saved ? "Saved with the document." : "Save to keep your edits with the document."}
+                  </p>
+                  <Button size="sm" disabled={saving || saved} onClick={() => void saveDocument()}>
+                    {saving ? "Saving…" : saved ? "Saved" : "Save"}
+                  </Button>
+                </div>
+              </div>
             ) : (
               <pre className="font-mono text-xs whitespace-pre-wrap text-muted-foreground" lang="und">
                 {result.raw}
@@ -1180,7 +1072,7 @@ function EmptyTab({ children }: { children: React.ReactNode }) {
   return <p className="py-10 text-center text-sm text-muted-foreground">{children}</p>
 }
 
-function MockPagePlaceholder({ page }: { page: number }) {
+function SamplePage({ page }: { page: number }) {
   return (
     <div className="flex flex-1 flex-col gap-3 p-[7%]">
       <div className="flex items-baseline justify-between">
@@ -1197,60 +1089,8 @@ function MockPagePlaceholder({ page }: { page: number }) {
       </div>
       <div className="ml-auto h-1.5 w-1/3 rounded-full bg-muted" />
       <p className="mt-auto text-center text-[9px] text-muted-foreground">
-        Placeholder page — mock preview
+        Preview not available
       </p>
     </div>
-  )
-}
-
-function ResultHistoryDialog({ file }: { file: OcrFile }) {
-  return (
-    <Dialog>
-      <DialogTrigger
-        render={
-          <Button variant="outline" size="sm" aria-label="Result history" />
-        }
-      >
-        Result history
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Result history</DialogTitle>
-          <DialogDescription>
-            Mock versions kept for {file.name}. Reprocessing adds a new version;
-            the latest one is shown.
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="flex flex-col gap-2">
-          {file.results.map((entry) => (
-            <li
-              key={entry.version}
-              className="flex items-center justify-between rounded-md border px-3 py-2 text-xs"
-            >
-              <span className="flex items-center gap-2">
-                <FileText className="size-3.5 text-muted-foreground" />
-                <span className="font-medium">Version {entry.version}</span>
-                <span className="text-muted-foreground">
-                  · {(entry.durationMs / 1000).toFixed(1)} s
-                </span>
-              </span>
-              {entry.version === file.results.length ? (
-                <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px]">
-                  Current
-                </span>
-              ) : (
-                <span className="text-[10px] text-muted-foreground">
-                  {new Date(entry.createdAt).toLocaleTimeString()}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-        <p className="text-[11px] text-muted-foreground">
-          A failed job never replaces the displayed current result — versions
-          are kept (mock behaviour).
-        </p>
-      </DialogContent>
-    </Dialog>
   )
 }

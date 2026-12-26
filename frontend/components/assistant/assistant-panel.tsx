@@ -7,21 +7,16 @@ import {
   Check,
   CornerDownRight,
   FileText,
-  FolderPlus,
   Layers,
   ListPlus,
   Menu,
-  PencilLine,
   Plus,
-  RotateCcw,
-  ScanText,
+  Square,
   SquarePen,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
-import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import {
   PromptInput,
   PromptInputFooter,
@@ -29,8 +24,9 @@ import {
   PromptInputTextarea,
   PromptInputTools,
 } from "@/components/ai-elements/prompt-input";
-import { Shimmer } from "@/components/ai-elements/shimmer";
 import { useAssistant } from "@/components/assistant/assistant-context";
+import { AssistantMessage, FailedMessage, ThinkingMessage, UserMessage } from "@/components/assistant/assistant-message";
+import { ErrorState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import {
@@ -41,53 +37,34 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { errorMessageOf, getApi, useMockQuery } from "@/lib/api/api-client";
+import { RUNTIME } from "@/lib/config/runtime"
+import { getApi, useMockQuery } from "@/lib/api/api-client";
+import { useT } from "@/lib/preferences";
 import { ROUTES } from "@/lib/config/env";
-import type { AssistantAction, ChatMessage } from "@/lib/types";
 
-const GENERAL_SUGGESTIONS = [
-  "Summarize this workspace",
-  "Run OCR on unprocessed documents",
-  "Create a folder called Invoices",
-  "Retry failed OCR",
-  "Which documents need review?",
-  "How many documents are there?",
-  "What can you do?",
-];
-const OCR_SUGGESTIONS = [
-  "Run OCR on unprocessed documents",
-  "Retry failed OCR",
-  "Which documents need review?",
-  "Which documents failed OCR?",
-  "Summarize this workspace",
-  "What can you do?",
-];
-const DOCUMENT_SUGGESTIONS = [
-  "Show the extracted fields",
-  "What is the total?",
-  "Run OCR on this document",
-  "What is the document number?",
-  "Who is the supplier?",
-];
+const GENERAL_SUGGESTIONS = ["summary", "run", "folder", "retry", "review", "count", "help"] as const;
+const OCR_SUGGESTIONS = ["run", "retry", "review", "failed", "summary", "help"] as const;
+const DOCUMENT_SUGGESTIONS = ["fields", "total", "runThis", "number", "supplier"] as const;
 const SHOWN_AT_FIRST = 3;
 
 /** Side panel: ask a question, or ask for something to be done. */
 export function AssistantPanel() {
+  const t = useT();
   const { setOpen, newChat, threads, activeThreadId, openThread, sending } = useAssistant();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-1 px-3">
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Conversations" disabled={sending} />}>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("assistant.conversations")} disabled={sending} />}>
             <Menu className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
             <DropdownMenuItem onClick={newChat}>
               <SquarePen className="size-4" />
-              New chat
+              {t("assistant.newChat")}
             </DropdownMenuItem>
             {threads.length ? <DropdownMenuSeparator /> : null}
             {threads.map((thread) => (
@@ -95,13 +72,13 @@ export function AssistantPanel() {
                 <span className="min-w-0 flex-1 truncate" lang="und">
                   {thread.title}
                 </span>
-                {thread.id === activeThreadId ? <Check className="size-4" aria-label="Open now" /> : null}
+                {thread.id === activeThreadId ? <Check className="size-4" aria-label={t("assistant.openNow")} /> : null}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <h2 className="min-w-0 flex-1 truncate px-1 text-base font-medium">AI Assistant</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Close AI Assistant" onClick={() => setOpen(false)}>
+        <h2 className="min-w-0 flex-1 truncate px-1 text-base font-medium">{t("assistant.title")}</h2>
+        <Button variant="ghost" size="icon-sm" aria-label={t("assistant.close")} onClick={() => setOpen(false)}>
           <X className="size-4" />
         </Button>
       </div>
@@ -112,74 +89,99 @@ export function AssistantPanel() {
 }
 
 function Chat() {
-  const { contextDocument, draft, setDraft, messages, sending, pendingText, sendMessage } = useAssistant();
-  const empty = messages.length === 0 && !sending;
+  const t = useT();
+  const {
+    activeThreadId, contextDocument, draft, setDraft, messages, sending, pendingText, failed, editFailed, threadError, sendMessage,
+    streamingId, finishStreaming, cancelSending,
+  } = useAssistant();
+  const input = React.useRef<HTMLTextAreaElement>(null);
+  const empty = messages.length === 0 && !sending && !failed;
 
   return (
     <>
-      {empty ? (
+      {empty && threadError ? (
+        <div className="min-h-0 flex-1 p-4">
+          <ErrorState message={threadError} />
+        </div>
+      ) : empty && activeThreadId ? (
+        <div role="status" aria-label={t("assistant.opening")} className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+          <Skeleton className="ml-auto h-10 w-2/3 rounded-lg" />
+          <Skeleton className="h-4 w-1/3" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+        </div>
+      ) : empty ? (
         <Welcome />
       ) : (
         <Conversation className="min-h-0 flex-1">
           <ConversationContent className="gap-5 p-4">
-            {messages.map((message) => (
-              <Message key={message.id} from={message.role}>
-                <MessageContent>
-                  {message.role === "assistant" ? (
-                    <MessageResponse>{message.text}</MessageResponse>
-                  ) : (
-                    <p className="whitespace-pre-wrap">{message.text}</p>
-                  )}
-                </MessageContent>
-                {message.action ? <ActionCard message={message} action={message.action} /> : null}
-              </Message>
-            ))}
+            {messages.map((message, index) =>
+              message.role === "user" ? (
+                <UserMessage key={message.id} text={message.text} />
+              ) : (
+                <AssistantMessage
+                  key={message.id}
+                  message={message}
+                  last={index === messages.length - 1 && !sending && !failed}
+                  question={messages.slice(0, index).findLast((earlier) => earlier.role === "user")?.text}
+                />
+              ),
+            )}
             {sending ? (
               <>
-                <Message from="user">
-                  <MessageContent>
-                    <p className="whitespace-pre-wrap">{pendingText}</p>
-                  </MessageContent>
-                </Message>
-                <Message from="assistant">
-                  <MessageContent>
-                    <Shimmer className="text-sm text-muted-foreground">Working on it…</Shimmer>
-                  </MessageContent>
-                </Message>
+                <UserMessage text={pendingText} />
+                <ThinkingMessage documentName={contextDocument?.name} />
+              </>
+            ) : failed ? (
+              <>
+                <UserMessage text={failed.text} />
+                <FailedMessage
+                  error={failed.error}
+                  onRetry={() => void sendMessage(failed.text)}
+                  onEdit={() => {
+                    editFailed();
+                    input.current?.focus();
+                  }}
+                />
               </>
             ) : null}
           </ConversationContent>
-          <ConversationScrollButton />
+          <ConversationScrollButton aria-label={t("assistant.latest")} />
         </Conversation>
       )}
 
       <div className="shrink-0 p-3 pt-2">
         <PromptInput onSubmit={({ text }) => void sendMessage(text)}>
           <PromptInputTextarea
-            aria-label="Message the AI assistant"
+            ref={input}
+            aria-label={t("assistant.input")}
             autoFocus
             value={draft}
             maxLength={2000}
             onChange={(event) => setDraft(event.currentTarget.value)}
-            placeholder={contextDocument ? "Ask about this document" : "Ask, or tell me what to do"}
+            placeholder={t(contextDocument ? "assistant.placeholderDocument" : "assistant.placeholder")}
           />
           <PromptInputFooter>
             <PromptInputTools className="min-w-0">
               <DocumentPicker />
               <ContextChip />
             </PromptInputTools>
-            <PromptInputSubmit
-              className="rounded-full"
-              aria-label="Send"
-              status={sending ? "submitted" : undefined}
-              disabled={!draft.trim() || sending}
-            >
-              {sending ? undefined : <ArrowUp className="size-4" />}
-            </PromptInputSubmit>
+            {sending || (streamingId && !draft.trim()) ? (
+              <Button type="button" size="icon-sm" className="rounded-full" aria-label={t(sending ? "assistant.cancel" : "assistant.stop")} title={t(sending ? "assistant.cancel" : "assistant.stop")} onClick={sending ? cancelSending : finishStreaming}>
+                <Square className="size-3 fill-current" />
+              </Button>
+            ) : (
+              <PromptInputSubmit
+                className="rounded-full"
+                aria-label={t("assistant.send")}
+                disabled={!draft.trim()}
+              >
+                <ArrowUp className="size-4" />
+              </PromptInputSubmit>
+            )}
           </PromptInputFooter>
         </PromptInput>
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          Preview: follows set commands, no AI model is connected yet.
+          {t(RUNTIME.mode === "mock" ? "assistant.previewNote" : "assistant.checkNote")}
         </p>
       </div>
     </>
@@ -187,6 +189,7 @@ function Chat() {
 }
 
 function Welcome() {
+  const t = useT();
   const { contextDocument, sendMessage } = useAssistant();
   const pathname = usePathname();
   const [all, setAll] = React.useState(false);
@@ -202,10 +205,10 @@ function Welcome() {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-2">
       <div className="mt-auto">
         <p className="w-fit bg-linear-to-r from-blue-600 to-violet-500 bg-clip-text px-2 pb-3 text-2xl leading-tight font-medium text-transparent dark:from-blue-400 dark:to-violet-300">
-          {contextDocument ? "Ask about this document" : "What can I do for you?"}
+          {t(contextDocument ? "assistant.placeholderDocument" : "assistant.welcome")}
         </p>
         <ul>
-          {(all ? suggestions : suggestions.slice(0, SHOWN_AT_FIRST)).map((suggestion) => (
+          {(all ? suggestions : suggestions.slice(0, SHOWN_AT_FIRST)).map((name) => t(`assistant.ask.${name}`)).map((suggestion) => (
             <li key={suggestion}>
               <button type="button" className={row} onClick={() => void sendMessage(suggestion)}>
                 <CornerDownRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -217,7 +220,7 @@ function Welcome() {
         {all ? null : (
           <button type="button" className={row} onClick={() => setAll(true)}>
             <ListPlus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            View all suggestions
+            {t("assistant.allSuggestions")}
           </button>
         )}
       </div>
@@ -227,13 +230,14 @@ function Welcome() {
 
 /** What the assistant is looking at: one document, or the whole workspace. */
 function ContextChip() {
+  const t = useT();
   const { contextDocument, setContextDocument } = useAssistant();
   const chip = "flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs";
   if (!contextDocument) {
     return (
       <span className={chip}>
         <Layers className="size-3.5 shrink-0" aria-hidden />
-        <span className="truncate">Whole workspace</span>
+        <span className="truncate">{t("assistant.wholeWorkspace")}</span>
       </span>
     );
   }
@@ -245,7 +249,7 @@ function ContextChip() {
       </span>
       <button
         type="button"
-        aria-label="Remove document"
+        aria-label={t("assistant.removeDocument")}
         className="rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setContextDocument(null)}
       >
@@ -256,6 +260,7 @@ function ContextChip() {
 }
 
 function DocumentPicker() {
+  const t = useT();
   const { setContextDocument } = useAssistant();
   const [open, setOpen] = React.useState(false);
   const [term, setTerm] = React.useState("");
@@ -267,14 +272,14 @@ function DocumentPicker() {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Add a document" title="Add a document" />}>
+      <PopoverTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t("assistant.addDocument")} title={t("assistant.addDocument")} />}>
         <Plus className="size-4" />
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72 gap-0 rounded-xl p-0">
         <Command shouldFilter={false}>
-          <CommandInput placeholder="Search documents…" value={term} onValueChange={setTerm} />
+          <CommandInput placeholder={t("assistant.searchDocuments")} value={term} onValueChange={setTerm} />
           <CommandList>
-            <CommandEmpty>{search ? "No documents found." : "Type a document name."}</CommandEmpty>
+            <CommandEmpty>{t(search ? "assistant.noDocuments" : "assistant.typeName")}</CommandEmpty>
             {(results.data ?? []).map((doc) => (
               <CommandItem
                 key={doc.id}
@@ -295,70 +300,5 @@ function DocumentPicker() {
         </Command>
       </PopoverContent>
     </Popover>
-  );
-}
-
-const ACTION_ICON: Record<AssistantAction["type"], typeof ScanText> = {
-  create_folder: FolderPlus,
-  rename_document: PencilLine,
-  run_ocr: ScanText,
-  retry_ocr: RotateCcw,
-};
-const ACTION_RESULT: Record<Exclude<AssistantAction["status"], "proposed">, string> = {
-  running: "Working…",
-  done: "Done",
-  cancelled: "Cancelled",
-  failed: "Couldn't finish",
-};
-const ITEMS_SHOWN = 5;
-
-/** Something the assistant offers to do. Nothing happens until it's confirmed. */
-function ActionCard({ message, action }: { message: ChatMessage; action: AssistantAction }) {
-  const [busy, setBusy] = React.useState(false);
-  const Icon = ACTION_ICON[action.type];
-
-  const answer = async (confirm: boolean) => {
-    setBusy(true);
-    try {
-      const { assistant } = getApi();
-      await (confirm ? assistant.runAction(message.id) : assistant.cancelAction(message.id));
-    } catch (error) {
-      toast.error(errorMessageOf(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div role="group" aria-label={action.title} className="w-full rounded-xl border p-3 text-sm">
-      <div className="flex items-center gap-2 font-medium">
-        <Icon className="size-4 shrink-0" aria-hidden />
-        {action.title}
-      </div>
-      <ul className="mt-2 flex flex-col gap-1 text-muted-foreground">
-        {action.items.slice(0, ITEMS_SHOWN).map((item, index) => (
-          <li key={index} className="wrap-anywhere" lang="und">
-            {item}
-          </li>
-        ))}
-        {action.items.length > ITEMS_SHOWN ? <li>and {action.items.length - ITEMS_SHOWN} more</li> : null}
-      </ul>
-      {action.status === "proposed" ? (
-        <div className="mt-3 flex gap-2">
-          <Button size="sm" disabled={busy} onClick={() => void answer(true)}>
-            Confirm
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(false)}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <p role="status" className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-          {action.status === "running" ? <Spinner className="size-3.5" /> : null}
-          {action.status === "done" ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : null}
-          {ACTION_RESULT[action.status]}
-        </p>
-      )}
-    </div>
   );
 }

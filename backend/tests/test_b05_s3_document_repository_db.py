@@ -47,7 +47,7 @@ def tenants(migrated_engine: Engine) -> tuple[Tenant, Tenant]:
     with session_scope(create_session_factory(migrated_engine)) as session:
         for tag in ("a", "b"):
             account = Account(name=f"Account {tag}")
-            user = User(oidc_subject=f"sub-{tag}", email=f"{tag}@example.com", display_name=tag)
+            user = User(oidc_subject=f"sub-{tag}", oidc_issuer="https://idp.example.test", email=f"{tag}@example.com", display_name=tag)
             session.add_all([account, user])
             session.flush()
             make_member(session, account.id, user.id)
@@ -431,7 +431,7 @@ def test_s3_db_45_owner_must_be_an_active_member_of_the_account(migrated_engine,
     own a document in account A, and a disabled member cannot either."""
     a, b = tenants
     with session_scope(create_session_factory(migrated_engine)) as session:
-        disabled = User(oidc_subject="sub-disabled", email="d@example.com", display_name="d")
+        disabled = User(oidc_subject="sub-disabled", oidc_issuer="https://idp.example.test", email="d@example.com", display_name="d")
         session.add(disabled)
         session.flush()
         make_member(session, a.scope.account_id, disabled.id, status="disabled")

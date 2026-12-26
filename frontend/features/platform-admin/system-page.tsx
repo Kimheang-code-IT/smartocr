@@ -21,24 +21,41 @@ import {
   type ListTone,
 } from "@/components/shared/list-table";
 import { Button } from "@/components/ui/button";
-import { apiMode, getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { apiMode, getApi, useDataVersion, useMockQuery, refreshQueries } from "@/lib/api/api-client";
 import type { PlatformSystemStatus } from "@/lib/types";
 
 type Service = { name: string; detail: string; tone: ListTone; state: string };
 
+const SERVICE_NAME: Record<string, string> = {
+  api: "API server",
+  database: "Database",
+  queue: "Job queue",
+  storage: "File storage",
+  ocr_model: "OCR engine",
+};
+
 /**
  * Service states are statements of fact about this build, not probes:
- * nothing is pinged, so nothing claims to be "Operational".
+ * nothing is pinged, so nothing claims to be "Operational" unless the API
+ * reports it.
  */
-function services(): Service[] {
+function services(reported: PlatformSystemStatus["services"]): Service[] {
+  if (reported) {
+    return reported.map((s) => ({
+      name: SERVICE_NAME[s.key] ?? s.key,
+      detail: s.detail ?? "",
+      tone: s.status === "operational" ? "success" : s.status === "degraded" ? "warning" : s.status === "down" ? "danger" : "neutral",
+      state: s.status[0].toUpperCase() + s.status.slice(1),
+    }));
+  }
   const mock = apiMode() === "mock";
   return [
     { name: "Web app", detail: "Workspace and admin interface.", tone: "success", state: "Running" },
     {
       name: "Data source",
-      detail: mock ? "Sample data stored in this browser." : "SmartOCR API.",
+      detail: mock ? "Stored in this browser." : "SmartOCR API.",
       tone: mock ? "warning" : "info",
-      state: mock ? "Sample data" : "Live API",
+      state: mock ? "Local" : "Live API",
     },
     { name: "API server", detail: "Handles requests from the web app.", tone: mock ? "neutral" : "info", state: mock ? "Not connected" : "Configured" },
     { name: "OCR engine", detail: "Reads text from uploaded documents.", tone: "neutral", state: "Not connected" },
@@ -52,8 +69,7 @@ type Failure = PlatformSystemStatus["recentFailures"][number];
 /** /admin/system — service list + the OCR job queue. */
 export function AdminSystemPage() {
   const version = useDataVersion();
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const query = useMockQuery(() => getApi().platform.getSystemStatus(), [version, refreshKey]);
+  const query = useMockQuery(() => getApi().platform.getSystemStatus(), [version]);
   const { pending, run } = useAdminAction();
   const data = query.data;
 
@@ -86,7 +102,7 @@ export function AdminSystemPage() {
           size="sm"
           variant="outline"
           disabled={pending === f.jobId}
-          onClick={() => void run(f.jobId, () => getApi().ocr.retry(f.jobId), `Retry queued for ${f.documentName}`)}
+          onClick={() => void run(f.jobId, () => getApi().ocr.retry(f.jobId))}
         >
           <RotateCcw className="size-3.5" />
           {pending === f.jobId ? "Retrying…" : "Retry"}
@@ -102,12 +118,12 @@ export function AdminSystemPage() {
           className="pb-0"
           title="System Health"
           description="Platform services and the OCR job queue."
-          actions={<RefreshButton label="Refresh status" spinning={query.loading} onClick={() => setRefreshKey((k) => k + 1)} />}
+          actions={<RefreshButton label="Refresh status" spinning={query.loading} onClick={refreshQueries} />}
         />
 
         <AdminCard title="Services" description="Connection status of each platform service.">
           <ul className="divide-y">
-            {services().map((s) => (
+            {services(data?.services).map((s) => (
               <li key={s.name} className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
                 <div className="min-w-0">
                   <p className="text-sm font-medium">{s.name}</p>
@@ -145,7 +161,7 @@ export function AdminSystemPage() {
             rowLabel={(f) => f.documentName}
             loading={query.loading && !data}
             error={query.error}
-            onRetry={() => setRefreshKey((k) => k + 1)}
+            onRetry={refreshQueries}
             density="compact"
             emptyTitle="No failed jobs"
             emptyDescription="Failed OCR jobs appear here with their error."

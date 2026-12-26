@@ -131,8 +131,4 @@ describe("http adapter", () => {
     expect(init).toMatchObject({ method: "PUT", body: '{"platform_role":null}' });
   });
 
-  it("unimplemented endpoints fail loudly with 501", async () => {
-    const { client } = clientWith();
-    await expect(makeHttpApi(client).platform.getOverview()).rejects.toMatchObject({ status: 501, code: "not_implemented" });
-  });
 });

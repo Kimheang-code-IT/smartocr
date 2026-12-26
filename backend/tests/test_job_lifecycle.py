@@ -129,6 +129,14 @@ def test_trigger_disambiguates_the_two_requeue_paths() -> None:
         validate_transition("processing", "queued", trigger="not_a_trigger")
 
 
+def test_trigger_disambiguates_the_two_failed_paths() -> None:
+    """D01-T7b (F-D06-01): a lease that expires on the last attempt fails the job."""
+    by_worker = validate_transition("processing", "failed")
+    expired = validate_transition("processing", "failed", trigger="lease_expired_exhausted")
+    assert by_worker.trigger == "terminal_failure" and by_worker.lease_guard is True
+    assert expired.lease_guard is False
+
+
 def test_bounded_exponential_backoff() -> None:
     """T-D04-01: base, growth, cap — deterministic; no defaults; bad inputs rejected."""
     assert retry_backoff_seconds(1, base_seconds=2.0, multiplier=2.0, maximum_seconds=50.0) == 2.0

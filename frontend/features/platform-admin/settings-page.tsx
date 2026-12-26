@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
 
 import { AdminCard, DraftBadge } from "@/components/admin/admin-ui";
 import { AppPageLayout } from "@/components/shared/app-page-layout";
@@ -18,7 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { useStoredState } from "@/hooks/use-stored-state";
+import { useSharedState } from "@/hooks/use-shared-state";
 import { WORKSPACE_ROLE_LABEL } from "@/lib/permissions";
 import type { UserRole } from "@/lib/types";
 import { isEmail } from "@/lib/validation";
@@ -49,7 +48,7 @@ const DEFAULTS: PlatformSettings = {
 };
 
 export function AdminSettingsPage() {
-  const [saved, setSaved] = useStoredState<PlatformSettings>(SETTINGS_KEY, DEFAULTS);
+  const [saved, setSaved] = useSharedState<PlatformSettings>(SETTINGS_KEY, DEFAULTS);
   // Local form copy; `base` remembers which saved value the form started from.
   const [form, setForm] = React.useState(saved);
   const [base, setBase] = React.useState(saved);
@@ -79,11 +78,9 @@ export function AdminSettingsPage() {
           event.preventDefault();
           setTouched(true);
           if (invalid) {
-            toast.error("Fix the highlighted fields first.");
             return;
           }
           setSaved({ ...form, platformName: form.platformName.trim(), supportEmail: form.supportEmail.trim() });
-          toast.success("Draft saved");
         }}
       >
         <PageHeader

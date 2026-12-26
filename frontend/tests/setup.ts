@@ -7,7 +7,7 @@ vi.mock("@/lib/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/config/env")>();
   return {
     ...actual,
-    MOCK_CONFIG: { ...actual.MOCK_CONFIG, latencyMs: 0, mutationLatencyMs: 0 },
+    MOCK_CONFIG: { ...actual.MOCK_CONFIG, latencyMs: 0, mutationLatencyMs: 0, assistantMs: 0 },
   };
 });
 

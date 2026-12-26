@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, null, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -58,6 +58,8 @@ _DOCUMENTS = Document.__table__
 _COLUMNS = tuple(_TABLE.c)
 
 _CHECK_VIOLATION = "23514"
+_UNIQUE_VIOLATION = "23505"
+_ACTIVE_JOB_INDEX = "uq_ocr_jobs_active_document"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +83,12 @@ class OcrJobRecord:
     finished_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Added with migration 0004 (DEC-29 review #10); NULL until D5 supplies it.
+    result_schema_version: str | None = None
+    # Added with migration 0006 (DEC-33).
+    run_number: int = 1
+    previous_job_id: uuid.UUID | None = None
+    options: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +99,9 @@ class NewOcrJob:
     document_id: uuid.UUID
     idempotency_key: str
     max_attempts: int
+    run_number: int = 1
+    previous_job_id: uuid.UUID | None = None
+    options: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +201,9 @@ class SqlOcrJobRepository:
                 status="pending",
                 idempotency_key=data.idempotency_key,
                 max_attempts=data.max_attempts,
+                run_number=data.run_number,
+                previous_job_id=data.previous_job_id,
+                options=data.options if data.options is not None else null(),
             )
             .on_conflict_do_nothing(constraint="uq_ocr_jobs_account_id_idempotency_key")
             .returning(*_COLUMNS)
@@ -200,9 +214,16 @@ class SqlOcrJobRepository:
         except IntegrityError as error:
             original = error.orig
             constraint = getattr(getattr(original, "diag", None), "constraint_name", None)
-            if getattr(original, "pgcode", None) == _CHECK_VIOLATION and constraint:
+            pgcode = getattr(original, "pgcode", None)
+            if pgcode == _CHECK_VIOLATION and constraint:
                 raise ValidationFailed(
                     "job values are invalid", details={"constraint": constraint}
+                ) from error
+            if pgcode == _UNIQUE_VIOLATION and constraint == _ACTIVE_JOB_INDEX:
+                # Review #24: only one active job per document (MVP).
+                raise Conflict(
+                    "a job is already active for this document",
+                    details={"reason": "active_job"},
                 ) from error
             raise
         if row is not None:

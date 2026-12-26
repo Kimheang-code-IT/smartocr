@@ -1,5 +1,6 @@
 "use client"
 
+import { ProblemLine } from "@/components/shared/problem-line"
 import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
 import { cn } from "cn"
@@ -41,6 +42,7 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  children,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   size?: "default" | "sm"
@@ -56,7 +58,10 @@ function AlertDialogContent({
           className
         )}
         {...props}
-      />
+      >
+        {children}
+        <ProblemLine />
+      </AlertDialogPrimitive.Popup>
     </AlertDialogPortal>
   )
 }

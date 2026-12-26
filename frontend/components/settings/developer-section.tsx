@@ -2,19 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { BookOpen, ChartColumn, Copy, KeyRound, Logs, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
+import { Check, BookOpen, ChartColumn, Copy, KeyRound, Logs } from "lucide-react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { useCopy } from "@/hooks/use-copy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,10 +13,7 @@ import { apiMode, getApi, useMockQuery } from "@/lib/api/api-client";
 import { ROUTES } from "@/lib/config/env";
 import { RUNTIME } from "@/lib/config/runtime";
 import { formatCount } from "@/lib/formatters";
-import { resetDemoData } from "@/lib/mock/db";
-import { isPlatformAdmin } from "@/lib/permissions";
 import { useT } from "@/lib/preferences";
-import { useSession } from "@/lib/session";
 
 const API_VERSION = "v1";
 
@@ -37,23 +24,12 @@ function monthRange(now = new Date()) {
 
 export function DeveloperSection({ onNavigate }: { onNavigate: () => void }) {
   const t = useT();
-  const { session } = useSession();
   const mock = apiMode() === "mock";
   const baseUrl = RUNTIME.apiBaseUrl ? `${RUNTIME.apiBaseUrl}/api/${API_VERSION}` : null;
   const [range] = React.useState(monthRange);
   const usage = useMockQuery(() => getApi().reports.getUsage(range), [range.from]);
-  const [confirmReset, setConfirmReset] = React.useState(false);
-  const canReset = mock && !!session && (session.user.role === "owner" || isPlatformAdmin(session.user));
 
-  const copy = async () => {
-    if (!baseUrl) return;
-    try {
-      await navigator.clipboard.writeText(baseUrl);
-      toast.success("Base URL copied");
-    } catch {
-      toast.error("Couldn't copy. Select the URL and copy it manually.");
-    }
-  };
+  const { copied, copy } = useCopy();
 
   const links = [
     { href: ROUTES.apiKeys, label: "API keys", hint: "Create, rotate and revoke keys. Secrets are shown once.", icon: KeyRound },
@@ -69,19 +45,19 @@ export function DeveloperSection({ onNavigate }: { onNavigate: () => void }) {
       <SettingGroup title="Access">
         <SettingRow
           label="API access"
-          description={mock ? "Demo mode: requests are simulated in this browser; no real API is called." : "Use an API key from this workspace in the Authorization header."}
+          description={mock ? "The public API isn't open yet. You can create keys now." : "Use an API key from this workspace in the Authorization header."}
         >
-          <Badge variant={mock ? "outline" : "secondary"}>{mock ? "Demo" : "Live"}</Badge>
+          <Badge variant={mock ? "outline" : "secondary"}>{mock ? "Coming soon" : "Live"}</Badge>
         </SettingRow>
         <SettingRow
           label="Base URL"
-          description={baseUrl ? undefined : mock ? "No public endpoint in demo mode." : "Not configured on this deployment."}
+          description={baseUrl ? undefined : "Available when the API opens."}
         >
           {baseUrl ? (
             <>
               <code className="max-w-56 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{baseUrl}</code>
-              <Button size="icon-sm" variant="ghost" onClick={() => void copy()} aria-label="Copy base URL">
-                <Copy className="size-4" aria-hidden />
+              <Button size="icon-sm" variant="ghost" onClick={() => void copy(baseUrl)} aria-label="Copy base URL">
+                {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
               </Button>
             </>
           ) : (
@@ -93,7 +69,7 @@ export function DeveloperSection({ onNavigate }: { onNavigate: () => void }) {
         </SettingRow>
         <SettingRow
           label="Requests this month"
-          description={usage.data ? `Since ${range.from}${mock ? " · demo quota" : ""}` : undefined}
+          description={usage.data ? `Since ${range.from}` : undefined}
         >
           {usage.error ? (
             <span className="text-sm text-muted-foreground">Unavailable</span>
@@ -125,48 +101,9 @@ export function DeveloperSection({ onNavigate }: { onNavigate: () => void }) {
       </nav>
 
       <UnsupportedNote>
-        Not available yet: webhooks, choosing the response format, and per-user request logging settings. They need
-        server support and aren&apos;t shown as working options. Access and quotas follow your workspace role; no
-        subscription plans exist yet.
+        Webhooks and per-user request logging aren&apos;t available yet.
       </UnsupportedNote>
 
-      {canReset ? (
-        <SettingGroup title="Demo tools">
-          <SettingRow
-            label="Reset demo data"
-            description="Restores the sample documents, folders, jobs, keys and chats in this browser. Saved settings are kept."
-          >
-            <Button size="sm" variant="outline" onClick={() => setConfirmReset(true)}>
-              <RotateCcw className="size-4" aria-hidden />
-              Reset…
-            </Button>
-          </SettingRow>
-        </SettingGroup>
-      ) : null}
-
-      <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reset demo data?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Documents, folders, jobs, API keys and conversations in this browser return to the sample records. No
-              real backend is touched.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                resetDemoData();
-                setConfirmReset(false);
-                toast.success("Demo data reset");
-              }}
-            >
-              Reset demo data
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

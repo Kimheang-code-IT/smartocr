@@ -138,3 +138,12 @@ migrations, not edits: Q6 (offset → cursor) and #27 (`bool` → `None`).
 
 Student-owned and still open: line-by-line review of every AI-drafted slice,
 FST wording verification, and the ADR-003 discussion with the team/supervisor.
+
+## 5. Status after the first fix slice (2026-12-23, uncommitted)
+
+Migration `0004` + recorder publication; evidence `evidence-index/2026-12-23-review-fixes-pytest.md`
+(**496 passed**). Slice record: `B04-review-fixes-2026-12-23.md`.
+
+| Done in code | Still open |
+|---|---|
+| #2 issuer+subject; #6 table (not wired); #10 column; #11 composite role FK; #12 role-key case; #20 retry CHECKs; #21 attempt FK; #23 lease CHECK; #24 one-active-job index/Conflict; #25 document_pages FK + recorder `page_count`/`review_state` | #16 EXPLAIN evidence; #19 DB immutability guard; #6 sink wiring + purge; Q6 cursor pagination; #27 `delete` contract; ADR-003 finalization; reviewer sign-off on the DDL |

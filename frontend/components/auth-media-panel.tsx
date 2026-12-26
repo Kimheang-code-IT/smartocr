@@ -1,19 +1,13 @@
-import { Image as ImageIcon } from "lucide-react";
-
 /**
- * Right-hand media column of the shadcn `login-04` block, shared by the
- * sign-in and sign-up cards. It stays an image placeholder until the team
- * adds its own artwork (swap the icon for real artwork at that point).
+ * Picture beside the sign-in and sign-up forms: a document being read.
+ * Browsers keep the file for a day, so rename it when the picture changes.
+ * A background inside a media query, so phones never download it.
  */
 export function AuthMediaPanel() {
   return (
-    <div className="relative hidden items-center justify-center bg-muted md:flex" aria-hidden="true">
-      <div className="flex size-32 items-center justify-center rounded-full border border-border/70">
-        <div className="flex size-12 items-center justify-center rounded-full border border-border/70 bg-background/60">
-          <ImageIcon className="size-5 text-muted-foreground" />
-        </div>
-      </div>
-    </div>
+    <div
+      className="hidden bg-white bg-contain bg-center bg-no-repeat md:block md:bg-[url(/auth-scan.svg)]"
+      aria-hidden="true"
+    />
   );
 }
-

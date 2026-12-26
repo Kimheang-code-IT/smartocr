@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Badge } from "@/components/ui/badge";
 import { errorMessageOf } from "@/lib/api/api-client";
 import { PLATFORM_ROLE_LABEL } from "@/lib/permissions";
@@ -20,7 +20,7 @@ export function DraftBadge({ children = "Draft" }: { children?: React.ReactNode 
   return (
     <Badge
       variant="outline"
-      className="border-amber-500/30 bg-amber-500/10 font-normal text-amber-700 dark:text-amber-400"
+      className="border-amber-500/30 bg-amber-500/10 font-normal text-amber-800 dark:text-amber-400"
     >
       {children}
     </Badge>
@@ -51,20 +51,19 @@ export function userStatus(user: User): "active" | "suspended" | "invited" {
 }
 
 /**
- * Runs an admin mutation with loading state + success/error toasts.
+ * Runs an admin mutation with loading state; a failure shows in the problem line.
  * Returns true on success so callers can close dialogs.
  */
 export function useAdminAction() {
   const [pending, setPending] = React.useState<string | null>(null);
   const run = React.useCallback(
-    async (key: string, fn: () => Promise<unknown>, success: string): Promise<boolean> => {
+    async (key: string, fn: () => Promise<unknown>): Promise<boolean> => {
       setPending(key);
       try {
         await fn();
-        toast.success(success);
         return true;
       } catch (error) {
-        toast.error(errorMessageOf(error));
+        showProblem(errorMessageOf(error));
         return false;
       } finally {
         setPending(null);

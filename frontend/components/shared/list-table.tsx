@@ -59,10 +59,10 @@ export type ListTone = "success" | "danger" | "info" | "warning" | "neutral"
 export type SortState = { id: string; direction: "asc" | "desc" }
 
 const TONE: Record<ListTone, { dot: string; text: string }> = {
-  success: { dot: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400" },
+  success: { dot: "bg-emerald-500", text: "text-emerald-800 dark:text-emerald-400" },
   danger: { dot: "bg-red-500", text: "text-red-700 dark:text-red-400" },
   info: { dot: "bg-blue-500", text: "text-blue-700 dark:text-blue-400" },
-  warning: { dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-400" },
+  warning: { dot: "bg-amber-500", text: "text-amber-800 dark:text-amber-400" },
   neutral: { dot: "bg-muted-foreground", text: "text-muted-foreground" },
 }
 
@@ -218,14 +218,16 @@ export function LogSearch({
   onChange,
   placeholder,
   inputRef,
+  className,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  className?: string
   inputRef?: React.Ref<HTMLInputElement>
 }) {
   return (
-    <div className="relative w-full sm:w-64">
+    <div className={cn("relative w-full sm:w-64", className)}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={inputRef}
@@ -415,7 +417,7 @@ export function ListTable<T>({
               <div className="relative flex items-center justify-end">
                 <div
                   data-row-ignore
-                  className="pointer-events-none absolute right-full mr-1 flex items-center gap-0.5 rounded-lg opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100"
+                  className="pointer-events-none absolute right-full mr-1 flex items-center gap-0.5 rounded-lg opacity-0 transition-opacity max-md:hidden group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100"
                 >
                   {rowActions(row)}
                 </div>
@@ -521,12 +523,18 @@ export function ListTable<T>({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-muted/40">
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* Focusable so keyboard users can scroll it sideways. */}
+      <div
+        role="group"
+        aria-label="Scrollable table"
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead
             className={cn(
-              "sticky top-0 z-10 backdrop-blur",
-              variant === "flat" ? "bg-muted/60" : "bg-muted/90"
+              "sticky top-0 z-10",
+              "bg-muted"
             )}
           >
             <tr>
@@ -560,11 +568,12 @@ export function ListTable<T>({
                       : undefined
                   }
                   className={cn(
+                    "text-left",
                     cellPad(column),
-                    "h-11 text-left font-normal whitespace-nowrap text-muted-foreground"
+                    "h-11 font-normal whitespace-nowrap text-muted-foreground"
                   )}
                 >
-                  {header(column)}
+                  {column.header ? header(column) : <span className="sr-only">Actions</span>}
                 </th>
               ))}
             </tr>

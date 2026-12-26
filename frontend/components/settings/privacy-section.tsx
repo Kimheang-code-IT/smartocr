@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { Download, FileX, History, Trash2, UserX } from "lucide-react";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,7 +31,7 @@ import {
 import { errorMessageOf, getApi } from "@/lib/api/api-client";
 import { downloadTextFile } from "@/lib/formatters";
 import { usePreferences, useT } from "@/lib/preferences";
-import { RETENTION_DAYS, TRASH_RETENTION_DAYS, type RetentionDays, type TrashRetentionDays } from "@/lib/preferences-schema";
+import { RETENTION_DAYS, type RetentionDays } from "@/lib/preferences-schema";
 import { useSession } from "@/lib/session";
 
 type Destructive = "history" | "documents" | "account" | null;
@@ -55,6 +55,7 @@ function PrivacyForm() {
   const [confirm, setConfirm] = React.useState<Destructive>(null);
   const [typedEmail, setTypedEmail] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [note, setNote] = React.useState<string>();
   const p = prefs.privacy;
   const email = session?.user.email ?? "";
 
@@ -63,9 +64,8 @@ function PrivacyForm() {
     try {
       const data = await getApi().account.exportData();
       downloadTextFile(`smartocr-my-data-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2), "application/json");
-      toast.success("Your data was exported");
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     } finally {
       setBusy(null);
     }
@@ -74,29 +74,29 @@ function PrivacyForm() {
   const run = async (kind: Exclude<Destructive, null>) => {
     setConfirm(null);
     setBusy(kind);
+    setNote(undefined);
     try {
       if (kind === "history") {
         const result = await withReauth("Confirm your password to clear your OCR history.", (token) =>
           getApi().account.clearOcrHistory(token),
         );
-        if (result) toast.success(`Cleared ${result.removed} finished OCR run${result.removed === 1 ? "" : "s"}`);
+        if (result) setNote(`Cleared ${result.removed} finished OCR run${result.removed === 1 ? "" : "s"}`);
       } else if (kind === "documents") {
         const result = await withReauth("Confirm your password to delete your documents.", (token) =>
           getApi().account.deleteOwnDocuments(token),
         );
-        if (result) toast.success(`Deleted ${result.removed} document${result.removed === 1 ? "" : "s"} you own`);
+        if (result) setNote(`Deleted ${result.removed} document${result.removed === 1 ? "" : "s"} you own`);
       } else {
         const done = await withReauth("Confirm your password to delete your account.", async (token) => {
           await getApi().account.deleteAccount({ confirmEmail: typedEmail }, token);
           return true;
         });
         if (done) {
-          toast.success("Your account was deleted");
           endLocally();
         }
       }
     } catch (err) {
-      toast.error(errorMessageOf(err));
+      showProblem(errorMessageOf(err));
     } finally {
       setBusy(null);
       setTypedEmail("");
@@ -132,20 +132,6 @@ function PrivacyForm() {
             </SelectContent>
           </Select>
         </SettingRow>
-        <SettingRow label="Empty my trash after" htmlFor="pref-trash-retention" description="Documents you moved to the trash are deleted for good after this.">
-          <Select value={String(p.trashDays)} onValueChange={(v) => v && void save({ privacy: { trashDays: Number(v) as TrashRetentionDays } })}>
-            <SelectTrigger id="pref-trash-retention" className="w-48">
-              <SelectValue>{(v: string) => retentionLabel(Number(v))}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {TRASH_RETENTION_DAYS.map((days) => (
-                <SelectItem key={days} value={String(days)}>
-                  {retentionLabel(days)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingRow>
       </SettingGroup>
 
       <SettingGroup title="Your data">
@@ -167,6 +153,7 @@ function PrivacyForm() {
             Delete…
           </Button>
         </SettingRow>
+        {note ? <p role="status" className="px-4 py-2 text-sm text-muted-foreground">{note}</p> : null}
         <SettingRow label="Delete my account" description="Signs you out everywhere and removes your profile and preferences. This can't be undone.">
           <Button size="sm" variant="destructive" disabled={busy !== null} onClick={() => setConfirm("account")}>
             {busy === "account" ? <Spinner className="size-4" /> : <UserX className="size-4" aria-hidden />}
@@ -176,12 +163,12 @@ function PrivacyForm() {
       </SettingGroup>
 
       <SettingGroup title="Policies">
-        <SettingRow label="Privacy Policy" description="Not published yet. It will be linked here before public launch.">
+        <SettingRow label="Privacy Policy" description="Not published yet.">
           <Button size="sm" variant="ghost" disabled>
             Not available
           </Button>
         </SettingRow>
-        <SettingRow label="Terms of Service" description="Not published yet. It will be linked here before public launch.">
+        <SettingRow label="Terms of Service" description="Not published yet.">
           <Button size="sm" variant="ghost" disabled>
             Not available
           </Button>

@@ -97,10 +97,10 @@ export function AdminHeader() {
   return (
     <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 md:px-4">
       <SidebarTrigger aria-label="Toggle sidebar" />
-      <Separator orientation="vertical" className="mr-1 h-5" />
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
+      <Separator orientation="vertical" className="mr-1 h-5 data-vertical:self-center" />
+      <Breadcrumb className="min-w-0 flex-1">
+        <BreadcrumbList className="flex-nowrap">
+          <BreadcrumbItem className={onOverview ? undefined : "hidden sm:block"}>
             {onOverview ? (
               <BreadcrumbPage>Administration</BreadcrumbPage>
             ) : (
@@ -109,15 +109,15 @@ export function AdminHeader() {
           </BreadcrumbItem>
           {onOverview ? null : (
             <>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{title}</BreadcrumbPage>
+              <BreadcrumbSeparator className="hidden sm:block" />
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbPage className="block truncate">{title}</BreadcrumbPage>
               </BreadcrumbItem>
             </>
           )}
         </BreadcrumbList>
       </Breadcrumb>
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         <AdminNotificationsDrawer />
         <HeaderUserMenu portal="admin" />
       </div>

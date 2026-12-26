@@ -11,11 +11,14 @@ import type {
   UsageEvent,
   User,
 } from "@/lib/types";
+import { buildContent, type ContentSpec, type WorkspaceContent } from "@/lib/mock/generate";
+import { HOME_WORKSPACE, ORGANIZATIONS, SAMPLE_PEOPLE, TEAM_WORKSPACES } from "@/lib/mock/organizations";
+import { sampleShift } from "@/lib/mock/sample-time";
 
 /**
  * Deterministic demo fixtures (spec §12.3).
  *
- * All IDs are stable, all timestamps are fixed UTC ISO strings, and records
+ * All IDs are stable, timestamps keep their distance to each other, and records
  * reference each other (document ↔ job ↔ activity ↔ chat context). The mock
  * database copies this seed on reset so "Reset demo data" is repeatable.
  * Nothing in here is measured evidence — it is labelled demo data in the UI.
@@ -27,7 +30,8 @@ export const OWNER_USER: User = {
   email: "demo@smartocr.local",
   role: "owner",
   emailVerified: true,
-  createdAt: "2026-09-01T02:00:00.000Z",
+  lastLoginAt: "2026-11-20T07:50:00.000Z",
+  createdAt: "2025-11-15T02:00:00.000Z",
 };
 
 export const TEAMMATE_USER: User = {
@@ -36,7 +40,8 @@ export const TEAMMATE_USER: User = {
   email: "sokha@smartocr.local",
   role: "member",
   emailVerified: true,
-  createdAt: "2026-09-15T03:00:00.000Z",
+  lastLoginAt: "2026-11-20T08:20:00.000Z",
+  createdAt: "2026-02-03T03:00:00.000Z",
 };
 
 /**
@@ -51,9 +56,9 @@ export const PLATFORM_ADMIN_USER: User = {
   role: "member",
   platformRole: "super_admin",
   position: "Platform administrator",
-  lastLoginAt: "2026-12-20T08:30:00.000Z",
+  lastLoginAt: "2026-11-20T08:30:00.000Z",
   emailVerified: true,
-  createdAt: "2026-08-20T01:00:00.000Z",
+  createdAt: "2025-10-20T01:00:00.000Z",
 };
 
 export const SEED_USERS: User[] = [
@@ -270,8 +275,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     userName: "Alex Chen",
     action: "Create",
     doctype: "API Key",
-    details: "API key \"Thesis demo client\" created (demo)",
-    resource: "Thesis demo client",
+    details: "API key \"Reporting client\" created",
+    resource: "Reporting client",
     changes: [{ field: "Name" }, { field: "Scopes" }, { field: "Expires at" }],
     severity: "warning",
   },
@@ -282,8 +287,8 @@ export const SEED_AUDIT: AuditLogEntry[] = [
     userName: "Alex Chen",
     action: "Revoke",
     doctype: "API Key",
-    details: "API key \"Mobile prototype (old)\" revoked (demo)",
-    resource: "Mobile prototype (old)",
+    details: "API key \"Mobile app (old)\" revoked",
+    resource: "Mobile app (old)",
     changes: [{ field: "Status", from: "Active", to: "Revoked" }],
     severity: "critical",
   },
@@ -779,7 +784,7 @@ export const SEED_JOBS: OcrJob[] = [
     attempt: 2,
     errorCode: "extraction_failed",
     errorMessage:
-      "Demo simulation: the fixture scan is unreadable, so extraction intentionally failed. Retry is available.",
+      "The scan is too unclear to read. Retry, or upload a clearer copy.",
   },
   {
     id: "job-005",
@@ -851,7 +856,7 @@ export const SEED_JOBS: OcrJob[] = [
     attempt: 1,
     errorCode: "extraction_failed",
     errorMessage:
-      "Demo simulation: handwritten Khmer form scan is unreadable in the fixture dataset.",
+      "The handwriting is too unclear to read. Retry, or upload a clearer copy.",
   },
   {
     id: "job-012",
@@ -869,8 +874,8 @@ export const SEED_JOBS: OcrJob[] = [
 export const SEED_API_KEYS: ApiKeySummary[] = [
   {
     id: "key-001",
-    label: "Thesis demo client",
-    prefix: "demo_live_7Kx",
+    label: "Reporting client",
+    prefix: "socr_7Kx",
     createdAt: "2026-11-01T09:00:00.000Z",
     lastUsedAt: "2026-11-20T14:02:00.000Z",
     status: "active",
@@ -878,8 +883,8 @@ export const SEED_API_KEYS: ApiKeySummary[] = [
   },
   {
     id: "key-002",
-    label: "Mobile prototype (old)",
-    prefix: "demo_live_9Qm",
+    label: "Mobile app (old)",
+    prefix: "socr_9Qm",
     createdAt: "2026-10-02T09:00:00.000Z",
     lastUsedAt: "2026-10-28T17:20:00.000Z",
     status: "revoked",
@@ -1033,21 +1038,149 @@ export interface SeedData {
   audit: AuditLogEntry[];
 }
 
-export function createSeedData(): SeedData {
-  // Deep-copy the static seed so reset() never mutates fixture constants.
-  return JSON.parse(
-    JSON.stringify({
-      users: SEED_USERS,
-      folders: SEED_FOLDERS,
-      documents: SEED_DOCUMENTS,
-      jobs: SEED_JOBS,
-      apiKeys: SEED_API_KEYS,
-      usageEvents: SEED_USAGE_EVENTS,
-      threads: SEED_THREADS,
-      messages: SEED_MESSAGES,
-      activity: SEED_ACTIVITY,
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+
+const folder = (id: string, name: string, parentId: string | null, createdAt: string): Folder => ({
+  id, kind: "folder", parentId, name, ownerId: OWNER_USER.id, createdAt, updatedAt: createdAt, trashedAt: null,
+});
+const MORE_FOLDERS: Folder[] = [
+  folder("f-contracts", "Contracts", null, "2026-10-13T03:00:00.000Z"),
+  folder("f-receipts-travel", "Travel", "f-receipts", "2026-10-16T04:20:00.000Z"),
+  folder("f-forms-hr", "Human resources", "f-forms", "2026-10-18T02:45:00.000Z"),
+  folder("f-reports-monthly", "Monthly", "f-reports", "2026-10-21T07:10:00.000Z"),
+];
+
+const FULL = ["ocr:extract", "jobs:read", "usage:read"];
+const READ = ["jobs:read", "usage:read"];
+
+/** The workspace the sample accounts start in; added to the records written out above. */
+const PERSONAL: Omit<ContentSpec, "people"> = {
+  id: "ws-demo", name: "SmartOCR Project Team", documents: 36, days: 38, chats: 9,
+  folders: {
+    invoice: ["f-invoices", "f-invoices-2026"], receipt: ["f-receipts", "f-receipts-travel"],
+    form: ["f-forms", "f-forms-hr"], report: ["f-reports", "f-reports-monthly"], other: ["f-contracts", "f-contracts", "f-archive"],
+  },
+  keys: [
+    { label: "Accounting sync", scopes: FULL, created: 60, perDay: 3 },
+    { label: "Mobile scanner", scopes: ["ocr:extract"], created: 41, perDay: 2 },
+    { label: "Usage dashboard", scopes: READ, created: 34, perDay: 1 },
+    { label: "Website upload form", scopes: ["ocr:extract", "jobs:read"], created: 27, perDay: 2 },
+    { label: "Data export script", scopes: READ, created: 19, perDay: 1 },
+    { label: "Test environment", scopes: FULL, created: 12 },
+    { label: "Old accounting sync", scopes: FULL, created: 90, revoked: 58 },
+    { label: "Contractor laptop", scopes: ["ocr:extract"], created: 48, revoked: 22, perDay: 1 },
+  ],
+};
+
+type PlatformEvent = [daysAgo: number, action: string, doctype: string, resource: string, details: string, severity: AuditLogEntry["severity"], field?: string, from?: string, to?: string];
+/** What the platform administrators did; only the admin portal shows these. */
+const PLATFORM_EVENTS: PlatformEvent[] = [
+  [1, "Update", "Subscription", "Temple Trail Tours", "Started a 14-day trial of Pro for Temple Trail Tours", "info", "Plan", "Free", "Pro (trial)"],
+  [3, "Update", "Support ticket", "Chhouk Microfinance", "Replied about a declined payment", "info"],
+  [6, "Disable", "User", "rotha.chan@coast-cargo.example", "Suspended rotha.chan@coast-cargo.example", "warning", "Status", "Active", "Suspended"],
+  [6, "Disable", "User", "makara.eng@coast-cargo.example", "Suspended makara.eng@coast-cargo.example", "warning", "Status", "Active", "Suspended"],
+  [11, "Update", "Subscription", "Kampot Spice Traders", "Canceled the Pro subscription at the customer's request", "warning", "Status", "Active", "Canceled"],
+  [16, "Update", "Role", "Finance", "Reviewed the Finance role template", "info"],
+  [24, "Refund", "Payment", "Sovann & Partners Law", "Refunded one month after a duplicate charge", "critical", "Status", "Paid", "Refunded"],
+  [31, "Update", "User", "vannak.oeur@smartocr.local", "Suspended vannak.oeur@smartocr.local after the contract ended", "warning", "Status", "Active", "Suspended"],
+  [45, "Update", "Platform role", "rina.sok@smartocr.local", "Platform role of rina.sok@smartocr.local: Regular user to Administrator", "warning", "Platform role", "Regular user", "Administrator"],
+  [62, "Update", "Platform settings", "Support email", "Changed the support address shown to customers", "info", "Support email"],
+];
+
+const PLATFORM_AUDIT: AuditLogEntry[] = PLATFORM_EVENTS.map(([ago, action, doctype, resource, details, severity, field, from, to], i) => ({
+  id: `audit-platform-${i + 1}`,
+  at: new Date(Date.parse("2026-11-21T00:00:00.000Z") - ago * 86_400_000 + (190 + i * 47) * 60_000).toISOString(),
+  userId: PLATFORM_ADMIN_USER.id,
+  userName: PLATFORM_ADMIN_USER.name,
+  action,
+  doctype,
+  details,
+  resource,
+  severity,
+  scope: "platform",
+  ...(field ? { changes: [{ field, from, to }] } : {}),
+}));
+
+function specsOfOtherWorkspaces(): ContentSpec[] {
+  const team = [...SEED_USERS, ...SAMPLE_PEOPLE.filter((user) => !HOME_WORKSPACE.has(user.id))];
+  return [
+    {
+      id: TEAM_WORKSPACES[1].id, name: "SmartOCR Team", people: team, documents: 28, days: 40, chats: 4,
+      keys: [{ label: "Nightly import", scopes: FULL, created: 120, perDay: 4 }, { label: "Monitoring", scopes: READ, created: 80, perDay: 2 }],
+    },
+    {
+      id: TEAM_WORKSPACES[2].id, name: "SmartOCR Operations", people: team, documents: 20, days: 35, chats: 3,
+      keys: [{ label: "Back office", scopes: FULL, created: 95, perDay: 3 }],
+    },
+    ...ORGANIZATIONS.map((org): ContentSpec => ({
+      id: org.id,
+      name: org.name,
+      people: SAMPLE_PEOPLE.filter((user) => HOME_WORKSPACE.get(user.id) === org.id),
+      documents: org.documents,
+      days: Math.min(40, org.age - 1),
+      chats: 2,
+      keys: org.planId === "plan-demo" ? [] : [{ label: "Document import", scopes: FULL, created: Math.min(70, org.age - 1), perDay: 3 }],
+    })),
+  ];
+}
+
+/** Moves every timestamp by the same number of whole days. Never into the future. */
+function recent<T>(value: T, now: number): T {
+  const shift = sampleShift(now);
+  // A copy, so changes in the app never reach the constants above.
+  return JSON.parse(JSON.stringify(value), (_key, item: unknown) =>
+    typeof item === "string" && TIMESTAMP.test(item)
+      ? new Date(Math.min(Date.parse(item) + shift, now)).toISOString()
+      : item,
+  ) as T;
+}
+
+/** Documents still in the queue were added minutes ago, not days ago. */
+function justAdded(seed: SeedData, now: number): SeedData {
+  const waiting = seed.documents.filter((d) => d.ocrStatus === "queued" || d.ocrStatus === "processing");
+  waiting.forEach((doc, i) => {
+    const delta = now - (i + 1) * 3 * 60_000 - Date.parse(doc.createdAt);
+    const move = (at: string) => new Date(Math.min(Date.parse(at) + delta, now)).toISOString();
+    for (const job of seed.jobs.filter((j) => j.documentId === doc.id)) {
+      job.createdAt = move(job.createdAt);
+      job.updatedAt = move(job.updatedAt);
+      if (job.startedAt) job.startedAt = move(job.startedAt);
+    }
+    for (const event of seed.activity.filter((a) => a.documentId === doc.id)) event.at = move(event.at);
+    for (const entry of seed.audit.filter((a) => a.resource === doc.name)) entry.at = move(entry.at);
+    doc.createdAt = move(doc.createdAt);
+    doc.updatedAt = doc.createdAt;
+  });
+  const newest = (a: { at: string }, b: { at: string }) => b.at.localeCompare(a.at);
+  seed.activity.sort(newest);
+  seed.audit.sort(newest);
+  return seed;
+}
+
+/** Accounts, roles and the content of the workspace the sample accounts start in. */
+export function createSeedData(now = Date.now()): SeedData {
+  const more = buildContent({ ...PERSONAL, people: SEED_USERS });
+  const byTime = (a: { at: string }, b: { at: string }) => b.at.localeCompare(a.at);
+  const seed: SeedData = recent(
+    {
+      users: [...SEED_USERS.map((user) => ({ createdAt: "2026-05-11T02:30:00.000Z", emailVerified: true, ...user })), ...SAMPLE_PEOPLE],
+      folders: [...SEED_FOLDERS, ...MORE_FOLDERS],
+      documents: [...SEED_DOCUMENTS, ...more.documents],
+      jobs: [...SEED_JOBS, ...more.jobs],
+      apiKeys: [...SEED_API_KEYS, ...more.apiKeys],
+      usageEvents: [...SEED_USAGE_EVENTS, ...more.usageEvents],
+      threads: [...SEED_THREADS, ...more.threads],
+      messages: [...SEED_MESSAGES, ...more.messages],
+      activity: [...SEED_ACTIVITY, ...more.activity].sort(byTime).slice(0, 40),
       roles: SEED_ROLES,
-      audit: SEED_AUDIT,
-    }),
-  ) as SeedData;
+      audit: [...SEED_AUDIT, ...more.audit, ...PLATFORM_AUDIT].sort(byTime),
+    },
+    now,
+  );
+  return justAdded(seed, now);
+}
+
+/** The content of every other sample workspace, by workspace id. */
+export function createOtherWorkspaces(now = Date.now()): [string, WorkspaceContent][] {
+  return recent(specsOfOtherWorkspaces().map((spec): [string, WorkspaceContent] => [spec.id, buildContent(spec)]), now);
 }

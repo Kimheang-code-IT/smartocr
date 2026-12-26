@@ -334,6 +334,22 @@ class SqlDocumentRepository:
             details={"field": "version"},
         )
 
+    def move(
+        self, scope: Scope, document_id: uuid.UUID, *, folder_id: uuid.UUID | None
+    ) -> DocumentRecord | None:
+        """Put an active document into another folder (``None`` = the root)."""
+        current = self.get(scope, document_id)
+        if current is None or current.folder_id == folder_id:
+            return current
+        if folder_id is not None:
+            self._require_active_folder(scope, folder_id)
+        return self._write_one(
+            update(_TABLE)
+            .where(self._in_scope(scope, document_id), _TABLE.c.trashed_at.is_(None))
+            .values(folder_id=folder_id, version=_TABLE.c.version + 1, updated_at=func.now())
+            .returning(*_COLUMNS)
+        )
+
     def trash(self, scope: Scope, document_id: uuid.UUID) -> DocumentRecord | None:
         """Move to the trash. Idempotent: trashing a trashed document returns it unchanged."""
         statement = (

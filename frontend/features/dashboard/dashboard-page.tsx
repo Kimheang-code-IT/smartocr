@@ -1,35 +1,42 @@
 "use client"
 
+import { ModelLogo } from "@/components/shared/model-logo"
 import * as React from "react"
 import Link from "next/link"
 import {
   ArrowLeft,
   ArrowRight,
-  Bot,
   ChevronRight,
 } from "lucide-react"
 import { AppPageLayout } from "@/components/shared/app-page-layout"
 import { Button } from "@/components/ui/button"
-import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client"
+import { getApi, useMockQuery, useDataVersion, refreshQueries } from "@/lib/api/api-client"
+import { listJobRows } from "@/lib/api/job-rows"
 import { ROUTES } from "@/lib/config/env"
-import { formatRelative } from "@/lib/formatters"
-import type { Document, OcrJob } from "@/lib/types"
+import { formatMoney } from "@/lib/billing"
+import { useSubscription } from "@/hooks/use-subscription"
+import { OCR_STATUS_LABEL } from "@/lib/formatters"
+import type { OcrJob } from "@/lib/types"
+import { cn } from "@/lib/utils"
+import { jobModel, primaryModel } from "@/lib/ocr-options"
+import type { ModelRow } from "@/lib/models-catalog"
+import { UsageChart } from "@/features/dashboard/usage-chart"
+
+const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
 /**
  * Home dashboard, modelled on the approved console reference: usage headline
  * + cumulative chart on the left, "Get started" carousel and a compact
- * request list on the right. Everything runs on demo data and is labelled
- * as such — the "monthly limit" is a simulated quota, not real billing.
+ * request list on the right.
  */
 
-const DEMO_MONTHLY_LIMIT = 1000 // simulated pages/month for the usage chart
 const GETTING_STARTED_KEY = "smartocr.demo.gettingStarted.v1"
 const GETTING_STARTED_EVENT = "smartocr:getting-started-dismissed"
 
 const GETTING_STARTED_STEPS = [
   {
     title: "Run your first OCR",
-    description: "Upload a document on the OCR page and watch the demo job process it end to end.",
+    description: "Upload a document on the OCR page and watch it being processed.",
     href: ROUTES.ocr,
     required: true,
     done: (metrics: { totalFiles: number }) => metrics.totalFiles > 0,
@@ -43,21 +50,21 @@ const GETTING_STARTED_STEPS = [
   },
   {
     title: "Create an API key",
-    description: "Generate a demo key from the API page — no real credentials are issued.",
+    description: "Create a key to connect SmartOCR to your own app.",
     href: ROUTES.apiKeys,
     required: true,
     done: () => false,
   },
   {
     title: "Read the API reference",
-    description: "See the planned request, job-status and result examples.",
+    description: "See request, job status and result examples.",
     href: ROUTES.apiDocs,
     required: false,
     done: () => false,
   },
   {
     title: "Browse the model page",
-    description: "What dots.mOCR is designed to do — and what is not verified yet.",
+    description: "See what each OCR model can read.",
     href: ROUTES.apiModels,
     required: false,
     done: () => false,
@@ -83,8 +90,8 @@ function subscribeToDismissal(callback: () => void) {
 }
 
 export function DashboardPage() {
+  const { subscription, planName, pagesPerMonth } = useSubscription()
   const version = useDataVersion()
-  const [refreshKey, setRefreshKey] = React.useState(0)
   const [stepIndex, setStepIndex] = React.useState(0)
   const dismissed = React.useSyncExternalStore(
     subscribeToDismissal,
@@ -93,30 +100,9 @@ export function DashboardPage() {
   )
 
   const dashboard = useMockQuery(async () => {
-    const api = getApi()
-    const [metrics, jobs] = await Promise.all([
-      api.reports.getDashboard(),
-      api.ocr.listJobs(),
-    ])
-    const documents = await Promise.all(
-      [...new Set(jobs.map((job) => job.documentId))].map(async (id) => {
-        // Removed documents may still have historical job records.
-        const item = await api.documents.get(id).catch(() => null)
-        return item?.kind === "file" ? item : null
-      })
-    )
-    const byId = new Map(
-      documents
-        .filter((doc): doc is Document => doc !== null)
-        .map((doc) => [doc.id, doc])
-    )
-    return {
-      metrics,
-      jobs: jobs
-        .map((job) => ({ ...job, document: byId.get(job.documentId) }))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    }
-  }, [version, refreshKey])
+    const [metrics, jobs] = await Promise.all([getApi().reports.getDashboard(), listJobRows()])
+    return { metrics, jobs }
+  }, [version])
 
   const data = dashboard.data
   const completed = data?.jobs.filter((job) => job.status === "completed") ?? []
@@ -130,12 +116,20 @@ export function DashboardPage() {
     const key = date.toISOString().slice(0, 10)
     return {
       date: key,
-      label: key.slice(5).replace("-", "/"),
       pages: completed
         .filter((job) => (job.finishedAt ?? job.updatedAt).startsWith(key))
         .reduce((sum, job) => sum + (job.document?.pageCount ?? 0), 0),
     }
   })
+  const month = monthDays[0].date.slice(0, 7)
+  const pagesByModel = new Map<string, { model: ModelRow; pages: number }>()
+  for (const job of completed) {
+    if (!(job.finishedAt ?? job.updatedAt).startsWith(month)) continue
+    const model = jobModel(job)
+    const pages = (pagesByModel.get(model.id)?.pages ?? 0) + (job.document?.pageCount ?? 0)
+    pagesByModel.set(model.id, { model, pages })
+  }
+  const topModel = [...pagesByModel.values()].sort((a, b) => b.pages - a.pages)[0] ?? { model: primaryModel(), pages: 0 }
   let running = 0
   const cumulative = monthDays.map((day) => {
     running += day.pages
@@ -143,10 +137,8 @@ export function DashboardPage() {
   })
   const usedPct = Math.min(
     150,
-    Math.round((running / DEMO_MONTHLY_LIMIT) * 100)
+    Math.round((running / pagesPerMonth) * 100)
   )
-  const elapsedPct = (dayOfMonth / daysInMonth) * 100
-  const forecastPct = Math.round((usedPct / Math.max(elapsedPct, 1)) * 100)
   const perDay = dayOfMonth ? running / dayOfMonth : 0
   const daysLeft = daysInMonth - dayOfMonth
 
@@ -171,7 +163,7 @@ export function DashboardPage() {
     window.dispatchEvent(new Event(GETTING_STARTED_EVENT))
   }
 
-  const recentJobs = (data?.jobs ?? []).slice(0, 5)
+  const recentJobs = (data?.jobs ?? []).slice(0, 4)
 
   return (
     <AppPageLayout scroll="page">
@@ -186,7 +178,7 @@ export function DashboardPage() {
             variant="outline"
             size="sm"
             className="mt-3"
-            onClick={() => setRefreshKey((key) => key + 1)}
+            onClick={refreshQueries}
           >
             Try again
           </Button>
@@ -194,7 +186,7 @@ export function DashboardPage() {
       ) : data ? (
         // Sized by the page area, which narrows when the assistant is open.
         <div className="@container w-full">
-        <div className="grid w-full gap-10 pb-6 @4xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid grid-cols-1 w-full gap-10 pb-6 @4xl:grid-cols-[minmax(0,1fr)_360px] @6xl:gap-14 @6xl:grid-cols-[minmax(0,1fr)_400px]">
           {/* ── Main column: usage hero + info cards ─────────────────────── */}
           <div className="min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -203,14 +195,14 @@ export function DashboardPage() {
                   Monthly {usedPct}% used
                 </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Demo OCR usage · Resets in {daysLeft}d ·{" "}
+                  {planName} plan · Resets in {daysLeft}d ·{" "}
                   {usedPct >= 100 ? (
-                    <span className="text-amber-600 dark:text-amber-400">
-                      At the demo limit
+                    <span className="text-amber-700 dark:text-amber-400">
+                      Monthly limit reached
                     </span>
                   ) : (
                     <span>
-                      {Math.max(0, DEMO_MONTHLY_LIMIT - running)} pages left
+                      {Math.max(0, pagesPerMonth - running).toLocaleString()} pages left
                     </span>
                   )}
                 </p>
@@ -221,19 +213,13 @@ export function DashboardPage() {
               </Button>
             </div>
 
-            <UsageChart
-              cumulative={cumulative}
-              usedPct={usedPct}
-              forecastPct={forecastPct}
-              dayOfMonth={dayOfMonth}
-              perDay={perDay}
-            />
+            <UsageChart days={cumulative} today={dayOfMonth} limit={pagesPerMonth} />
 
             {/* Info cards row */}
-            <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <div className="mt-10 grid gap-3 sm:grid-cols-3">
               <InfoCard
                 title="Limits"
-                description="When demo usage resets"
+                description="Pages used"
                 href={ROUTES.apiUsage}
               >
                 <div className="mt-3 flex flex-col gap-3 text-xs">
@@ -264,7 +250,7 @@ export function DashboardPage() {
                       Last 7 days ·{" "}
                       <span className="font-medium text-foreground">
                         {cumulative
-                          .slice(-7)
+                          .slice(Math.max(0, dayOfMonth - 7), dayOfMonth)
                           .reduce((sum, day) => sum + day.pages, 0)}{" "}
                         pages
                       </span>
@@ -273,7 +259,7 @@ export function DashboardPage() {
                       <div
                         className="h-full rounded-full bg-primary/70"
                         style={{
-                          width: `${Math.min(100, Math.round((perDay * 7 / DEMO_MONTHLY_LIMIT) * 100))}%`,
+                          width: `${Math.min(100, Math.round((perDay * 7 / pagesPerMonth) * 100))}%`,
                         }}
                       />
                     </div>
@@ -288,29 +274,26 @@ export function DashboardPage() {
               >
                 <div className="mt-3 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-2">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-foreground text-background">
-                      <Bot className="size-4" />
-                    </span>
-                    <span className="font-medium text-foreground">dots.mOCR</span>
+                    <ModelLogo model={topModel.model} className="size-7 rounded-md p-1" />
+                    <span className="font-medium text-foreground">{topModel.model.name}</span>
                   </span>
                   <span className="tabular-nums text-muted-foreground">
-                    {usedPct > 0 ? `>${Math.min(usedPct, 99)}%` : "<1%"}
+                    {topModel.pages.toLocaleString()} {topModel.pages === 1 ? "page" : "pages"}
                   </span>
                 </div>
                 <p className="mt-3 text-[11px] text-muted-foreground">
-                  Fixed model · PDF, PNG, JPEG · demo data only
+                  Reads PDF, PNG and JPEG
                 </p>
               </InfoCard>
 
               <InfoCard
                 title="Billing"
-                description="Requests stop at demo limits"
-                href={ROUTES.apiUsage}
+                description={`${planName} plan`}
+                href={ROUTES.billing}
               >
                 <div className="mt-3 text-xs text-muted-foreground">
                   <p>
-                    No billing connected — this workspace runs entirely on
-                    simulated data.
+                    {subscription?.amountCents ? `${formatMoney(subscription.amountCents)} a month` : "No charges this month."}
                   </p>
                   <p className="mt-2 font-medium text-foreground">
                     {running.toLocaleString()} pages processed
@@ -326,10 +309,10 @@ export function DashboardPage() {
               <section aria-labelledby="get-started-title">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h2 id="get-started-title" className="text-sm font-medium">
+                    <h2 id="get-started-title" className="text-base font-medium">
                       Get started
                     </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="mt-1 text-sm text-muted-foreground">
                       {requiredDone} of {requiredTotal} required ·{" "}
                       {optionalDone} of {optionalTotal} optional
                     </p>
@@ -358,25 +341,29 @@ export function DashboardPage() {
                   </div>
                 </div>
 
-                <div className="mt-3 rounded-xl bg-indigo-600 p-4 text-white dark:bg-indigo-500">
-                  <p className="text-sm font-medium">
-                    Step {stepIndex + 1} · {currentStep.title}
-                  </p>
-                  <p className="mt-1.5 text-xs text-white/85">
-                    {currentStep.description}
-                  </p>
-                  <Link
-                    href={currentStep.href}
-                    className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
-                  >
-                    <ChevronRight className="size-3.5" />
-                    {currentStep.isDone ? "Review step" : "Show guide"}
-                  </Link>
+                <div className="relative mt-8">
+                  {/* The next card, peeking out from behind. */}
+                  {stepIndex < stepState.length - 1 ? (
+                    <div aria-hidden="true" className="absolute inset-x-4 -top-2.5 h-8 rounded-t-xl bg-foreground/35" />
+                  ) : null}
+                  <div className="relative flex min-h-46 flex-col rounded-2xl border border-blue-700/60 bg-linear-to-b from-[#4468f2] to-[#3557ee] p-5 text-white">
+                    <p className="text-[15px] font-medium">
+                      Step {stepIndex + 1} · {currentStep.title}
+                    </p>
+                    <p className="mt-1 max-w-80 text-[15px] leading-relaxed text-white/90">{currentStep.description}</p>
+                    <Link
+                      href={currentStep.href}
+                      className="mt-auto inline-flex items-center gap-2 self-start rounded pt-6 text-[15px] font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-white"
+                    >
+                      <ChevronRight className="size-4" />
+                      {currentStep.isDone ? "Review step" : "Show guide"}
+                    </Link>
+                  </div>
                 </div>
 
                 <Button
                   variant="outline"
-                  className="mt-2 w-full"
+                  className="mt-7 h-10 w-full"
                   onClick={dismissGettingStarted}
                 >
                   Dismiss
@@ -384,30 +371,29 @@ export function DashboardPage() {
               </section>
             ) : null}
 
-            <section aria-labelledby="requests-title" className="mt-8">
+            <section aria-labelledby="requests-title" className={dismissed ? "border-b pb-8" : "mt-7 border-y py-8"}>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 id="requests-title" className="text-sm font-medium">
+                  <h2 id="requests-title" className="text-base font-medium">
                     Requests
                   </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Latest OCR jobs in this workspace
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {data.jobs.length > 1 ? `Last ${Math.min(data.jobs.length, STRIP_SLOTS)} requests` : "Latest OCR requests"}
                   </p>
                 </div>
                 <Button
                   variant="outline"
-                  size="sm"
                   nativeButton={false}
                   render={<Link href={ROUTES.systemLogs} />}
                 >
                   Details
-                  <ChevronRight className="size-3.5" />
+                  <ChevronRight className="size-4" />
                 </Button>
               </div>
 
-              <RequestStrip jobs={data.jobs.slice(0, 40)} />
+              <RequestStrip jobs={data.jobs.slice(0, STRIP_SLOTS)} />
 
-              <ul className="mt-3 flex flex-col">
+              <ul className="mt-6 flex flex-col gap-4">
                 {recentJobs.length === 0 ? (
                   <li className="py-6 text-center text-xs text-muted-foreground">
                     No OCR jobs yet — run your first one from the OCR page.
@@ -416,23 +402,19 @@ export function DashboardPage() {
                   recentJobs.map((job) => (
                     <li
                       key={job.id}
-                      className="flex items-center gap-2 border-b py-2.5 text-xs last:border-b-0"
+                      className="flex items-center gap-3 text-sm"
                     >
                       <span
-                        className={
-                          "shrink-0 rounded-sm border px-1.5 py-0.5 font-medium " +
-                          (job.status === "completed"
-                            ? "border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : job.status === "failed"
-                              ? "border-transparent bg-red-500/15 text-red-700 dark:text-red-300"
-                              : "border-transparent bg-muted text-muted-foreground")
-                        }
+                        className={cn(
+                          "w-23 shrink-0 rounded-sm border bg-muted px-1.5 py-0.5 text-center text-xs font-medium text-muted-foreground",
+                          job.status === "failed" && "text-red-700 dark:text-red-400"
+                        )}
                       >
-                        {job.status === "completed" ? "done" : job.status}
+                        {OCR_STATUS_LABEL[job.status]}
                       </span>
                       <span className="min-w-0 flex-1 truncate">
                         <span className="font-medium text-foreground">
-                          dots.mOCR
+                          {jobModel(job).name}
                         </span>
                         <span className="text-muted-foreground">
                           {" · "}
@@ -440,7 +422,7 @@ export function DashboardPage() {
                         </span>
                       </span>
                       <span className="shrink-0 text-muted-foreground">
-                        {formatRelative(job.createdAt)}
+                        {shortDate.format(new Date(job.createdAt))}
                       </span>
                     </li>
                   ))
@@ -455,201 +437,24 @@ export function DashboardPage() {
   )
 }
 
-// ── Usage chart (SVG line, 0–150% scale, dashed limit + forecast) ────────────
+// ── Requests strip: one slot per recent job, taller = took longer ─────────────
 
-function UsageChart({
-  cumulative,
-  usedPct,
-  forecastPct,
-  dayOfMonth,
-  perDay,
-}: {
-  cumulative: { date: string; label: string; pages: number; total: number }[]
-  usedPct: number
-  forecastPct: number
-  dayOfMonth: number
-  perDay: number
-}) {
-  const W = 600
-  const H = 240
-  const MAX = 150
-  const y = (pct: number) => H - (Math.min(pct, MAX) / MAX) * (H - 24) - 12
-  const points = cumulative.map((day, index) => {
-    const x = (index / Math.max(cumulative.length - 1, 1)) * (W - 8) + 4
-    const pct = (day.total / DEMO_MONTHLY_LIMIT) * 100
-    return { x, pct: Math.min(pct, MAX), date: day.date, pages: day.pages }
-  })
-  const last = points[Math.min(dayOfMonth, points.length) - 1] ?? points[0]
-  const hasData = points.some((point) => point.pct > 0)
+const STRIP_SLOTS = 40
 
+function RequestStrip({ jobs }: { jobs: OcrJob[] }) {
+  const longest = Math.max(1, ...jobs.map((job) => job.durationMs ?? 0))
+  const slots = [...Array<undefined>(STRIP_SLOTS - jobs.length).fill(undefined), ...jobs.slice().reverse()]
   return (
-    <section className="mt-6" aria-label="Cumulative monthly demo usage">
-      <div
-        role="img"
-        aria-label={
-          "Cumulative pages this month (demo limit " +
-          DEMO_MONTHLY_LIMIT +
-          " pages): " +
-          cumulative
-            .filter((day) => day.pages > 0)
-            .map((day) => day.date + ": " + day.total + " pages")
-            .join(", ")
-        }
-      >
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          className="h-56 w-full"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {/* gridlines at 0 / 50 / 100% */}
-          {[0, 50, 100].map((pct) => (
-            <line
-              key={pct}
-              x1="36"
-              x2={W}
-              y1={y(pct)}
-              y2={y(pct)}
-              stroke="currentColor"
-              strokeDasharray={pct === 100 ? "5 5" : "3 5"}
-              className={
-                pct === 100 ? "text-muted-foreground/70" : "text-border"
-              }
-              strokeWidth="1"
-            />
-          ))}
-          {["0%", "50%", "100%"].map((label, index) => (
-            <text
-              key={label}
-              x="28"
-              y={y(index * 50) + 3}
-              textAnchor="end"
-              className="fill-muted-foreground text-[9px]"
-            >
-              {label}
-            </text>
-          ))}
-
-          {/* forecast: straight line from now to end of month */}
-          {hasData && last ? (
-            <line
-              x1={last.x}
-              y1={y(last.pct)}
-              x2={W - 4}
-              y2={y(Math.min(forecastPct, MAX))}
-              stroke="currentColor"
-              strokeDasharray="4 4"
-              className="text-amber-500"
-              strokeWidth="1.5"
-            />
-          ) : null}
-
-          {/* actual usage line */}
-          {hasData ? (
-            <polyline
-              points={points
-                .slice(0, Math.max(dayOfMonth, 1))
-                .map((point) => `${point.x},${y(point.pct)}`)
-                .join(" ")}
-              fill="none"
-              stroke="currentColor"
-              className="text-emerald-600 dark:text-emerald-400"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-          ) : null}
-
-          {/* month-end marker */}
-          <line
-            x1={W - 4}
-            x2={W - 4}
-            y1="12"
-            y2={H - 12}
-            stroke="currentColor"
-            className="text-border"
-            strokeWidth="1"
-            strokeDasharray="2 4"
+    <div aria-hidden="true" className="mt-6 flex h-11 gap-1">
+      {slots.map((job, index) => (
+        <div key={job?.id ?? `empty-${index}`} className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex-1 rounded-[1px] bg-muted" />
+          <div
+            className={job?.status === "failed" ? "rounded-[1px] bg-yellow-600 dark:bg-yellow-400" : "rounded-[1px] bg-foreground/15"}
+            style={{ height: `${Math.max(7, ((job?.durationMs ?? 0) / longest) * 85)}%` }}
           />
-        </svg>
-      </div>
-
-      <div className="mt-2 flex justify-between text-[10px] text-muted-foreground tabular-nums">
-        <span>{cumulative[0]?.label}</span>
-        <span>
-          {cumulative[Math.floor(cumulative.length / 2)]?.label}
-        </span>
-        <span>{cumulative[cumulative.length - 1]?.label}</span>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span>
-          Averaging{" "}
-          <span className="font-medium text-foreground">
-            {perDay.toFixed(1)}%
-          </span>{" "}
-          of the demo limit a day
-        </span>
-        <span className="flex flex-wrap items-center gap-4">
-          <span className="flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-            Usage
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-amber-500" />
-            Forecast
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full border-t border-dashed border-muted-foreground" />
-            Demo limit
-          </span>
-        </span>
-      </div>
-      {!hasData ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          No completed pages yet this month — the forecast is a straight line
-          from 0%.
-        </p>
-      ) : null}
-      {usedPct >= 100 ? (
-        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-          Demo limit reached — real usage limits arrive with the backend.
-        </p>
-      ) : null}
-      {/* keeps forecastPct in the aria summary consumers may rely on */}
-      <span className="sr-only">
-        Forecast end of month: {forecastPct}% · {usedPct}% used so far
-      </span>
-    </section>
-  )
-}
-
-// ── Requests mini bar strip (one bar per recent job, deterministic) ──────────
-
-function RequestStrip({ jobs }: { jobs: (OcrJob & { document?: Document })[] }) {
-  const bars = jobs
-    .slice()
-    .reverse()
-    .map((job, index) => {
-      const seed = [...job.id].reduce((sum, char) => sum + char.charCodeAt(0), index)
-      const base = job.status === "completed" ? 0.55 : job.status === "failed" ? 0.9 : 0.35
-      const height = Math.min(1, base + ((seed % 40) / 100))
-      return { id: job.id + index, height }
-    })
-  return (
-    <div
-      aria-hidden="true"
-      className="mt-3 flex h-10 items-end gap-[3px]"
-    >
-      {bars.map((bar) => (
-        <div
-          key={bar.id}
-          className="w-1 flex-1 rounded-sm bg-foreground/15"
-          style={{ height: `${bar.height * 100}%` }}
-        />
+        </div>
       ))}
-      {bars.length === 0 ? (
-        <div className="h-px w-full bg-border" />
-      ) : null}
     </div>
   )
 }

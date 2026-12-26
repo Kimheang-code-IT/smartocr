@@ -1,4 +1,4 @@
-import { workspaceKey } from "@/lib/mock/db";
+import { workspaceKey } from "@/lib/mock/active-workspace";
 import { CATALOG, DEFAULT_ENABLED, ENABLED_KEY, type ModelRow } from "@/lib/models-catalog";
 import {
   OCR_LANGUAGES,
@@ -40,6 +40,11 @@ export function availableOcrModels(enabled: Record<string, boolean> = DEFAULT_EN
 
 export function primaryModel(): ModelRow {
   return CATALOG.find((model) => model.status === "primary") ?? CATALOG[0];
+}
+
+/** The model a job ran with, even if it has been turned off since. */
+export function jobModel(job: { options?: { modelId: string } }): ModelRow {
+  return CATALOG.find((model) => model.id === job.options?.modelId) ?? primaryModel();
 }
 
 /** "" or an unavailable id resolve to the primary model. */

@@ -18,9 +18,11 @@ Kimheang and is recorded as unresolved; this module does not decide it.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -62,6 +64,10 @@ def create_db_engine(
         max_overflow=max_overflow,
         pool_timeout=pool_timeout,
         pool_recycle=pool_recycle,
+        # Khmer text must also work in a database that was created without UTF-8
+        # (SQL_ASCII, which initdb chooses on a computer without a language setting).
+        connect_args={"client_encoding": "utf8"},
+        json_serializer=partial(json.dumps, ensure_ascii=False),
     )
 
 

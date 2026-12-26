@@ -258,7 +258,7 @@ export type BreadcrumbSegment = {
 /** Pages reachable outside the sidebar that still need a header title. */
 const EXTRA_ROUTE_TITLES: Record<string, string> = {
   [ROUTES.quotations]: "Quotations",
-  [ROUTES.directory]: "Members",
+  [ROUTES.extraction]: "OCR jobs",
 }
 
 export function routeTitle(pathname: string): string | undefined {

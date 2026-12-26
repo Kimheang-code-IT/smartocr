@@ -39,7 +39,7 @@ from __future__ import annotations
 import io
 import uuid
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import BinaryIO, TypeVar
 
 from app.shared.intake import InspectedContent, inspect_stream, read_bounded, validate_intake
@@ -51,6 +51,9 @@ T = TypeVar("T")
 #: Reason code recorded on the deletion obligation when both the commit and
 #: the compensating delete fail. Machine-readable; never contains payload.
 REASON_COMMIT_FAILED_DELETE_FAILED = "commit_failed_delete_failed"
+
+#: Reason code when nobody can tell whether the commit happened (F-C04-01).
+REASON_COMMIT_OUTCOME_UNKNOWN = "commit_outcome_unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +101,20 @@ class CompensationFailedError(StorageError):
         )
 
 
+class CommitOutcomeUnknownError(StorageError):
+    """The commit raised, but it may have succeeded (F-C04-01).
+
+    For example, the connection broke while COMMIT was being confirmed. The
+    object was NOT deleted, because a saved document may need it. The caller
+    must record the obligation; the clean-up checks for a document first.
+    """
+
+    def __init__(self, *, key: str, commit_error: BaseException) -> None:
+        self.obligation = ObjectDeletionObligation(key=key, reason=REASON_COMMIT_OUTCOME_UNKNOWN)
+        self.commit_error = commit_error
+        super().__init__(f"the commit outcome is unknown ({commit_error!r}); {key!r} was kept")
+
+
 def stage_document(
     storage: StoragePort,
     account_id: uuid.UUID,
@@ -106,6 +123,7 @@ def stage_document(
     *,
     allowed_mime_types: Collection[str],
     max_bytes: int,
+    recognize: Callable[[bytes], str | None] | None = None,
 ) -> StagedDocument:
     """Validate the bytes, then stage them; nothing is stored if validation fails.
 
@@ -120,6 +138,8 @@ def stage_document(
     """
     payload = read_bounded(stream, max_bytes=max_bytes)
     content = inspect_stream(io.BytesIO(payload))
+    if recognize is not None and payload:  # knows more types than the sniffer
+        content = replace(content, detected_mime_type=recognize(payload))
     # C04: reject BEFORE any storage write; policy comes from the caller.
     validate_intake(content, allowed_mime_types=allowed_mime_types, max_bytes=max_bytes)
     key = build_document_key(account_id, document_id)
@@ -136,6 +156,8 @@ def commit_staged_object(
     storage: StoragePort,
     key: str,
     commit: Callable[[], T],
+    *,
+    outcome_unknown: Callable[[Exception], bool] = lambda error: False,
 ) -> T:
     """Run ``commit()``; on failure delete the staged object and re-raise.
 
@@ -143,13 +165,17 @@ def commit_staged_object(
     storage error). If the compensating delete also fails,
     :class:`CompensationFailedError` is raised with the deletion obligation
     (C04.04); a `put`-then-interrupt crash between the two calls is the
-    documented C04.05 window owned by C06 reconciliation. Process-level
+    documented C04.05 window owned by C06 reconciliation. If
+    ``outcome_unknown(error)`` is true, nothing is deleted and
+    :class:`CommitOutcomeUnknownError` is raised instead. Process-level
     interrupts (``SystemExit``/``KeyboardInterrupt``) are not compensated
     here — that is the same crash window.
     """
     try:
         return commit()
     except Exception as commit_error:
+        if outcome_unknown(commit_error):
+            raise CommitOutcomeUnknownError(key=key, commit_error=commit_error) from commit_error
         try:
             storage.delete(key)
         except Exception as delete_error:

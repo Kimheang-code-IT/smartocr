@@ -7,10 +7,13 @@
  *   NEXT_PUBLIC_SMARTOCR_API_BASE_URL  FastAPI origin, e.g. https://api.example.com
  *
  * Rules (fail safe):
- * - Development/test builds default to "mock" (demo data, demo sign-in).
+ * - An API address switches the app to "http", in every kind of build.
+ * - Development/test builds without one default to "mock" (demo data, demo sign-in).
  * - Production builds default to "http". Mock mode — and with it the demo
  *   sign-in that accepts any 8+ character password — is only possible in
  *   production when NEXT_PUBLIC_SMARTOCR_DEMO=true is set explicitly.
+ *   vercel.json sets it for the public preview; it has no effect once the
+ *   API address is set.
  * - "http" without NEXT_PUBLIC_SMARTOCR_API_BASE_URL is a configuration
  *   error: every request fails with 503 `api_not_configured`. There is never
  *   a silent fallback to mock data.
@@ -40,7 +43,9 @@ export function resolveRuntime(env: RuntimeEnv): RuntimeConfig {
   const demoOptIn = env.demo === "true"
   const requested: ApiMode | null = env.apiMode === "mock" || env.apiMode === "http" ? env.apiMode : null
 
-  let mode: ApiMode = requested ?? (production && !demoOptIn ? "http" : "mock")
+  const apiBaseUrl = env.apiBaseUrl?.trim().replace(/\/+$/, "") || null
+
+  let mode: ApiMode = requested ?? (apiBaseUrl || (production && !demoOptIn) ? "http" : "mock")
   let configError: string | null = null
 
   if (mode === "mock" && production && !demoOptIn) {
@@ -50,13 +55,15 @@ export function resolveRuntime(env: RuntimeEnv): RuntimeConfig {
       "Demo mode is disabled in production builds. Set NEXT_PUBLIC_SMARTOCR_DEMO=true for a demo deployment, or configure the SmartOCR API."
   }
 
-  const apiBaseUrl = env.apiBaseUrl?.trim().replace(/\/+$/, "") || null
   if (mode === "http" && !apiBaseUrl && !configError) {
     configError = "The SmartOCR API is not configured (NEXT_PUBLIC_SMARTOCR_API_BASE_URL is missing)."
   }
 
   return { mode, demoAuth: mode === "mock", apiBaseUrl, configError }
 }
+
+/** What people see instead of `configError`, which is for whoever deploys the app. */
+export const UNAVAILABLE_MESSAGE = "SmartOCR isn't available right now. Please try again later."
 
 /**
  * The app's runtime config. `process.env.NEXT_PUBLIC_*` must be written out

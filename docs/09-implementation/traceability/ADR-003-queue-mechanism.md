@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **Proposed**, not approved. D3 stays **Open** (`B-07`) |
+| Status | **Proposed.** Implemented on the owner's approval (`DEC-32`, 2026-12-23, see §10). No team or supervisor approval is recorded, so D3 stays **Open** (`B-07`) |
 | Date | 2026-12-15 |
 | Proposed by | Un Vongvechika (@Ladychka); drafted by Claude Code under `DEC-23` |
 | Decision owners | Kimheang + Vongvechika (technical); team and supervisor (container topology, C1/D2) |
@@ -185,3 +185,22 @@ Worker loop, step by step:
 ### 9.5 Values still pending (D04, Kimheang)
 
 `lease_seconds`, the heartbeat interval, `poll_interval`, `recovery_interval`, the shutdown grace period, and the engine timeout per page. The lease must exceed the per-page engine timeout plus a renewal margin.
+
+## 10. Implementation (added 2026-12-23, `DEC-32`)
+
+Option A is built. Record: `backend/D03-D04-D06-queue-worker-2026-12-23.md`. Sections 1 to 9 are kept as written, including their "not built" wording.
+
+**Who approved what**
+
+| Person | Position | Source |
+|---|---|---|
+| Vongvechika (owner) | Approved building it, not as a draft | `DEC-32` |
+| Kimheang | Supports a PostgreSQL queue and proposed the lease values; says the ADR must still be finalized with the team and supervisor. Has not reviewed this code | `DEC-29` |
+| Team | No approval recorded | |
+| Supervisor | No approval recorded | |
+
+**Answers to §9.1:** Q-01 accepted as an exception. Q-02 done. Q-03 option (a), process anyway. Q-04 done. Q-05 done. Q-06 not measured. Q-07 done as in §9.3. Q-08 open (needs a migration).
+
+**Differences from §4 and §9:** the claim locks and then updates, in one transaction, instead of one combined statement. An attempt also has a deadline, because a heartbeat alone would keep a stuck job alive forever.
+
+**Acceptance criteria (§6):** 1 to 4 passed for the stated tests (`evidence-index/2026-12-23-D03-D06-queue-pytest.md`). 5, approval by the team and supervisor, is open.

@@ -148,7 +148,7 @@ describe("super admin", () => {
     const before = (await api.platform.listAuditLogs()).length;
     await api.platform.setPlatformRole("u-demo-analyst", "admin");
     const after = await api.platform.listAuditLogs();
-    expect(after.length).toBe(Math.min(200, before + 1));
+    expect(after.length).toBe(before + 1);
     expect(after[0]).toMatchObject({ userId: session.user.id, scope: "platform" });
   });
 

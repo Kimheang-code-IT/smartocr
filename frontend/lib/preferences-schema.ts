@@ -145,7 +145,7 @@ export type Preferences = {
     analytics: boolean;
     /** Days to keep finished OCR jobs; 0 = until deleted. */
     ocrHistoryDays: RetentionDays;
-    /** Days before items in the trash are deleted for good. */
+    /** Not used: only people delete items from the trash. Kept because the API still sends it. */
     trashDays: TrashRetentionDays;
   };
 };

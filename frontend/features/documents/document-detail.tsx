@@ -3,8 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -15,15 +15,16 @@ import {
   SquareTerminal,
   Download,
   Bot,
-  File,
 } from "lucide-react";
 import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
+import { AppPageLayout } from "@/components/shared/app-page-layout";
 import { ErrorState, LoadingState } from "@/components/shared/states";
 import { getApi, useMockQuery, useDataVersion } from "@/lib/api/api-client";
 import { ROUTES } from "@/lib/config/env";
-import { CATEGORY_LABEL, formatBytes, formatDateTime, formatDuration, OCR_STATUS_LABEL } from "@/lib/formatters";
+import { canRunOcr, CATEGORY_LABEL, formatBytes, formatDateTime, formatDuration, OCR_STATUS_LABEL } from "@/lib/formatters";
 import { useAssistant } from "@/components/assistant/assistant-context";
+import { FileView } from "@/features/documents/file-view";
 import { downloadDocument } from "@/features/documents/item-menu";
 import { ExtractionFieldsView } from "@/features/documents/extraction-fields-view";
 import { toCsv, downloadTextFile } from "@/lib/formatters";
@@ -38,9 +39,10 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
   const version = useDataVersion();
   const { openAssistant } = useAssistant();
   const itemQuery = useMockQuery(() => getApi().documents.get(documentId), [documentId, version]);
-  const pathQuery = useMockQuery(() => getApi().documents.getPath(null), [version]);
+  const parentId = itemQuery.data?.parentId ?? null;
+  const pathQuery = useMockQuery(() => getApi().documents.getPath(parentId), [parentId, version]);
   const jobsQuery = useMockQuery(
-    () => (itemQuery.data && itemQuery.data.kind === "file" ? getApi().ocr.listJobsForDocument(documentId) : Promise.resolve([])),
+    () => getApi().ocr.listJobsForDocument(documentId),
     [documentId, version],
   );
 
@@ -49,9 +51,8 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
   const runOcr = async () => {
     try {
       await getApi().ocr.start(documentId);
-      toast.success(`OCR queued for "${doc?.name}"`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not start OCR.");
+      showProblem(error instanceof Error ? error.message : "Could not start OCR.");
     }
   };
 
@@ -67,11 +68,9 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
         correctedFields: doc.correctedFields ?? {},
         extractedText: doc.extractedText,
       },
-      demo: true,
       exportedAt: new Date().toISOString(),
     };
-    downloadTextFile(`${doc.name.replace(/\.[^.]+$/, "")}-ocr-demo.json`, JSON.stringify(payload, null, 2), "application/json");
-    toast.success("JSON export downloaded (demo)");
+    downloadTextFile(`${doc.name.replace(/\.[^.]+$/, "")}-ocr.json`, JSON.stringify(payload, null, 2), "application/json");
   };
 
   const exportCsv = () => {
@@ -80,14 +79,14 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
     for (const [key, value] of Object.entries(doc.extractedFields ?? {})) {
       rows.push([key, value === null || value === undefined ? "" : String(value), String(doc.correctedFields?.[key] ?? "")]);
     }
-    downloadTextFile(`${doc.name.replace(/\.[^.]+$/, "")}-ocr-demo.csv`, toCsv(rows), "text/csv");
-    toast.success("CSV export downloaded (demo)");
+    downloadTextFile(`${doc.name.replace(/\.[^.]+$/, "")}-ocr.csv`, toCsv(rows), "text/csv");
   };
 
   if (itemQuery.loading) return <LoadingState label="Loading document…" />;
   if (itemQuery.error) {
     return (
       <div className="mx-auto max-w-3xl p-6">
+        <h1 className="sr-only">Document</h1>
         <ErrorState
           message={itemQuery.error}
           action={
@@ -102,6 +101,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
   if (!doc) {
     return (
       <div className="mx-auto max-w-3xl p-6">
+        <h1 className="sr-only">Document</h1>
         <ErrorState
           message="Folders open in the Documents browser rather than a detail page."
           action={
@@ -115,12 +115,9 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
   }
 
   const parentName = pathQuery.data?.find((f) => f.id === doc.parentId)?.name;
-  const previewSrc = doc.localObjectUrl ?? doc.previewFixtureUrl;
-  const isImage = /\.(png|jpe?g|webp|svg)$/i.test(doc.name) || doc.mimeType.startsWith("image/");
-  const isPdf = doc.mimeType === "application/pdf" || /\.pdf$/i.test(doc.name);
-
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
+    <AppPageLayout>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       {/* Breadcrumb + back */}
       <div className="flex items-center gap-2">
         <Button
@@ -131,7 +128,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
         >
           <ArrowLeft className="size-4" />
         </Button>
-        <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground" aria-label="Breadcrumb">
+        <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground" aria-label="Folder path">
           <Link href={ROUTES.documents} className="rounded-md px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             My Documents
           </Link>
@@ -154,26 +151,11 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
         </nav>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         {/* Preview column */}
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-center rounded-xl border bg-muted/30 p-3">
-            {isPdf && previewSrc ? (
-              <iframe src={previewSrc} title={`Preview of ${doc.name}`} className="h-[420px] w-full rounded-lg" />
-            ) : isImage && previewSrc ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={previewSrc} alt={`Preview of ${doc.name}`} className="max-h-[420px] rounded-lg object-contain" />
-            ) : doc.extractedText ? (
-              <pre className="max-h-[420px] w-full overflow-auto whitespace-pre-wrap p-4 text-xs" lang="und">
-                {doc.extractedText}
-              </pre>
-            ) : (
-              <div className="flex flex-col items-center gap-2 p-10 text-center">
-                <File className="size-8 text-muted-foreground" />
-                <p className="text-sm font-medium">No inline preview available</p>
-                <p className="text-xs text-muted-foreground">Use Download to open this file outside the demo.</p>
-              </div>
-            )}
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex h-[560px] flex-col overflow-hidden rounded-xl border bg-muted/30">
+            <FileView doc={doc} />
           </div>
 
           <section>
@@ -192,7 +174,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
         </div>
 
         {/* Info column */}
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <div className="rounded-xl border p-4">
             <div className="flex items-start gap-2">
               <FileTypeIcon mimeType={doc.mimeType} name={doc.name} className="mt-0.5 size-5 shrink-0" />
@@ -245,14 +227,16 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
             <Separator className="my-3" />
 
             <div className="grid gap-2">
-              <Button size="sm" onClick={() => void runOcr()} disabled={["queued", "processing"].includes(doc.ocrStatus)}>
+              <Button size="sm" onClick={() => void runOcr()} disabled={["queued", "processing"].includes(doc.ocrStatus) || !canRunOcr(doc)}>
                 <Play className="size-4" />
                 {doc.ocrStatus === "not_processed" ? "Run OCR" : "Re-run OCR"}
               </Button>
-              <Button size="sm" variant="outline" render={<Link href={`${ROUTES.ocr}?documentId=${doc.id}`} />}>
-                <SquareTerminal className="size-4" />
-                Open in OCR Workspace
-              </Button>
+              {canRunOcr(doc) ? (
+                <Button size="sm" variant="outline" nativeButton={false} render={<Link href={`${ROUTES.ocr}?documentId=${doc.id}`} />}>
+                  <SquareTerminal className="size-4" />
+                  Open in OCR Workspace
+                </Button>
+              ) : null}
               <Button size="sm" variant="outline" onClick={() => openAssistant({ documentId: doc.id, documentName: doc.name })}>
                 <Bot className="size-4" />
                 Ask AI about this
@@ -319,6 +303,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
         </div>
       </div>
     </div>
+    </AppPageLayout>
   );
 }
 

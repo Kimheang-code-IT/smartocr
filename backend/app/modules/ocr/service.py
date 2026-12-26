@@ -39,7 +39,7 @@ from app.modules.ocr.repository import (
     Submission,
 )
 from app.shared.authorization import Authorizer
-from app.shared.context import ActorContext
+from app.shared.context import ActorContext, Scope
 from app.shared.errors import ResourceNotFound
 
 START_ACTION = "ocr.start"
@@ -55,6 +55,17 @@ class JobPolicy:
     def __post_init__(self) -> None:
         if not isinstance(self.max_attempts, int) or self.max_attempts < 1:
             raise ValueError("max_attempts must be a positive int")
+
+
+def submit_and_queue(jobs: OcrJobRepository, scope: Scope, data: NewOcrJob) -> Submission:
+    """Create the job and queue it, inside the caller's unit of work."""
+    submission = jobs.submit(scope, data)
+    if not submission.created:
+        return submission  # replay: the original job, untouched
+    queued = jobs.mark_queued(scope, submission.job.id)
+    if queued is None:  # pragma: no cover - created in this same transaction
+        raise RuntimeError("a job created in this unit of work vanished")
+    return Submission(job=queued, created=True)
 
 
 class OcrSubmissionService:
@@ -78,7 +89,8 @@ class OcrSubmissionService:
         scope = actor.scope()
         with self._uow_factory() as uow:
             jobs = self._repository_factory(uow.session)
-            submission = jobs.submit(
+            return submit_and_queue(
+                jobs,
                 scope,
                 NewOcrJob(
                     document_id=document_id,
@@ -86,12 +98,6 @@ class OcrSubmissionService:
                     max_attempts=self._policy.max_attempts,
                 ),
             )
-            if not submission.created:
-                return submission  # replay: the original job, untouched
-            queued = jobs.mark_queued(scope, submission.job.id)
-            if queued is None:  # pragma: no cover - created in this same transaction
-                raise RuntimeError("a job created in this unit of work vanished")
-            return Submission(job=queued, created=True)
 
     def get_job(self, actor: ActorContext, job_id: uuid.UUID) -> OcrJobRecord:
         self._authorizer.authorize(actor, READ_ACTION, resource=job_id)

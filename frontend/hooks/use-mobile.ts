@@ -1,21 +1,22 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 
-const MOBILE_BREAKPOINT = 768
-const MOBILE_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`
-
-function subscribe(callback: () => void) {
-  const mql = window.matchMedia(MOBILE_QUERY)
-  mql.addEventListener("change", callback)
-  return () => mql.removeEventListener("change", callback)
+/** Live media query result; false while rendering on the server. */
+export function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (callback: () => void) => {
+      const mql = window.matchMedia(query)
+      mql.addEventListener("change", callback)
+      return () => mql.removeEventListener("change", callback)
+    },
+    [query]
+  )
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false)
 }
 
-function getSnapshot() {
-  return window.matchMedia(MOBILE_QUERY).matches
-}
+/** Phones: the sidebar becomes a sheet. */
+export const useIsMobile = () => useMediaQuery("(max-width: 767px)")
 
-/** Lint-safe viewport flag via useSyncExternalStore (same contract as before). */
-export function useIsMobile() {
-  return useSyncExternalStore(subscribe, getSnapshot, () => false)
-}
+/** Phones and tablets: the sidebar starts as icons to leave room for the page. */
+export const useIsCompact = () => useMediaQuery("(max-width: 1023px)")

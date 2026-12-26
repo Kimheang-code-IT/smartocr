@@ -26,8 +26,8 @@ export function ExtractionFieldsView({
     return (
       <EmptyState
         className={cn("border-dashed p-6", className)}
-        title="No extracted fields yet"
-        description="Run OCR on this document to populate the extracted fields."
+        title="No extracted fields"
+        description="Fields appear here when OCR finds them in the document."
       />
     );
   }

@@ -1,3 +1,4 @@
+import type { AdminInvoice, Invoice, Payment, PaymentMethod, PaymentMethodType, SubscribeInput, Subscription } from "@/lib/billing";
 import type { ApiMode } from "@/lib/config/runtime";
 import type {
   ActivityEvent,
@@ -15,6 +16,7 @@ import type {
   Id,
   OcrJob,
   OcrJobOptions,
+  OcrResult,
   AccountProfile,
   ProfileUpdate,
   SecurityOverview,
@@ -61,7 +63,10 @@ export interface DocumentRepository {
   copy(id: Id, targetFolderId: Id | null): Promise<FileSystemItem>;
   trash(ids: Id[]): Promise<void>;
   restore(ids: Id[]): Promise<void>;
+  /** A folder goes with everything inside it. */
   removePermanently(ids: Id[]): Promise<void>;
+  /** Deletes everything in the trash for good. */
+  emptyTrash(): Promise<void>;
   updateExtraction(
     id: Id,
     fields: Record<string, ExtractedFieldValue>,
@@ -81,6 +86,8 @@ export interface OcrService {
   listJobs(): Promise<OcrJob[]>;
   listJobsForDocument(documentId: Id): Promise<OcrJob[]>;
   retry(jobId: Id): Promise<OcrJob>;
+  /** What a finished job read; 409 while it is still running. */
+  getResult(jobId: Id): Promise<OcrResult>;
 }
 
 export interface AssistantService {
@@ -90,10 +97,14 @@ export interface AssistantService {
     threadId?: Id | null;
     documentId?: Id | null;
     text: string;
+    /** Cancels the question; nothing is saved if no answer was written yet. */
+    signal?: AbortSignal;
   }): Promise<{ threadId: Id; userMessage: ChatMessage; assistantMessage: ChatMessage }>;
   /** Runs the action a message proposed; the result is added to the thread. */
   runAction(messageId: Id): Promise<void>;
   cancelAction(messageId: Id): Promise<void>;
+  /** Rates an answer; null takes the rating back. */
+  rateMessage(messageId: Id, rating: "up" | "down" | null): Promise<void>;
 }
 
 export interface ApiKeyService {
@@ -110,6 +121,10 @@ export interface AuthService {
   login(input: { email: string; password: string }): Promise<Session>;
   signup(input: { name: string; email: string; password: string }): Promise<Session>;
   logout(): Promise<void>;
+  /** Sends a 6-digit code to the address. `demoCode` only exists in the preview, where no email can be sent. */
+  requestPasswordReset(email: string): Promise<{ demoCode?: string }>;
+  /** Changes the password with that code and ends every session of the account. */
+  resetPassword(input: { email: string; code: string; newPassword: string }): Promise<void>;
 }
 
 export interface WorkspaceService {
@@ -129,6 +144,22 @@ export interface ReportsService {
   listActivity(limit?: number): Promise<ActivityEvent[]>;
   /** Recent simulated usage events (developer console table). */
   listUsageEvents(limit?: number): Promise<UsageEvent[]>;
+}
+
+export interface BillingService {
+  /** Invoices of the open workspace, newest first. */
+  listInvoices(): Promise<Invoice[]>;
+  /** Plan and limits of the open workspace. */
+  getSubscription(): Promise<Subscription>;
+  /** Owners only, while the workspace has no paid plan. With a `redirectUrl`, the user pays on the provider's page. */
+  subscribe(input: SubscribeInput): Promise<{ redirectUrl: string | null }>;
+  /** Owners only; the default one first. */
+  listPaymentMethods(): Promise<PaymentMethod[]>;
+  /** Starts adding one. With a `redirectUrl`, the provider's page asks for the details. */
+  addPaymentMethod(type: PaymentMethodType): Promise<{ redirectUrl: string | null }>;
+  setDefaultPaymentMethod(id: Id): Promise<void>;
+  /** Another one becomes the default when the default is removed. */
+  removePaymentMethod(id: Id): Promise<void>;
 }
 
 /** The signed-in user's own preferences (401 when signed out). */
@@ -198,6 +229,11 @@ export interface PlatformService {
   /** super_admin only; `null` removes platform access. */
   setPlatformRole(userId: Id, role: PlatformRole | null): Promise<void>;
   listWorkspaces(): Promise<PlatformWorkspace[]>;
+  listSubscriptions(): Promise<Subscription[]>;
+  /** Newest first. */
+  listPayments(): Promise<Payment[]>;
+  /** Newest first. */
+  listInvoices(): Promise<AdminInvoice[]>;
   getUsage(days: number): Promise<PlatformUsage>;
   getSystemStatus(): Promise<PlatformSystemStatus>;
   listAuditLogs(): Promise<AuditLogEntry[]>;
@@ -213,6 +249,7 @@ export interface Api {
   auth: AuthService;
   workspaces: WorkspaceService;
   reports: ReportsService;
+  billing: BillingService;
   preferences: PreferencesService;
   account: AccountService;
   admin: AdminService;

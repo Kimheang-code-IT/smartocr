@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
 
+import { showProblem } from "@/lib/problem";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,15 +14,15 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Upload, X, CircleAlert, File } from "lucide-react";
-import { UPLOAD_LIMITS } from "@/lib/config/env";
+import { DOCUMENT_EXTENSIONS, UPLOAD_LIMITS } from "@/lib/config/env";
 import { getApi } from "@/lib/api/api-client";
-import { fileExtension, formatBytes } from "@/lib/formatters";
+import { canRunOcr, fileExtension, formatBytes } from "@/lib/formatters";
 import type { Document } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
  * Upload flow (spec §5.5): drag & drop + file picker, accepted extension and
- * 10 MB cap, per-file progress and explicit errors, optional auto-OCR queue.
+ * size limit, per-file progress and explicit errors, optional auto-OCR queue.
  * Browser files live as in-memory object URLs only; refresh loses them and
  * the dialog says so.
  */
@@ -39,11 +39,11 @@ type PendingFile = {
 function validateFile(file: File): string | undefined {
   const ext = fileExtension(file.name);
   if (!ext) return "Files without an extension are not accepted.";
-  if (!UPLOAD_LIMITS.acceptedExtensions.includes(ext as never)) {
-    return `“.${ext}” is not supported. Accepted: ${UPLOAD_LIMITS.acceptedExtensions.join(", ")}.`;
+  if (!DOCUMENT_EXTENSIONS.includes(ext)) {
+    return `“.${ext}” files are not supported.`;
   }
   if (file.size > UPLOAD_LIMITS.maxFileBytes) {
-    return `Exceeds the ${formatBytes(UPLOAD_LIMITS.maxFileBytes)} demo limit (${formatBytes(file.size)}).`;
+    return `Exceeds the ${formatBytes(UPLOAD_LIMITS.maxFileBytes)} limit (${formatBytes(file.size)}).`;
   }
   return undefined;
 }
@@ -86,13 +86,13 @@ export function UploadDialog({
     setPendingFiles((prev) => {
       const remaining = UPLOAD_LIMITS.maxFilesPerBatch - prev.length;
       if (remaining <= 0) {
-        toast.warning(`Up to ${UPLOAD_LIMITS.maxFilesPerBatch} files per batch (demo limit).`);
+        showProblem(`Up to ${UPLOAD_LIMITS.maxFilesPerBatch} files at a time.`);
         return prev;
       }
       const incoming = Array.from(files);
       if (incoming.length > remaining) {
-        toast.warning(
-          `Showing the first ${remaining} file(s) — up to ${UPLOAD_LIMITS.maxFilesPerBatch} files per batch (demo limit).`,
+        showProblem(
+          `Showing the first ${remaining} file(s) — up to ${UPLOAD_LIMITS.maxFilesPerBatch} files at a time.`,
         );
       }
       return [...prev, ...toPending(incoming.slice(0, remaining))];
@@ -120,20 +120,14 @@ export function UploadDialog({
   const startUpload = async () => {
     const valid = pendingFiles.filter((f) => !f.error);
     if (valid.length === 0) {
-      toast.error("No valid files to upload. Remove the rejected files first.");
+      showProblem("No valid files to upload. Remove the rejected files first.");
       return;
     }
     setUploading(true);
     const uploadedDocs: Document[] = [];
     try {
       for (const entry of valid) {
-        // Simulated, deterministic progress so states are visible.
-        for (const step of [35, 70, 100]) {
-          await new Promise((r) => setTimeout(r, 120));
-          setPendingFiles((prev) =>
-            prev.map((f) => (f.id === entry.id ? { ...f, progress: step } : f)),
-          );
-        }
+        setPendingFiles((prev) => prev.map((f) => (f.id === entry.id ? { ...f, progress: 50 } : f)));
         try {
           const doc = await getApi().documents.upload({
             name: entry.file.name,
@@ -141,13 +135,14 @@ export function UploadDialog({
             sizeBytes: entry.file.size,
             parentId,
             source: "upload",
+            file: entry.file,
             objectUrl: entry.objectUrl,
           });
           uploadedDocs.push(doc);
           setPendingFiles((prev) =>
             prev.map((f) => (f.id === entry.id ? { ...f, uploaded: doc } : f)),
           );
-          if (autoRun) {
+          if (autoRun && canRunOcr(doc)) {
             await getApi().ocr.start(doc.id);
           }
         } catch (err) {
@@ -162,15 +157,12 @@ export function UploadDialog({
       }
       const failed = valid.length - uploadedDocs.length;
       if (uploadedDocs.length > 0) {
-        toast.success(
-          `${uploadedDocs.length} file(s) uploaded to the demo library${autoRun ? " — OCR queued" : ""}.`,
-        );
         if (failed > 0) {
-          toast.warning(`${failed} file(s) could not be uploaded — see the list for reasons.`);
+          showProblem(`${failed} file(s) could not be uploaded. Try them again.`);
         }
         onOpenChange(false);
       } else if (failed > 0) {
-        toast.error("Uploads failed — check the errors shown for each file.");
+        showProblem("Uploads failed — check the errors shown for each file.");
       }
     } finally {
       setUploading(false);
@@ -183,8 +175,7 @@ export function UploadDialog({
         <DialogHeader>
           <DialogTitle>Upload files</DialogTitle>
           <DialogDescription>
-            Accepted: {UPLOAD_LIMITS.acceptedExtensions.join(", ")} up to{" "}
-            {formatBytes(UPLOAD_LIMITS.maxFileBytes)} each. Files chosen from your device
+            Up to {formatBytes(UPLOAD_LIMITS.maxFileBytes)} each. Files chosen from your device
             preview for this session only and are lost on refresh.
           </DialogDescription>
         </DialogHeader>
@@ -218,7 +209,7 @@ export function UploadDialog({
           <Upload className="size-6 text-muted-foreground" />
           <p className="text-sm font-medium">Drop files here or click to browse</p>
           <p className="text-xs text-muted-foreground">
-            Sample documents stay available after refresh; device files are session-only.
+            PDF, images, Excel, Word, PowerPoint, text, JSON, audio or video
           </p>
           <input
             ref={inputRef}
@@ -227,7 +218,7 @@ export function UploadDialog({
             className="sr-only"
             aria-hidden
             tabIndex={-1}
-            accept={UPLOAD_LIMITS.acceptedExtensions.map((e) => `.${e}`).join(",")}
+            accept={DOCUMENT_EXTENSIONS.map((e) => `.${e}`).join(",")}
             onChange={(e) => {
               if (e.currentTarget.files?.length) addFiles(e.currentTarget.files);
               e.currentTarget.value = "";
@@ -246,7 +237,7 @@ export function UploadDialog({
                     {formatBytes(entry.file.size)}
                   </span>
                   {entry.uploaded ? (
-                    <span className="shrink-0 text-xs text-emerald-600 dark:text-emerald-400">
+                    <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400">
                       Done
                     </span>
                   ) : (
@@ -282,7 +273,8 @@ export function UploadDialog({
           <div className="flex items-center gap-2">
             <Switch id="upload-auto-ocr" checked={autoRun} onCheckedChange={setAutoRun} />
             <label htmlFor="upload-auto-ocr" className="text-sm">
-              Run OCR after upload
+              Run OCR after upload{" "}
+              <span className="text-xs text-muted-foreground">(PDF, PNG and JPEG only)</span>
             </label>
           </div>
         </div>

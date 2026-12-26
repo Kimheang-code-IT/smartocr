@@ -37,6 +37,13 @@ describe("resolveRuntime", () => {
     expect(config).toMatchObject({ mode: "http", apiBaseUrl: "https://api.example.test", configError: null });
   });
 
+  it("uses the API as soon as its address is set, even where the preview flag is on", () => {
+    const apiBaseUrl = "https://api.example.test";
+    for (const nodeEnv of ["production", "development"]) {
+      expect(resolveRuntime({ nodeEnv, demo: "true", apiBaseUrl })).toMatchObject({ mode: "http", demoAuth: false, configError: null });
+    }
+  });
+
   it("ignores unknown modes", () => {
     expect(resolveRuntime({ nodeEnv: "production", apiMode: "fake", apiBaseUrl: "https://a.test" }).mode).toBe("http");
   });

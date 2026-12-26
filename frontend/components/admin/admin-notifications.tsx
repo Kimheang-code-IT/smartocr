@@ -29,7 +29,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 const TONE: Record<AuditLogEntry["severity"], string> = {
   info: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-  warning: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  warning: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
   critical: "bg-red-500/10 text-red-600 dark:text-red-400",
 }
 

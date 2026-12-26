@@ -1,5 +1,5 @@
 import type { ApiErrorBody } from "@/lib/api/admin-contracts";
-import { RUNTIME } from "@/lib/config/runtime";
+import { RUNTIME, UNAVAILABLE_MESSAGE } from "@/lib/config/runtime";
 
 /**
  * Minimal fetch wrapper for the FastAPI backend.
@@ -31,6 +31,7 @@ export class ApiHttpError extends Error {
 export type HttpRequest = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   query?: Record<string, string | number | boolean | undefined | null>;
+  /** Sent as JSON; FormData is sent as a multipart upload. */
   body?: unknown;
   /** Extra request headers (e.g. the reauthentication grant). */
   headers?: Record<string, string>;
@@ -89,6 +90,7 @@ export function createHttpClient(config: HttpClientConfig) {
       if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
     }
 
+    const multipart = options.body instanceof FormData;
     let response: Response;
     try {
       response = await doFetch(url.toString(), {
@@ -96,10 +98,14 @@ export function createHttpClient(config: HttpClientConfig) {
         credentials: "include",
         headers: {
           Accept: "application/json",
-          ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(options.body !== undefined && !multipart ? { "Content-Type": "application/json" } : {}),
           ...options.headers,
         },
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        body: multipart
+          ? (options.body as FormData)
+          : options.body !== undefined
+            ? JSON.stringify(options.body)
+            : undefined,
         signal: options.signal,
       });
     } catch (error) {
@@ -120,4 +126,4 @@ export function createHttpClient(config: HttpClientConfig) {
 export type HttpClient = ReturnType<typeof createHttpClient>;
 
 /** The app's client, configured from NEXT_PUBLIC_SMARTOCR_API_BASE_URL. */
-export const http: HttpClient = createHttpClient({ baseUrl: RUNTIME.apiBaseUrl, configError: RUNTIME.configError });
+export const http: HttpClient = createHttpClient({ baseUrl: RUNTIME.apiBaseUrl, configError: RUNTIME.configError && UNAVAILABLE_MESSAGE });

@@ -7,9 +7,11 @@ import { ShieldAlert } from "lucide-react";
 
 import { AdminHeader, AdminSidebar } from "@/components/admin/admin-shell";
 import { SettingsProvider } from "@/components/layout/settings";
+import { PageProblemLine } from "@/components/shared/problem-line";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
+import { useIsCompact } from "@/hooks/use-mobile";
 import { ROUTES } from "@/lib/config/env";
 import { isPlatformAdmin } from "@/lib/permissions";
 import { useSession } from "@/lib/session";
@@ -26,6 +28,8 @@ import { useSession } from "@/lib/session";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { session, loading } = useSession();
   const router = useRouter();
+  const compact = useIsCompact();
+  const [sidebarOpen, setSidebarOpen] = React.useState<boolean | null>(null);
   const pathname = usePathname();
 
   React.useEffect(() => {
@@ -70,10 +74,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <SettingsProvider>
-      <SidebarProvider className="h-dvh overflow-hidden">
+      <SidebarProvider
+        className="h-dvh overflow-hidden"
+        open={sidebarOpen ?? !compact}
+        onOpenChange={setSidebarOpen}
+      >
         <AdminSidebar />
         <SidebarInset className="min-h-0 min-w-0 flex-col overflow-hidden md:rounded-[12px]!">
           <AdminHeader />
+          <PageProblemLine />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
         </SidebarInset>
       </SidebarProvider>

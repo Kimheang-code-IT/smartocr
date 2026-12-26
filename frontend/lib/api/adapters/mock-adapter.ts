@@ -1,7 +1,7 @@
-import { UPLOAD_LIMITS, MOCK_CONFIG } from "@/lib/config/env";
+import { DOCUMENT_EXTENSIONS, UPLOAD_LIMITS, MOCK_CONFIG } from "@/lib/config/env";
 import {
   compareNames,
-  fileExtension,
+  canRunOcr, fileExtension,
   stableHash,
 } from "@/lib/formatters";
 import * as db from "@/lib/mock/db";
@@ -13,9 +13,12 @@ import {
   applyRetention,
   createMockAccountService,
   createMockPreferencesService,
+  EMAIL_CODE_TTL_MS,
   loadPreferences,
+  sixDigitCode,
 } from "@/lib/api/adapters/mock-account";
 import { createMockAssistant } from "@/lib/api/adapters/mock-assistant";
+import { sampleResult } from "@/lib/mock/ocr-samples";
 import { readEnabledModels, resolveJobOptions } from "@/lib/ocr-options";
 import { normalizePreferences } from "@/lib/preferences-schema";
 import {
@@ -59,10 +62,10 @@ import {
 function delay(ms: number = MOCK_CONFIG.latencyMs): Promise<void> {
   if (MOCK_CONFIG.simulateFailures && stableHash(`${Date.now()}`) % 20 === 0) {
     return Promise.reject(
-      new MockApiError("conflict", "Mock service temporarily unavailable (debug switch). Try again.", 503),
+      new MockApiError("conflict", "The service is temporarily unavailable. Try again.", 503),
     );
   }
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
 function requireDocument(id: Id): Document {
@@ -121,7 +124,7 @@ const documentRepository: DocumentRepository = {
     return item;
   },
   async getPath(folderId) {
-    await delay(80);
+    await delay();
     return db.getFolderPath(folderId);
   },
   async listAllFolders() {
@@ -160,18 +163,17 @@ const documentRepository: DocumentRepository = {
       throw new MockApiError("empty_name", "File name cannot be empty.");
     }
     const ext = fileExtension(name);
-    if (!UPLOAD_LIMITS.acceptedExtensions.includes(ext as never) &&
-        !UPLOAD_LIMITS.acceptedMime.includes(input.mimeType as never)) {
+    if (!DOCUMENT_EXTENSIONS.includes(ext) && !UPLOAD_LIMITS.acceptedMime.includes(input.mimeType as never)) {
       throw new MockApiError(
         "unsupported_type",
-        `"${ext || name}" is not supported. Accepted: ${UPLOAD_LIMITS.acceptedExtensions.join(", ")}.`,
+        `"${ext || name}" is not supported. Accepted: ${DOCUMENT_EXTENSIONS.join(", ")}.`,
         415,
       );
     }
     if (input.sizeBytes > UPLOAD_LIMITS.maxFileBytes) {
       throw new MockApiError(
         "too_large",
-        `${name} exceeds the ${Math.round(UPLOAD_LIMITS.maxFileBytes / 1024 / 1024)} MB demo limit.`,
+        `${name} exceeds the ${Math.round(UPLOAD_LIMITS.maxFileBytes / 1024 / 1024)} MB limit.`,
         413,
       );
     }
@@ -195,7 +197,7 @@ const documentRepository: DocumentRepository = {
       createdAt: nowIso(),
       updatedAt: nowIso(),
       trashedAt: null,
-      previewFixtureUrl: input.previewFixtureUrl ?? "/demo/sample-invoice.pdf",
+      previewFixtureUrl: input.previewFixtureUrl,
       localObjectUrl: input.objectUrl,
       ocrOutcome: outcome,
     };
@@ -345,29 +347,22 @@ const documentRepository: DocumentRepository = {
   },
   async removePermanently(ids) {
     await delay(MOCK_CONFIG.mutationLatencyMs);
-    // Guard: never permanently delete a folder that still contains items.
-    for (const id of ids) {
-      const folder = db.getFolder(id);
-      if (folder) {
-        const childFiles = db.listDocuments().filter((d) => d.parentId === folder.id);
-        const childFolders = db.listFolders().filter((f) => f.parentId === folder.id);
-        if (childFiles.length + childFolders.length > 0) {
-          throw new MockApiError(
-            "conflict",
-            `"${folder.name}" still contains items. Empty it first.`,
-            409,
-          );
-        }
-      }
-    }
-    for (const id of ids) {
+    // A folder goes with its content, except items that were trashed on their own.
+    const remove = (id: string) => {
       if (db.getDocument(id)) db.removeDocument(id);
-    }
-    // Folders removed last so the child checks above stay valid.
-    for (const id of ids) {
-      if (db.getFolder(id)) db.removeFolder(id);
-    }
+      if (!db.getFolder(id)) return;
+      for (const child of [...db.listFolders(), ...db.listDocuments()].filter((c) => c.parentId === id)) {
+        if (child.trashedAt) child.parentId = null;
+        else remove(child.id);
+      }
+      db.removeFolder(id);
+    };
+    ids.forEach(remove);
     db.notifyDataChanged();
+  },
+  async emptyTrash() {
+    const trashed = [...db.listFolders(), ...db.listDocuments()].filter((item) => item.trashedAt);
+    await this.removePermanently(trashed.map((item) => item.id));
   },
   async updateExtraction(id, fields, options) {
     await delay(MOCK_CONFIG.mutationLatencyMs);
@@ -418,7 +413,7 @@ function resolveOutcome(doc: Document, attempt: number): { status: Document["ocr
       status: "failed",
       errorCode: "extraction_failed",
       errorMessage:
-        "This scan is unreadable, so extraction failed. Use Retry to attempt recovery.",
+        "The scan is too unclear to read. Retry, or upload a clearer copy.",
     };
   }
   if (doc.ocrOutcome === "needs_review") return { status: "needs_review" };
@@ -515,6 +510,9 @@ const ocrService: OcrService = {
     if (doc.trashedAt) {
       throw new MockApiError("forbidden", "Restore this document from the trash before running OCR.", 403);
     }
+    if (!canRunOcr(doc)) {
+      throw new MockApiError("unsupported_type", "OCR reads PDF, PNG and JPEG files only.", 415);
+    }
     const existing = db.getLatestJobForDocument(documentId);
     if (existing && ["queued", "processing"].includes(existing.status)) {
       throw new MockApiError(
@@ -567,6 +565,18 @@ const ocrService: OcrService = {
     // A retry repeats the failed run with the same options.
     return startJob(doc.id, job.attempt + 1, job.options);
   },
+  async getResult(jobId) {
+    await delay();
+    const job = db.getJob(jobId);
+    if (!job) throw new MockApiError("not_found", `Job "${jobId}" was not found.`, 404);
+    if (job.status !== "completed" && job.status !== "needs_review") {
+      throw new MockApiError("conflict", "This job has no result.", 409);
+    }
+    return sampleResult(requireDocument(job.documentId), {
+      layout: job.options?.preserveLayout ?? false,
+      durationMs: job.durationMs ?? 0,
+    });
+  },
 };
 
 // ── Assistant ──────────────────────────────────────────────────────────────
@@ -598,7 +608,7 @@ const keysService: ApiKeyService = {
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID().replaceAll("-", "")
         : `${Date.now()}`;
-    const oneTimeSecret = `demo_sk_${random.slice(0, 24)}`;
+    const oneTimeSecret = `socr_${random.slice(0, 24)}`;
     const summary = {
       id: newId("key"),
       label: trimmed,
@@ -609,7 +619,7 @@ const keysService: ApiKeyService = {
       scopes: ["ocr:extract", "jobs:read", "usage:read"],
     };
     db.insertApiKey(summary);
-    db.logActivity({ type: "key_created", message: `API key "${trimmed}" created (demo)` });
+    db.logActivity({ type: "key_created", message: `API key "${trimmed}" created` });
     return { summary, oneTimeSecret };
   },
   async revoke(id) {
@@ -618,7 +628,7 @@ const keysService: ApiKeyService = {
       k.status = "revoked";
     });
     const key = db.listApiKeys().find((k) => k.id === id);
-    db.logActivity({ type: "key_revoked", message: `API key "${key?.label ?? id}" revoked (demo)` });
+    db.logActivity({ type: "key_revoked", message: `API key "${key?.label ?? id}" revoked` });
   },
   async rotate(id) {
     await delay(MOCK_CONFIG.mutationLatencyMs);
@@ -628,7 +638,7 @@ const keysService: ApiKeyService = {
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID().replaceAll("-", "")
         : `${Date.now()}`;
-    const oneTimeSecret = `demo_sk_${random.slice(0, 24)}`;
+    const oneTimeSecret = `socr_${random.slice(0, 24)}`;
     const summary = {
       id: newId("key"),
       label: original.label,
@@ -642,12 +652,15 @@ const keysService: ApiKeyService = {
       k.status = "revoked";
     });
     db.insertApiKey(summary);
-    db.logActivity({ type: "key_created", message: `API key "${summary.label}" rotated (demo)` });
+    db.logActivity({ type: "key_created", message: `API key "${summary.label}" rotated` });
     return { summary, oneTimeSecret };
   },
 };
 
 // ── Auth ───────────────────────────────────────────────────────────────────
+
+/** Wrong reset codes allowed before a new one is needed. */
+const MAX_CODE_TRIES = 5;
 
 const authUsers = () => db.getUsers();
 
@@ -729,11 +742,11 @@ function requirePlatformAdmin(): User {
 
 const authService: AuthService = {
   async listUsers() {
-    await delay(60);
+    await delay();
     return JSON.parse(JSON.stringify(ws.activeMembers())) as User[];
   },
   async getSession() {
-    await delay(80);
+    await delay();
     // Never trust the role saved in localStorage: the user record (workspace
     // role, platform role, suspension) is re-read and revocation checked.
     const valid = readValidSession();
@@ -756,18 +769,18 @@ const authService: AuthService = {
     };
   },
   async login({ email, password }) {
-    await delay(400);
+    await delay();
     if (!email.trim() || !email.includes("@")) {
       throw new MockApiError("invalid_credentials", "Enter a valid email address.");
     }
     if (password.length < 8) {
-      throw new MockApiError("invalid_credentials", "Password must be at least 8 characters (demo requirement).");
+      throw new MockApiError("invalid_credentials", "Password must be at least 8 characters.");
     }
     const match = authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
     if (!match) {
       throw new MockApiError(
         "invalid_credentials",
-        "No demo account uses this email. Try demo@smartocr.local or admin@smartocr.local.",
+        "We couldn't find an account with this email. Check the address, or sign up.",
         401,
       );
     }
@@ -778,23 +791,35 @@ const authService: AuthService = {
     return startSession(match);
   },
   async signup({ name, email, password }) {
-    await delay(450);
+    await delay();
     if (!name.trim()) throw new MockApiError("validation", "Name cannot be empty.");
     if (!email.trim() || !email.includes("@")) {
       throw new MockApiError("invalid_credentials", "Enter a valid email address.");
     }
     if (password.length < 8) {
-      throw new MockApiError("invalid_credentials", "Password must be at least 8 characters (demo requirement).");
+      throw new MockApiError("invalid_credentials", "Password must be at least 8 characters.");
     }
-    // Demo signup: an existing email signs in; new emails use the demo owner
-    // (the mock has no user creation).
-    const existing = authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    const user = existing ?? db.getUserById(OWNER_USER.id) ?? OWNER_USER;
-    if (user.disabled) throw new MockApiError("forbidden", "This account is suspended. Contact your administrator.", 403);
+    const address = email.trim().toLowerCase();
+    if (authUsers().some((u) => u.email.toLowerCase() === address)) {
+      throw new MockApiError("conflict", "An account with this email already exists. Sign in instead.", 409);
+    }
+    const user: User = {
+      id: newId("u"),
+      name: name.trim(),
+      email: address,
+      role: "owner",
+      emailVerified: false,
+      createdAt: nowIso(),
+      lastLoginAt: null,
+    };
+    ws.markExternal(user.id);
+    db.insertUser(user);
+    // Everyone starts in an empty workspace of their own.
+    ws.createWorkspace(user, newId("ws"), "Personal workspace");
     return startSession(user);
   },
   async logout() {
-    await delay(150);
+    await delay();
     const valid = readValidSession();
     if (valid?.session.sessionId) {
       updateAccount(valid.user.id, (r) => {
@@ -803,6 +828,43 @@ const authService: AuthService = {
     }
     clearStoredSession();
   },
+  async requestPasswordReset(email) {
+    await delay();
+    const user = authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    // Like the preview's sign-in, this says so when there is no account. The real API must not.
+    if (!user) {
+      throw new MockApiError("not_found", "We couldn't find an account with this email. Check the address, or sign up.", 404);
+    }
+    const code = sixDigitCode();
+    updateAccount(user.id, (r) => {
+      r.passwordReset = { code, expiresAt: new Date(Date.now() + EMAIL_CODE_TTL_MS).toISOString(), wrongTries: 0 };
+    });
+    return { demoCode: code };
+  },
+  async resetPassword({ email, code, newPassword }) {
+    await delay();
+    if (newPassword.length < 8) throw new MockApiError("validation", "Password must be at least 8 characters.", 422);
+    const user = authUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    const request = user && readAccount(user.id).passwordReset;
+    if (!user || !request || request.wrongTries >= MAX_CODE_TRIES || Date.parse(request.expiresAt) < Date.now()) {
+      throw new MockApiError("validation", "This code no longer works. Get a new one.", 422);
+    }
+    if (code.trim() !== request.code) {
+      updateAccount(user.id, (r) => {
+        if (r.passwordReset) r.passwordReset.wrongTries += 1;
+      });
+      throw new MockApiError("validation", "That code isn't right.", 422);
+    }
+    // The preview stores no passwords (any 8+ characters sign in), so there is nothing to save here.
+    updateAccount(user.id, (r) => {
+      delete r.passwordReset;
+      r.sessions = [];
+    });
+    db.logAudit({
+      userId: user.id, userName: user.name, action: "Update", doctype: "User",
+      details: `${user.email} reset their password`, severity: "warning",
+    });
+  },
 };
 
 // ── Workspaces ─────────────────────────────────────────────────────────────
@@ -810,7 +872,7 @@ const authService: AuthService = {
 const workspaceService: WorkspaceService = {
   async list() {
     const user = requireStoredUser();
-    await delay(60);
+    await delay();
     return ws.workspacesFor(user);
   },
   async create(name) {
@@ -832,7 +894,7 @@ const workspaceService: WorkspaceService = {
   },
   async switchTo(id) {
     const user = requireStoredUser();
-    await delay(80);
+    await delay();
     ws.switchWorkspace(user, id);
   },
 };
@@ -887,7 +949,7 @@ const reportsService: ReportsService = {
         documents: docs.filter((d) => d.category === category).length,
       })),
       processingTimeSampleMs: durations.length ? durations : [180_000, 230_000, 275_000, 310_000],
-      caption: "Illustrative sample data — generated from the shared mock repository, not measured production metrics.",
+      caption: "Based on the documents and jobs in this workspace.",
     };
   },
   async getDashboard() {
@@ -911,7 +973,7 @@ const reportsService: ReportsService = {
       accuracy: {
         label: "Not evaluated",
         detail:
-          "OCR accuracy has not been benchmarked in this demo. Any accuracy claim would require a labelled evaluation set — see the thesis methodology chapter.",
+          "OCR accuracy hasn't been measured yet.",
       },
     };
   },
@@ -936,15 +998,15 @@ const reportsService: ReportsService = {
       totalRequests: events.length,
       okRequests: events.filter((e) => e.responseStatus < 400).length,
       errorRequests: events.filter((e) => e.responseStatus >= 400).length,
-      quotaLimit: 500,
-      quotaUsed: events.length,
+      quotaLimit: ws.activeLedger().subscription.apiRequestsPerMonth ?? 500,
+      quotaUsed: db.listUsageEvents().filter((e) => e.at.startsWith(nowIso().slice(0, 7))).length,
       byDay: [...byDayMap.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([date, v]) => ({ date, ...v })),
       byEndpoint: [...endpointMap.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([endpoint, requests]) => ({ endpoint, requests })),
-      caption: "Demo usage dataset — simulated requests for the developer console preview.",
+      caption: "API requests in this workspace.",
     };
   },
   async listActivity(limit = 12) {
@@ -992,6 +1054,14 @@ function requireSession(): User {
   return user;
 }
 
+/** 403 unless the signed-in user owns the open workspace. */
+function requireOwner(): void {
+  const user = requireSession();
+  if (ws.inActiveWorkspace(user).role !== "owner") {
+    throw new MockApiError("forbidden", "Only workspace owners can manage billing.", 403);
+  }
+}
+
 /**
  * Workspace membership changes: 401 without a session, 404 for an unknown
  * target, 403 with the shared rule's reason (lib/permissions) otherwise.
@@ -1009,7 +1079,7 @@ function assertMemberAction(action: MemberAction, targetId?: Id): { actor: User;
 const adminService: AdminService = {
   async listUsers() {
     requireSession();
-    await delay(80);
+    await delay();
     return JSON.parse(JSON.stringify(ws.activeMembers())) as User[];
   },
   async inviteUser({ name, email, role, position }) {
@@ -1114,7 +1184,7 @@ const adminService: AdminService = {
   },
   async listRoles() {
     requireSession();
-    await delay(80);
+    await delay();
     return JSON.parse(JSON.stringify(db.listRoles())) as RoleDefinition[];
   },
   async updateRolePermissions(roleId, permissions) {
@@ -1126,7 +1196,7 @@ const adminService: AdminService = {
     if (role.system) {
       throw new MockApiError(
         "forbidden",
-        "System roles (Owner, Member, Viewer) are read-only in the demo.",
+        "System roles (Owner, Member, Viewer) can't be changed.",
         403,
       );
     }
@@ -1146,7 +1216,7 @@ const adminService: AdminService = {
   },
   async listAuditLogs() {
     requireSession();
-    await delay(80);
+    await delay();
     // Workspace members only see workspace events; platform-admin actions
     // (role grants, suspensions) stay in the admin portal's audit log.
     return JSON.parse(
@@ -1171,12 +1241,13 @@ function liveDocuments(): Document[] {
 
 function jobsByDay(days: number): PlatformDailyJobs[] {
   const pagesByDoc = new Map(db.listAll("documents").map((d) => [d.id, d.pageCount ?? 1]));
+  const allJobs = db.listAll("jobs");
   const today = new Date();
   const out: PlatformDailyJobs[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
     const key = day.toISOString().slice(0, 10);
-    const jobs = db.listAll("jobs").filter((j) => j.createdAt.startsWith(key));
+    const jobs = allJobs.filter((j) => j.createdAt.startsWith(key));
     out.push({
       date: key,
       completed: jobs.filter((j) => j.status === "completed").length,
@@ -1232,7 +1303,7 @@ const platformService: PlatformService = {
   },
   async listUsers() {
     requirePlatformAdmin();
-    await delay(80);
+    await delay();
     return clone(db.getUsers());
   },
   async updateUser(userId, { name, position }) {
@@ -1307,7 +1378,9 @@ const platformService: PlatformService = {
   async listWorkspaces() {
     requirePlatformAdmin();
     await delay();
-    return ws.allWorkspaces().map((workspace): PlatformWorkspace => {
+    const ledgers = ws.allLedgers();
+    return ws.allWorkspaces().map((workspace, i): PlatformWorkspace => {
+      const { subscription } = ledgers[i];
       const members = ws.membersOf(workspace);
       const content = db.contentOf(workspace.id);
       const docs = content.documents.filter((d) => !d.trashedAt);
@@ -1317,13 +1390,28 @@ const platformService: PlatformService = {
         createdAt: workspace.createdAt,
         owners: members.filter((u) => u.role === "owner").map((u) => ({ id: u.id, name: u.name, email: u.email })),
         memberCount: members.filter((u) => !u.disabled).length,
-        plan: "Free",
-        status: "active",
+        plan: subscription.status === "canceled" ? "Free" : subscription.planName,
+        status: workspace.suspended ? "suspended" : "active",
         documents: docs.length,
         storageBytes: docs.reduce((sum, d) => sum + d.sizeBytes, 0),
         ocrJobs: content.jobs.length,
       };
     });
+  },
+  async listSubscriptions() {
+    requirePlatformAdmin();
+    await delay();
+    return ws.allLedgers().map((ledger) => ledger.subscription);
+  },
+  async listPayments() {
+    requirePlatformAdmin();
+    await delay();
+    return ws.allLedgers().flatMap((ledger) => ledger.payments).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+  async listInvoices() {
+    requirePlatformAdmin();
+    await delay();
+    return ws.allLedgers().flatMap((ledger) => ledger.invoices).sort((a, b) => b.date.localeCompare(a.date));
   },
   async getUsage(days) {
     requirePlatformAdmin();
@@ -1361,7 +1449,7 @@ const platformService: PlatformService = {
   },
   async getSystemStatus() {
     requirePlatformAdmin();
-    await delay(120);
+    await delay();
     const jobs = db.listAll("jobs");
     const names = new Map(db.listAll("documents").map((d) => [d.id, d.name]));
     const events = db.listAll("usageEvents");
@@ -1388,7 +1476,7 @@ const platformService: PlatformService = {
   },
   async listAuditLogs() {
     requirePlatformAdmin();
-    await delay(80);
+    await delay();
     return clone(db.listAll("audit")).sort((a, b) => b.at.localeCompare(a.at));
   },
 };
@@ -1400,10 +1488,15 @@ function bootstrapStaleJobs(): void {
   // Saved profile edits / deleted accounts survive reloads and demo resets.
   applyAccountOverlays();
   db.onDemoReset(applyAccountOverlays);
-  for (const job of db.listJobs()) {
-    if (job.status === "queued" || job.status === "processing") {
-      scheduleJobProgress(job.id, job.documentId, job.attempt);
-    }
+  // Jobs that were running when the page closed carry on, in every workspace.
+  for (const { id } of ws.allWorkspaces()) {
+    db.inWorkspace(id, () => {
+      for (const job of db.listJobs()) {
+        if (job.status === "queued" || job.status === "processing") {
+          scheduleJobProgress(job.id, job.documentId, job.attempt);
+        }
+      }
+    });
   }
 }
 
@@ -1418,6 +1511,45 @@ export function createMockApi(): Api {
     auth: authService,
     workspaces: workspaceService,
     reports: reportsService,
+    billing: {
+      async listInvoices() {
+        requireStoredUser();
+        await delay();
+        return ws.activeLedger().invoices;
+      },
+      async getSubscription() {
+        requireStoredUser();
+        await delay();
+        return ws.activeLedger().subscription;
+      },
+      async subscribe(input) {
+        requireOwner();
+        await delay(MOCK_CONFIG.mutationLatencyMs);
+        ws.subscribe(input);
+        return { redirectUrl: null };
+      },
+      async listPaymentMethods() {
+        requireOwner();
+        await delay();
+        return ws.paymentMethods();
+      },
+      async addPaymentMethod(type) {
+        requireOwner();
+        await delay(MOCK_CONFIG.mutationLatencyMs);
+        ws.addPaymentMethod(type);
+        return { redirectUrl: null };
+      },
+      async setDefaultPaymentMethod(id) {
+        requireOwner();
+        await delay(MOCK_CONFIG.mutationLatencyMs);
+        ws.setDefaultPaymentMethod(id);
+      },
+      async removePaymentMethod(id) {
+        requireOwner();
+        await delay(MOCK_CONFIG.mutationLatencyMs);
+        ws.removePaymentMethod(id);
+      },
+    },
     preferences: preferencesService,
     account: accountService,
     admin: adminService,

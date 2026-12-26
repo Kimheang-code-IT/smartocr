@@ -6,11 +6,10 @@ attempts; aggregate completion). Implements the drafted, lease-guarded
 transitions **D01-T4** (completed), **T5** (retryable failure → queued) and
 **T6** (terminal failure), checked with ``lifecycle.validate_transition``.
 
-**Not here, because they are the queue mechanism (D3, team + supervisor):**
+**Not here, because they are the queue mechanism (``queue.py``, ADR-003):**
 how a job is claimed and its lease issued (D01-T3), lease renewal/heartbeat,
-and recovery of expired leases (D01-T7). A ``ClaimedJob`` is the input: whatever
-mechanism D3 chooses must produce one. The D1–D9 register lists attempt
-history and result tables as *not* blocked by D3.
+and recovery of expired leases (D01-T7). A ``ClaimedJob`` is the input, so
+another queue could replace that module without changing this one.
 
 Rules:
 
@@ -48,7 +47,10 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from sqlalchemy import and_, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
+
+from app.modules.documents.models import Document, DocumentPage
 
 from app.db.uow import UnitOfWork
 from app.modules.ocr.lifecycle import validate_transition
@@ -66,6 +68,8 @@ from app.modules.ocr.repository import OcrJobRecord, _record as _job_record
 _JOBS = OcrJob.__table__
 _ATTEMPTS = OcrJobAttempt.__table__
 _PAGES = PageResult.__table__
+_DOCUMENTS = Document.__table__
+_DOCUMENT_PAGES = DocumentPage.__table__
 _JOB_COLUMNS = tuple(_JOBS.c)
 
 _TRANSITION = {
@@ -77,7 +81,7 @@ _TRANSITION = {
 
 @dataclass(frozen=True, slots=True)
 class ClaimedJob:
-    """What a claim (D3, not implemented here) hands to a worker."""
+    """What a claim (``queue.claim_next``) hands to a worker."""
 
     job_id: uuid.UUID
     account_id: uuid.UUID
@@ -85,6 +89,9 @@ class ClaimedJob:
     attempt_number: int
     max_attempts: int
     lease_token: uuid.UUID
+    # Where the original file is, so the worker needs no second query (Q-02).
+    storage_key: str
+    mime_type: str
 
 
 class StaleAttempt(RuntimeError):
@@ -215,6 +222,43 @@ class AttemptRecorder:
     def _insert_pages(self, claimed: ClaimedJob, outcome: AttemptOutcome) -> None:
         if not outcome.pages:
             raise ValueError("a completed outcome must carry pages")
+        # Review #25 (DEC-29): page_results must reference document_pages, so the
+        # page facts are written first in this same transaction. A re-run of the
+        # same document keeps the existing rows (no dimensions are known here).
+        self._session.execute(
+            pg_insert(_DOCUMENT_PAGES)
+            .values(
+                [
+                    dict(
+                        document_id=claimed.document_id,
+                        account_id=claimed.account_id,
+                        page_number=page.page_number,
+                    )
+                    for page in outcome.pages
+                ]
+            )
+            .on_conflict_do_nothing(
+                index_elements=[_DOCUMENT_PAGES.c.document_id, _DOCUMENT_PAGES.c.page_number]
+            )
+        )
+        # Kimheang review §3: page_count and review_state move in the same
+        # transaction as the successful result.
+        page_count = self._session.execute(
+            select(func.count())
+            .select_from(_DOCUMENT_PAGES)
+            .where(
+                _DOCUMENT_PAGES.c.document_id == claimed.document_id,
+                _DOCUMENT_PAGES.c.account_id == claimed.account_id,
+            )
+        ).scalar_one()
+        self._session.execute(
+            update(_DOCUMENTS)
+            .where(
+                _DOCUMENTS.c.id == claimed.document_id,
+                _DOCUMENTS.c.account_id == claimed.account_id,
+            )
+            .values(page_count=page_count, review_state="pending", updated_at=func.now())
+        )
         self._session.execute(
             insert(_PAGES),
             [
@@ -260,7 +304,8 @@ def process_claimed_job(
     No transaction is open while the engine runs (no long DB transaction
     across a remote inference call, AGENTS C2). The job's own ``max_attempts``
     (fixed at submission) overrides the worker's configured budget. Raises
-    ``StaleAttempt`` when the result arrives after the lease moved on.
+    ``StaleAttempt`` when the result arrives after the lease moved on, and
+    ``AttemptAbandoned`` when ``pages_for`` reports that before the end.
     """
     job_policy = dataclasses.replace(policy, max_attempts=claimed.max_attempts)
 
