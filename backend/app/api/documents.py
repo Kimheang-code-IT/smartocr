@@ -202,6 +202,11 @@ def delete_items(body: IdsBody, who: Who, services: ServicesDep) -> None:
     services.items.purge(who, body.ids)
 
 
+@router.post("/empty-trash", status_code=204)
+def empty_trash(who: Who, services: ServicesDep) -> None:
+    services.items.empty_trash(who)
+
+
 @router.get("/{item_id}")
 def get_item(item_id: uuid.UUID, who: Who, services: ServicesDep, show: ItemBody) -> dict:
     return show(services.items.get(who, item_id))

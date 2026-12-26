@@ -300,6 +300,9 @@ export function makeHttpApi(send: HttpClient = http, onChange: () => void = () =
       async removePermanently(ids) {
         await change(endpointPath("deleteDocuments"), { method: "POST", body: { ids } });
       },
+      async emptyTrash() {
+        await change(endpointPath("emptyTrash"), { method: "POST" });
+      },
       updateExtraction: async (id, fields, options) =>
         toItem(
           await change<ItemDto>(endpointPath("updateExtraction", { id }), {

@@ -136,7 +136,7 @@ export function DocumentsPage() {
   const [moveItems, setMoveItems] = React.useState<FileSystemItem[]>([]);
   const [previewId, setPreviewId] = React.useState<string | null>(null);
   const [confirmTrash, setConfirmTrash] = React.useState<FileSystemItem[] | null>(null);
-  const [confirmDestroy, setConfirmDestroy] = React.useState<FileSystemItem[] | null>(null);
+  const [confirmDestroy, setConfirmDestroy] = React.useState<FileSystemItem[] | "all" | null>(null);
 
   // Drive-style "drop files anywhere": the upload dialog is remounted (key)
   // with the dropped files pre-queued.
@@ -537,6 +537,7 @@ export function DocumentsPage() {
           onUpload={openUpload}
           onRenameFolder={(folder) => setRenameItem(folder)}
           onTrashFolder={(folder) => setConfirmTrash([folder])}
+          onEmptyTrash={total > 0 ? () => setConfirmDestroy("all") : undefined}
         />
 
         {dragOver ? (
@@ -716,9 +717,10 @@ export function DocumentsPage() {
       <AlertDialog open={!!confirmDestroy} onOpenChange={(open) => !open && setConfirmDestroy(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete forever?</AlertDialogTitle>
+            <AlertDialogTitle>{confirmDestroy === "all" ? "Empty the trash?" : "Delete forever?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently deletes the selected items and their OCR history. You can&apos;t undo this.
+              This permanently deletes {confirmDestroy === "all" ? "everything in the trash" : "the selected items"},
+              everything inside deleted folders, and their OCR history. You can&apos;t undo this.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -728,7 +730,8 @@ export function DocumentsPage() {
                 void (async () => {
                   if (!confirmDestroy) return;
                   try {
-                    await getApi().documents.removePermanently(confirmDestroy.map((i) => i.id));
+                    if (confirmDestroy === "all") await getApi().documents.emptyTrash();
+                    else await getApi().documents.removePermanently(confirmDestroy.map((i) => i.id));
                     afterMutate();
                   } catch (error) {
                     showProblem(error instanceof Error ? error.message : "Delete failed.");
@@ -738,7 +741,7 @@ export function DocumentsPage() {
                 })();
               }}
             >
-              Delete forever
+              {confirmDestroy === "all" ? "Empty trash" : "Delete forever"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -759,6 +762,7 @@ function DriveHeader({
   onUpload,
   onRenameFolder,
   onTrashFolder,
+  onEmptyTrash,
 }: {
   trashed: boolean;
   path: Folder[];
@@ -766,6 +770,8 @@ function DriveHeader({
   onUpload: () => void;
   onRenameFolder: (folder: Folder) => void;
   onTrashFolder: (folder: Folder) => void;
+  /** Missing while the trash is empty. */
+  onEmptyTrash?: () => void;
 }) {
   const current = path.at(-1);
   // Long paths collapse the middle: My documents › … › parent › current.
@@ -785,7 +791,7 @@ function DriveHeader({
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight">Trash</h1>
           <p className="text-sm text-muted-foreground">
-            Items in trash can be restored or deleted forever.
+            Items stay here until you restore them or delete them forever.
           </p>
         </div>
       ) : (
@@ -864,6 +870,12 @@ function DriveHeader({
         </nav>
       )}
 
+      {trashed && onEmptyTrash ? (
+        <Button variant="outline" size="sm" className="ml-auto" onClick={onEmptyTrash}>
+          <Trash2 className="size-4" />
+          Empty trash
+        </Button>
+      ) : null}
       <nav aria-label="Documents location" className="flex rounded-lg bg-muted p-0.5">
         <Link href={ROUTES.documents} aria-current={!trashed ? "page" : undefined} className={tab(!trashed)}>
           <FolderIcon className="size-4" />

@@ -67,4 +67,4 @@ def test_s4_06_tree_changing_writes_take_the_account_lock():
     """Rule 2 of the module docstring: add/move/trash/restore serialize per account."""
     for name in ("add", "move", "trash", "restore"):
         source = inspect.getsource(getattr(SqlFolderRepository, name))
-        assert "self._lock_tree(scope)" in source, name
+        assert "self.lock_tree(scope)" in source, name

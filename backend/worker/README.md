@@ -33,7 +33,7 @@ and [docs/02-architecture/OCR_PIPELINE.md](../docs/02-architecture/OCR_PIPELINE.
 | `loop.py` | Worker loop and heartbeat |
 | `main.py` | Signals, grace period and exit status |
 | `development.py` | Placeholder engine and page source for a developer's computer |
-| `housekeeping.py` | Every few minutes: promised file deletions, the OCR history settings and, only with `OCR_WORKER_EMPTY_TRASH=true`, the trash (`DEC-34`) |
+| `housekeeping.py` | Every few minutes: promised file deletions and the OCR history settings. It never empties the trash (`DEC-37`) |
 | `settings.py` | Timing values, changed with `OCR_WORKER_*` environment variables |
 
 Docker stops a container after 10 seconds by default. Set `stop_grace_period`

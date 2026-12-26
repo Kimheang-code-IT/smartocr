@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, BinaryIO
 
@@ -307,28 +307,54 @@ class ItemService:
                 self._audit(session, who, item, "Update", f"{item.name} restored", "document_restored")
 
     def purge(self, who: SignedIn, ids: Sequence[uuid.UUID]) -> None:
-        """Delete for good. A folder must be empty, or its content must be in ``ids`` too."""
+        """Delete for good. A folder goes with everything that was trashed together with it."""
         scope = self._allow(who, "documents.purge")
         with self._uow_factory() as uow:
             session = uow.session
+            SqlFolderRepository(session).lock_tree(scope)
             items = self._find_all(session, scope, ids)
             for item in items:
                 if item.trashed_at is None:
                     raise Conflict(
                         f'Move "{item.name}" to the trash first.', details={"reason": "not_in_trash"}
                     )
-            purge_documents(session, scope, [item for item in items if isinstance(item, DocumentRecord)])
             folders = [item for item in items if isinstance(item, FolderRecord)]
-            _refuse_filled_folders(session, scope, folders)
-            session.execute(
-                delete(Folder).where(
-                    Folder.account_id == scope.account_id, Folder.id.in_([folder.id for folder in folders])
-                )
-            )
+            contents = {folder.id: _trashed_with(session, scope, folder.id) for folder in folders}
+            inside = [document for _, documents in contents.values() for document in documents]
+            alone = [item for item in items if isinstance(item, DocumentRecord)]
+            purge_documents(session, scope, list({document.id: document for document in [*alone, *inside]}.values()))
+            _delete_folders(session, scope, {id for ids_, _ in contents.values() for id in ids_})
             for item in items:
+                count = len(contents[item.id][0]) - 1 + len(contents[item.id][1]) if item.id in contents else 0
+                more = f" with {count} {'item' if count == 1 else 'items'} inside" if count else ""
                 self._audit(
-                    session, who, item, "Delete", f"{item.name} deleted permanently", severity="warning"
+                    session, who, item, "Delete", f"{item.name} deleted permanently{more}", severity="warning"
                 )
+
+    def empty_trash(self, who: SignedIn) -> None:
+        """Delete everything in the workspace's trash for good."""
+        scope = self._allow(who, "documents.purge")
+        with self._uow_factory() as uow:
+            session = uow.session
+            SqlFolderRepository(session).lock_tree(scope)
+            documents = session.scalars(
+                select(Document)
+                .where(Document.account_id == scope.account_id, Document.trashed_at.is_not(None))
+                .order_by(Document.id)
+                .with_for_update()
+            ).all()
+            folders = session.scalars(
+                select(Folder.id).where(Folder.account_id == scope.account_id, Folder.trashed_at.is_not(None))
+            ).all()
+            if not documents and not folders:
+                return
+            purge_documents(session, scope, documents)
+            _delete_folders(session, scope, folders)
+            record_workspace_audit(
+                session, who, action="Delete", target_type="Document", target_id=scope.account_id, resource="Trash",
+                details=f"Trash emptied: files {len(documents)}, folders {len(folders)}",
+                severity="warning",
+            )
 
     def save_corrections(
         self, who: SignedIn, document_id: uuid.UUID, fields: Mapping[str, Any], *, reviewed: bool
@@ -472,22 +498,47 @@ def _refuse_active_jobs(session: Session, scope: Scope, document_ids: Any) -> No
         )
 
 
-def _refuse_filled_folders(session: Session, scope: Scope, folders: Sequence[FolderRecord]) -> None:
-    ids = [folder.id for folder in folders]
-    names = {folder.id: folder.name for folder in folders}
-    left = session.scalar(
-        select(Document.folder_id)
-        .where(Document.account_id == scope.account_id, Document.folder_id.in_(ids))
-        .limit(1)
-    ) or session.scalar(
-        select(Folder.parent_id)
-        .where(Folder.account_id == scope.account_id, Folder.parent_id.in_(ids), Folder.id.not_in(ids))
-        .limit(1)
+def _trashed_with(session: Session, scope: Scope, folder_id: uuid.UUID) -> tuple[list[uuid.UUID], list[Document]]:
+    """A trashed folder, and the folders and documents that went to the trash as part of it.
+
+    They have the same trash time. Something inside that was trashed on its own before
+    is a separate item in the trash, so deleting the folder must not delete it.
+    """
+    part = (
+        select(Folder.id, Folder.trashed_at)
+        .where(Folder.account_id == scope.account_id, Folder.id == folder_id)
+        .cte("part", recursive=True)
     )
-    if left is not None:
-        raise Conflict(
-            f'"{names[left]}" still contains items. Empty it first.', details={"reason": "folder_not_empty"}
+    part = part.union(
+        select(Folder.id, Folder.trashed_at).where(
+            Folder.account_id == scope.account_id,
+            Folder.parent_id == part.c.id, Folder.trashed_at == part.c.trashed_at,
         )
+    )
+    folders = session.execute(select(part.c.id, part.c.trashed_at)).all()
+    documents = session.scalars(
+        select(Document)
+        .where(
+            Document.account_id == scope.account_id,
+            Document.folder_id.in_([folder.id for folder in folders]), Document.trashed_at == folders[0].trashed_at,
+        )
+        .order_by(Document.id)
+        .with_for_update()
+    ).all()
+    return [folder.id for folder in folders], list(documents)
+
+
+def _delete_folders(session: Session, scope: Scope, ids: Collection[uuid.UUID]) -> None:
+    """Items that stay in the trash move out of these folders first."""
+    if not ids:
+        return
+    for model, parent in ((Document, Document.folder_id), (Folder, Folder.parent_id)):
+        session.execute(
+            update(model)
+            .where(model.account_id == scope.account_id, parent.in_(ids), model.id.not_in(ids))
+            .values({parent: None})
+        )
+    session.execute(delete(Folder).where(Folder.account_id == scope.account_id, Folder.id.in_(ids)))
 
 
 def _free_name(

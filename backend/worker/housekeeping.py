@@ -1,5 +1,5 @@
-"""Regular cleaning beside the OCR loop (DEC-33): deleted files, old OCR runs
-and, when it is switched on, the trash.
+"""Regular cleaning beside the OCR loop (DEC-33): the files of
+documents that people deleted for good, and old OCR runs. It never empties the trash (DEC-37).
 
 It has its own thread, so a long OCR job does not delay it. Every step can run in
 several workers at once and can be repeated safely.
@@ -13,7 +13,6 @@ from collections.abc import Callable
 
 from app.db.uow import UnitOfWork
 from app.modules.documents.object_cleanup import DeletionQueue
-from app.modules.documents.trash_retention import empty_expired_trash
 from app.modules.ocr.history import remove_expired_runs
 from app.shared.storage.port import StoragePort
 from worker.settings import WorkerSettings
@@ -30,15 +29,8 @@ def clean_once(uow_factory: Callable[[], UnitOfWork], storage: StoragePort, sett
     )
     with uow_factory() as uow:
         runs = remove_expired_runs(uow.session)
-    trashed = 0
-    if settings.empty_trash:
-        with uow_factory() as uow:
-            trashed = empty_expired_trash(uow.session, batch=settings.cleanup_batch)
-    if files.deleted or files.failed or runs or trashed:
-        logger.info(
-            "cleanup files_deleted=%d files_failed=%d runs=%d trash_removed=%d",
-            files.deleted, files.failed, runs, trashed,
-        )
+    if files.deleted or files.failed or runs:
+        logger.info("cleanup files_deleted=%d files_failed=%d runs=%d", files.deleted, files.failed, runs)
 
 
 def start_housekeeping(

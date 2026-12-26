@@ -201,14 +201,50 @@ def test_trash_restore_and_delete_for_good(api, owner):
     assert api.sql("SELECT count(*) FROM object_deletions WHERE deleted_at IS NOT NULL")[0][0] == 1
 
 
-def test_a_trashed_folder_is_deleted_only_when_empty_or_with_its_content(api, owner):
+def test_a_trashed_folder_is_deleted_with_its_content(api, owner):
     box = folder(owner, "Box")
     child = folder(owner, "Child", box["id"])
-    inside = upload(owner, parent=child["id"])
+    upload(owner, "deep.png", parent=child["id"])
+    upload(owner, "top.png", parent=box["id"])
+    old, old_folder = upload(owner, "old.png", parent=child["id"]), folder(owner, "Old", child["id"])
+    act(owner, "trash", old, old_folder)  # on their own, before the folder
+    kept = upload(owner, "kept.png")
     act(owner, "trash", box)
-    refused(act(owner, "delete-forever", box, status=409), 409, "folder_not_empty")
-    act(owner, "delete-forever", box, child, inside)
+
+    act(owner, "delete-forever", box)
+    assert names(owner, include_trashed=True) == ["Old", "old.png"]  # still separate items
+    assert names(owner) == ["kept.png"]
+    assert api.sql("SELECT count(*) FROM object_deletions") == [(2,)]
+    entry = ok(owner.get("/api/v1/audit-logs"))["items"][0]
+    assert entry["details"] == "Box deleted permanently with 3 items inside"
+    act(owner, "restore", old, old_folder)
+    assert names(owner) == ["Old", "kept.png", "old.png"] and kept
+    act(owner, "delete-forever", box, status=404)
+
+
+def test_only_the_person_empties_the_trash(api, owner):
+    stranger = api.signup("stranger@example.test")
+    act(stranger, "trash", upload(stranger, "theirs.png"))
+    box = folder(owner, "Box")
+    upload(owner, "in.png", parent=box["id"])
+    act(owner, "trash", box, upload(owner, "loose.png"))
+    upload(owner, "kept.png")
+
+    # However old it is, the worker leaves the trash alone.
+    api.sql("UPDATE documents SET trashed_at = trashed_at - interval '1000 days' WHERE trashed_at IS NOT NULL")
+    clean_once(uow(api), build_storage(api.app.state.settings), WorkerSettings(cleanup_min_age_seconds=0))
+    assert api.sql("SELECT count(*) FROM documents") == [(4,)]
+
+    member = api.member(owner, "member@example.test", "member")
+    refused(member.post(f"{DOCS}/empty-trash"), 403, "forbidden")
+    for _ in range(2):  # an empty trash is no error
+        ok(owner.post(f"{DOCS}/empty-trash"), 204)
     assert names(owner, include_trashed=True) == []
+    assert names(owner) == ["kept.png"] and names(stranger, include_trashed=True) == ["theirs.png"]
+    log = ok(owner.get("/api/v1/audit-logs"))["items"]
+    assert [e["details"] for e in log if e["action"] == "Delete"] == [
+        "Trash emptied: files 2, folders 1"
+    ]
 
 
 def test_restore_reports_a_name_that_is_used_again(api, owner):

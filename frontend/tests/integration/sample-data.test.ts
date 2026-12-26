@@ -157,6 +157,20 @@ describe("working with the records", () => {
     expect(db.getDocument(doc.id)).toBeUndefined();
   });
 
+  it("deletes a trashed folder with its content, but not what was trashed before it", async () => {
+    const file = (parentId: string) => ({ name: "x.pdf", mimeType: "application/pdf", sizeBytes: 10, parentId, source: "upload" as const });
+    const box = await api.documents.createFolder(null, "Box");
+    const inside = await api.documents.upload(file(box.id));
+    const earlier = await api.documents.upload(file(box.id));
+    await api.documents.trash([earlier.id]);
+    await api.documents.trash([box.id]);
+    await api.documents.removePermanently([box.id]);
+    expect([db.getFolder(box.id), db.getDocument(inside.id)]).toEqual([undefined, undefined]);
+    expect(db.getDocument(earlier.id)).toMatchObject({ parentId: null });
+    await api.documents.emptyTrash();
+    expect(db.listDocuments().concat(db.listFolders() as never[]).filter((item) => item.trashedAt)).toEqual([]);
+  });
+
   it("adds, switches and deletes payment methods, for owners only", async () => {
     await api.auth.login({ email: "demo@smartocr.local", password: PASSWORD });
     const { billing } = api;

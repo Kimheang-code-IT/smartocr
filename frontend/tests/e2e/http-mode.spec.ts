@@ -93,6 +93,47 @@ test("folders: create, refuse a duplicate, rename, trash and restore", async ({ 
   await expect(page.getByText(`Taxes ${run}`).first()).toBeVisible();
 });
 
+test("only the person deletes for good: a folder with its content, then the whole trash", async ({ page }) => {
+  const [box, file, loose] = [`Box ${run}`, `in-${run}.png`, `loose-${run}.png`];
+  await signIn(page, "demo@smartocr.local", "/documents");
+  await expect(page).toHaveURL(/\/documents/);
+  const post = async (path: string, options: object) => {
+    const response = await page.request.post(`${API}/api/v1/${path}`, {
+      headers: { Origin: new URL(page.url()).origin }, ...options,
+    });
+    expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+    return response.json();
+  };
+  const upload = (name: string, parentId?: string) =>
+    post("documents", { multipart: { file: { name, mimeType: "image/png", buffer: PNG }, ...(parentId ? { parent_id: parentId } : {}) } });
+  const folder = await post("folders", { data: { parent_id: null, name: box } });
+  await upload(file, folder.id);
+  await upload(loose);
+  await page.reload();
+  for (const name of [box, loose]) {
+    await itemAction(page, name, "Move to trash");
+    await page.getByRole("alertdialog").getByRole("button", { name: /trash/i }).click();
+    await expect(page.getByRole("button", { name: `More actions for ${name}` })).toBeHidden();
+  }
+
+  await page.goto("/documents?trashed=1");
+  await itemAction(page, box, "Delete forever");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete forever" }).click();
+  await expect(page.getByRole("button", { name: `More actions for ${box}` })).toBeHidden();
+  await expect(page.getByRole("button", { name: `More actions for ${loose}` })).toBeVisible();
+  await expect(page.getByText(file)).toBeHidden();
+
+  await page.getByRole("button", { name: "Empty trash" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Empty trash" }).click();
+  await expect(page.getByRole("button", { name: `More actions for ${loose}` })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Empty trash" })).toBeHidden();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /privacy/i }).click();
+  await expect(page.getByText("Keep OCR history")).toBeVisible();
+  await expect(page.getByText("Empty my trash after")).toBeHidden();
+});
+
 test("the assistant asks first, then does it", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, "demo@smartocr.local", "/documents");

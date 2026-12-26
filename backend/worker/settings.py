@@ -36,10 +36,6 @@ class WorkerSettings(BaseSettings):
     #: Waits for an upload whose COMMIT was still running when it gave up.
     cleanup_min_age_seconds: float = Field(default=300, ge=0)
 
-    #: Delete documents for good after the owner's ``trashDays`` (DEC-34). Off until
-    #: the team decides OD-08, which recommends emptying the trash by hand only.
-    empty_trash: bool = False
-
     @model_validator(mode="after")
     def _lease_survives_missed_heartbeats(self) -> WorkerSettings:
         if self.lease_seconds < 3 * self.heartbeat_seconds:

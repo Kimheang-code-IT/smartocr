@@ -172,7 +172,7 @@ class SqlFolderRepository:
     def _in_scope(scope: Scope, folder_id: uuid.UUID) -> ColumnElement[bool]:
         return and_(_TABLE.c.id == folder_id, _TABLE.c.account_id == scope.account_id)
 
-    def _lock_tree(self, scope: Scope) -> None:
+    def lock_tree(self, scope: Scope) -> None:
         """Serialize tree-shape changes for this account until the transaction ends."""
         self._session.execute(
             select(
@@ -292,7 +292,7 @@ class SqlFolderRepository:
     # -- writes ---------------------------------------------------------
 
     def add(self, scope: Scope, data: NewFolder) -> FolderRecord:
-        self._lock_tree(scope)
+        self.lock_tree(scope)
         require_active_member(self._session, scope, data.owner_user_id)  # R2
         if data.parent_id is not None:
             self._require_active(scope, data.parent_id)
@@ -329,7 +329,7 @@ class SqlFolderRepository:
         ``ResourceNotFound("folder")`` for a missing, foreign or trashed target
         and ``Conflict(reason="cycle")`` for the folder itself or a descendant.
         """
-        self._lock_tree(scope)
+        self.lock_tree(scope)
         current = self.get(scope, folder_id)
         if current is None:
             return None
@@ -349,7 +349,7 @@ class SqlFolderRepository:
     def trash(self, scope: Scope, folder_id: uuid.UUID) -> FolderRecord | None:
         """Trash the folder with its active sub-folders and documents.
         Idempotent: an already trashed folder is returned unchanged."""
-        self._lock_tree(scope)
+        self.lock_tree(scope)
         current = self.get(scope, folder_id, include_trashed=True)
         if current is None or current.trashed_at is not None:
             return current
@@ -392,7 +392,7 @@ class SqlFolderRepository:
         still in the trash, and ``Conflict`` (``field="name"``) if a restored
         folder or document clashes with an active one; then nothing is restored.
         """
-        self._lock_tree(scope)
+        self.lock_tree(scope)
         current = self.get(scope, folder_id, include_trashed=True)
         if current is None or current.trashed_at is None:
             return current

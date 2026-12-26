@@ -63,7 +63,10 @@ export interface DocumentRepository {
   copy(id: Id, targetFolderId: Id | null): Promise<FileSystemItem>;
   trash(ids: Id[]): Promise<void>;
   restore(ids: Id[]): Promise<void>;
+  /** A folder goes with everything inside it. */
   removePermanently(ids: Id[]): Promise<void>;
+  /** Deletes everything in the trash for good. */
+  emptyTrash(): Promise<void>;
   updateExtraction(
     id: Id,
     fields: Record<string, ExtractedFieldValue>,

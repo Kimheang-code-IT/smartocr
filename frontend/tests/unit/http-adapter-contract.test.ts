@@ -40,6 +40,7 @@ const CALLS: { [S in Exclude<keyof Api, "mode">]: { [M in keyof Api[S]]: (servic
     trash: (s) => s.trash(["d1"]),
     restore: (s) => s.restore(["d1"]),
     removePermanently: (s) => s.removePermanently(["d1"]),
+    emptyTrash: (s) => s.emptyTrash(),
     updateExtraction: (s) => s.updateExtraction("d1", { invoiceNumber: "1" }),
     searchAll: (s) => s.searchAll("invoice"),
   },

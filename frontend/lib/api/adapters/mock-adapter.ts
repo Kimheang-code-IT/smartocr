@@ -347,29 +347,22 @@ const documentRepository: DocumentRepository = {
   },
   async removePermanently(ids) {
     await delay(MOCK_CONFIG.mutationLatencyMs);
-    // Guard: never permanently delete a folder that still contains items.
-    for (const id of ids) {
-      const folder = db.getFolder(id);
-      if (folder) {
-        const childFiles = db.listDocuments().filter((d) => d.parentId === folder.id);
-        const childFolders = db.listFolders().filter((f) => f.parentId === folder.id);
-        if (childFiles.length + childFolders.length > 0) {
-          throw new MockApiError(
-            "conflict",
-            `"${folder.name}" still contains items. Empty it first.`,
-            409,
-          );
-        }
-      }
-    }
-    for (const id of ids) {
+    // A folder goes with its content, except items that were trashed on their own.
+    const remove = (id: string) => {
       if (db.getDocument(id)) db.removeDocument(id);
-    }
-    // Folders removed last so the child checks above stay valid.
-    for (const id of ids) {
-      if (db.getFolder(id)) db.removeFolder(id);
-    }
+      if (!db.getFolder(id)) return;
+      for (const child of [...db.listFolders(), ...db.listDocuments()].filter((c) => c.parentId === id)) {
+        if (child.trashedAt) child.parentId = null;
+        else remove(child.id);
+      }
+      db.removeFolder(id);
+    };
+    ids.forEach(remove);
     db.notifyDataChanged();
+  },
+  async emptyTrash() {
+    const trashed = [...db.listFolders(), ...db.listDocuments()].filter((item) => item.trashedAt);
+    await this.removePermanently(trashed.map((item) => item.id));
   },
   async updateExtraction(id, fields, options) {
     await delay(MOCK_CONFIG.mutationLatencyMs);

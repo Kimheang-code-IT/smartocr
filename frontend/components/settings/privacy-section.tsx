@@ -31,7 +31,7 @@ import {
 import { errorMessageOf, getApi } from "@/lib/api/api-client";
 import { downloadTextFile } from "@/lib/formatters";
 import { usePreferences, useT } from "@/lib/preferences";
-import { RETENTION_DAYS, TRASH_RETENTION_DAYS, type RetentionDays, type TrashRetentionDays } from "@/lib/preferences-schema";
+import { RETENTION_DAYS, type RetentionDays } from "@/lib/preferences-schema";
 import { useSession } from "@/lib/session";
 
 type Destructive = "history" | "documents" | "account" | null;
@@ -125,20 +125,6 @@ function PrivacyForm() {
             </SelectTrigger>
             <SelectContent>
               {RETENTION_DAYS.map((days) => (
-                <SelectItem key={days} value={String(days)}>
-                  {retentionLabel(days)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingRow>
-        <SettingRow label="Empty my trash after" htmlFor="pref-trash-retention" description="Documents you moved to the trash are deleted for good after this.">
-          <Select value={String(p.trashDays)} onValueChange={(v) => v && void save({ privacy: { trashDays: Number(v) as TrashRetentionDays } })}>
-            <SelectTrigger id="pref-trash-retention" className="w-48">
-              <SelectValue>{(v: string) => retentionLabel(Number(v))}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {TRASH_RETENTION_DAYS.map((days) => (
                 <SelectItem key={days} value={String(days)}>
                   {retentionLabel(days)}
                 </SelectItem>

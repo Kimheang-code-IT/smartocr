@@ -3,6 +3,8 @@
 **Record:** EV-2026-12-25-LIMITS
 **Record of work:** `backend/D07-trash-and-ocr-limits-2026-12-25.md`. Code and tests AI-drafted.
 
+**Partly replaced on 2026-12-26:** the automatic emptying of the trash and its 5 tests were removed (`DEC-37`, `EV-2026-12-26-TRASH`).
+
 | Item | Value |
 |---|---|
 | Where | A Linux x86_64 **copy** of the repository, run by the AI assistant. Not run on the owner's Mac and never against the owner's database |
